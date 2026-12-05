@@ -10,7 +10,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { parseAbi, parseEther, type Address, type Hex } from 'viem';
 import { parseManifest, type BenchmarkManifest, type GpuQuote, type SpotUnderlying } from '../benchmark/index.js';
 import { publishSnapshot } from '../benchmark/publish.js';
-import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HASHIO_RPC_URL, HEDGENT_MARKET_ABI } from '../chain/market.js';
+import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HASHIO_RPC_URL, HEDGENT_MARKET_ABI, type MarketVersion } from '../chain/market.js';
 import { chainNow, rpc, signer, write } from '../chain/rpc.js';
 import { registerMarket, type MarketRecord } from './store.js';
 
@@ -52,6 +52,8 @@ export interface CreateMarketInput {
   settleWindowSeconds?: number;
   /** HTS creation is priced in HBAR; unused value is refunded to the publisher. */
   provisionHbar?: string;
+  /** Contract to deploy: 1 = HedgentMarket (single house maker), 2 = HedgentMarketV2 (permissionless makers). Default 1. */
+  contractVersion?: MarketVersion;
 }
 
 export interface CreateMarketKeys {
@@ -82,10 +84,14 @@ export async function createMarket(
 
   const expiry = (await chainNow()) + input.durationSeconds;
   const deadline = expiry + settleWindow;
+  const version: MarketVersion = input.contractVersion ?? 1;
+  if (version !== 1 && version !== 2) throw new Error('contractVersion must be 1 or 2');
+  // v2 has no single maker in the constructor: quoters are permissionless.
   const out = execFileSync('forge', [
     'create', '--broadcast', '--rpc-url', HASHIO_RPC_URL, '--chain', '296',
-    '--private-key', keys.publisherKey, 'src/HedgentMarket.sol:HedgentMarket',
-    '--constructor-args', USDC, maker.account.address, publisher.account.address,
+    '--private-key', keys.publisherKey,
+    version === 2 ? 'src/HedgentMarketV2.sol:HedgentMarketV2' : 'src/HedgentMarket.sol:HedgentMarket',
+    '--constructor-args', USDC, ...(version === 2 ? [] : [maker.account.address]), publisher.account.address,
     String(expiry), String(deadline), input.lowerE6.toString(), input.upperE6.toString(),
   ], { cwd: CONTRACTS_DIR, encoding: 'utf8' });
   const market = /Deployed to:\s*(0x[0-9a-fA-F]{40})/.exec(out)?.[1] as Address | undefined;
@@ -148,6 +154,7 @@ export async function createMarket(
     lowerE6: input.lowerE6.toString(),
     upperE6: input.upperE6.toString(),
     createdAt: now,
+    version,
   };
   registerMarket(db, record);
   return { ...record, manifest };
