@@ -70,6 +70,15 @@ baselinePriceMicros, label, paysMoreIf, basisRisk }`. `paysMoreIf` is plain lang
 `"BTC/USD rises"` (show it as "Pays more if BTC/USD rises"); `label` for gold is "PAXG/USD, tokenized
 gold, a proxy for the gold price".
 
+`underlying.price` is the index translated back to a real price, for every kind where the index is linear in
+one price (`gpu` with 0% LLM weight, `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`, `usdt-usd`):
+`{ unit, label, baseline, current, lower, upper, decimals }`. `unit` is `$/GPU-hour` or `USD`; `baseline` is
+the price at open (index 100); `current` is `baseline * indexE6 / 1e8` from the latest anchored index (`null`
+before the first one); `lower`/`upper` are the band bounds as prices (`baseline * bound / 100`); `decimals`
+is the suggested display precision. Values keep two digits beyond `decimals`; round once for display. For
+`ai-cost-blend` (two prices blended) `price` is `null` and only the index applies. Settlement and payouts
+still use the index; `price` is display-only.
+
 `status` is one of:
 - `open`: tradable.
 - `settling`: expired, waiting for settlement.

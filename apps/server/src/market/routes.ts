@@ -11,6 +11,7 @@ import { readAction } from '../agent/store.js';
 import { contractLink } from '../chain/explorer.js';
 import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
 import { fairMicros } from './pricing.js';
+import { GPU_PRICE_LABEL, priceInfo } from './price.js';
 import { listMarkets, readMarket, type MarketRecord } from './store.js';
 
 export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
@@ -63,6 +64,7 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
         label: UNDERLYINGS[manifest.underlying!].label,
         paysMoreIf: UNDERLYINGS[manifest.underlying!].paysMoreIf,
         basisRisk: UNDERLYINGS[manifest.underlying!].basisRisk,
+        price: priceInfo(manifest.underlying!, UNDERLYINGS[manifest.underlying!].label, manifest.baselineGpuHourlyMicros, latest?.indexE6 ?? null, m.lowerE6, m.upperE6),
       }
       : {
         kind: llmPercentOf(manifest) === 0 ? 'gpu' : 'ai-cost-blend',
@@ -73,6 +75,10 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
         modelSku: manifest.modelSku,
         llmSource: manifest.llmSource,
         baselineGpuHourlyMicros: manifest.baselineGpuHourlyMicros,
+        // Only a pure GPU series is one price; a blend of two prices stays index-only.
+        price: llmPercentOf(manifest) === 0
+          ? priceInfo('gpu', GPU_PRICE_LABEL.label, manifest.baselineGpuHourlyMicros, latest?.indexE6 ?? null, m.lowerE6, m.upperE6)
+          : null,
       }),
   };
 }

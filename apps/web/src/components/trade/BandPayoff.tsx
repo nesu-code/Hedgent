@@ -1,13 +1,14 @@
 import type { ClaimSide, Market } from '../../lib/api';
 import { band, indexValue } from '../../lib/market';
+import { fmtBand, fmtLevel, priceOf } from '../../lib/price';
 
 const W = 340;
 const H = 132;
 
 /**
- * Payout per claim at expiry vs the settled index, for the selected side.
+ * Payout per claim at expiry vs the final price (index when a market has none), for the selected side.
  * Flat at $0 (or $1) outside the band, linear inside it. The dashed line is the
- * latest index; the dot is where a claim bought at `price` breaks even.
+ * latest price; the dot is where a claim bought at `price` breaks even.
  */
 export default function BandPayoff({ market, side, price }: { market: Market; side: ClaimSide; price: number }) {
   const { lower, upper } = band(market);
@@ -28,9 +29,11 @@ export default function BandPayoff({ market, side, price }: { market: Market; si
   const cost = Math.min(1, Math.max(0, price));
   const be = side === 'LONG' ? lower + cost * span : upper - cost * span;
   const idx = indexValue(market);
+  const ends = fmtBand(market);
+  const now = priceOf(market) ? 'now' : 'index';
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${side} payout from $0 to $1 across the ${lower} to ${upper} band`}>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${side} payout from $0 to $1 across the ${ends.lower} to ${ends.upper} band`}>
       <defs>
         <linearGradient id={`bp-${side}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={tone} stopOpacity="0.28" />
@@ -46,11 +49,11 @@ export default function BandPayoff({ market, side, price }: { market: Market; si
       )}
       {be >= x0 && be <= x1 && <circle cx={x(be)} cy={y(cost)} r="4" fill="var(--bg)" stroke={tone} strokeWidth="2" />}
       <g fontSize="10" fill="var(--dim)" fontFamily="var(--font-num)">
-        <text x={x(lower)} y={H - 6} textAnchor="middle">{lower}</text>
-        <text x={x(upper)} y={H - 6} textAnchor="middle">{upper}</text>
+        <text x={x(lower)} y={H - 6} textAnchor="middle">{ends.lower}</text>
+        <text x={x(upper)} y={H - 6} textAnchor="middle">{ends.upper}</text>
         <text x={pl} y={y(1) + 3}>$1</text>
         <text x={pl} y={y(0) - 3}>$0</text>
-        {idx !== null && idx >= x0 && idx <= x1 && <text x={x(idx) + 4} y={pt + 8} fill="var(--accent)">index {idx.toFixed(1)}</text>}
+        {idx !== null && idx >= x0 && idx <= x1 && <text x={x(idx) + (x(idx) > W * 0.7 ? -4 : 4)} y={pt + 8} fill="var(--accent)" textAnchor={x(idx) > W * 0.7 ? 'end' : 'start'}>{now} {fmtLevel(market, idx)}</text>}
       </g>
     </svg>
   );

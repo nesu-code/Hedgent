@@ -12,6 +12,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { initQuoteStore, registerQuoteRoutes, type QuoteConfig } from '../src/market/quote-routes.js';
 import { stageSnapshot, attachSnapshotAnchor } from '../src/benchmark/store.js';
 import { createSnapshot, parseManifest } from '../src/benchmark/index.js';
+import { priceInfo, priceDecimals } from '../src/market/price.js';
 import { registerPositionRoutes } from '../src/market/positions.js';
 
 const LOWER = 95_000_000n;
@@ -106,11 +107,61 @@ test('an HBAR/USD market describes its underlying with price-leg names, not GPU 
     kind: 'hbar-usd', mode: 'live', priceSku: 'HBAR/USD spot median', priceSource: 'https://example.com/p',
     priceUnits: 'micro-usd-per-hbar', baselinePriceMicros: '49500',
     label: 'HBAR/USD', paysMoreIf: 'HBAR/USD rises', basisRisk: body.underlying.basisRisk,
+    price: { unit: 'USD', label: 'HBAR/USD', baseline: 0.0495, current: 0.0495, lower: 0.047025, upper: 0.066825, decimals: 4 },
   });
   assert.match(String(body.underlying.basisRisk), /USDT/);
 });
 
-const MAKER_KEY = `0x${'11'.repeat(32)}` as const;
+test('priceInfo maps index values back to price: rounding, gpu case, spot case, no index yet', () => {
+  // H100 opened at $2.956/hr, band 75..125, index 92.5575 -> $2.736...
+  assert.deepEqual(priceInfo('gpu', 'H100 rental price', '2956000', '92557510', '75000000', '125000000'), {
+    unit: '$/GPU-hour', label: 'H100 rental price', baseline: 2.956, current: 2.736, lower: 2.217, upper: 3.695, decimals: 2,
+  });
+  // BTC at $43,650 opens at index 100, whole-dollar display.
+  const btc = priceInfo('btc-usd', 'BTC/USD', '43650000000', '101000000', '85000000', '115000000');
+  assert.deepEqual(btc, { unit: 'USD', label: 'BTC/USD', baseline: 43650, current: 44086.5, lower: 37102.5, upper: 50197.5, decimals: 0 });
+  assert.equal(priceInfo('usdt-usd', 'USDT/USD', '998700', null, '97000000', '103000000')?.current, null);
+  assert.equal(priceInfo('usdt-usd', 'USDT/USD', '998700', null, '97000000', '103000000')?.decimals, 4);
+  assert.equal(priceInfo('gpu', 'x', '0', null, '1', '2'), null);
+  assert.equal(priceDecimals('eth-usd', 2300), 0);
+  assert.equal(priceDecimals('paxg-usd', 4000), 0);
+  assert.equal(priceDecimals('hbar-usd', 0.08), 4);
+  assert.equal(priceDecimals('eth-usd', 12), 2);
+});
+
+test('an H100 gpu-only market exposes a price; a blend market exposes price: null', async () => {
+  const { db, app } = setup();
+  registerMarket(db, MARKET);
+  const now = Math.floor(Date.now() / 1000);
+  const base = {
+    v: 2, llmPercent: 0, seriesId: MARKET.seriesId, mode: 'live', modelSku: 'm', llmSource: 'https://example.com/l', gpuSku: 'g',
+    gpuSource: 'https://example.com/g', inputTokens: 1000, outputTokens: 500, baselineInputRateMicros: '150000',
+    baselineOutputRateMicros: '500000', baselineGpuHourlyMicros: '2740000', expiry: MARKET.expiry,
+    observationWindowSeconds: 600, maxAgeSeconds: 1800, lowerE6: MARKET.lowerE6, upperE6: MARKET.upperE6,
+  };
+  const gpuManifest = parseManifest(base);
+  const obs = { observedAt: now, sourceObservedAt: now - 1, inputRateMicros: '150000', outputRateMicros: '500000', gpuHourlyMicros: '2740000' };
+  const snap = createSnapshot(gpuManifest, obs, now);
+  stageSnapshot(db, gpuManifest, snap);
+  attachSnapshotAnchor(db, snap.evidenceHash, { topicId: '0.0.1', sequence: '1', transactionId: '0.0.1-1-1' });
+  const body = (await (await app.request(`/v1/markets/${MARKET.address}`)).json()) as { underlying: { kind: string; price: Record<string, unknown> | null } };
+  assert.equal(body.underlying.kind, 'gpu');
+  assert.equal(body.underlying.price?.unit, '$/GPU-hour');
+  assert.equal(body.underlying.price?.baseline, 2.74);
+  assert.equal(body.underlying.price?.lower, 2.603);
+
+  const blend = setup();
+  registerMarket(blend.db, MARKET);
+  const bm = parseManifest({ ...base, llmPercent: 50 });
+  const bs = createSnapshot(bm, obs, now);
+  stageSnapshot(blend.db, bm, bs);
+  attachSnapshotAnchor(blend.db, bs.evidenceHash, { topicId: '0.0.1', sequence: '1', transactionId: '0.0.1-1-1' });
+  const bb = (await (await blend.app.request(`/v1/markets/${MARKET.address}`)).json()) as { underlying: { kind: string; price: unknown } };
+  assert.equal(bb.underlying.kind, 'ai-cost-blend');
+  assert.equal(bb.underlying.price, null);
+});
+
+const MAKER_KEY =`0x${'11'.repeat(32)}` as const;
 const MAKER = privateKeyToAccount(MAKER_KEY).address;
 const TAKER = '0x266516B3C34232081E22DF2De51e2d235598c9A7';
 const QUOTE_CONFIG: QuoteConfig = { makerKey: MAKER_KEY, spreadBps: 200n, maxUnits: 5n, ttlSeconds: 60, perMinutePerTaker: 2 };

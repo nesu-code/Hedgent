@@ -3,6 +3,7 @@ import { createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimes
 import { Hint } from '../ui/Hint';
 import type { IndexPoint, Market, Trade } from '../../lib/api';
 import { formatMicros, longPayoutUsd } from '../../lib/format';
+import { fmtLevel, priceOf } from '../../lib/price';
 
 const COLORS = { long: '#86c79a', short: '#d9808a' };
 
@@ -94,10 +95,10 @@ export default function MarketChart({ market, history, trades, now, loading = fa
       <div className="chart-box">
         {loading && !history.length && <span className="skel block" aria-label="Loading chart" />}
         <div ref={hostRef} className="chart-host" role="img" aria-label={`LONG and SHORT claim prices over time, ${trades.length} fills`} />
-        {!loading && !history.length && <p className="chart-empty">No anchored index readings yet for this market.</p>}
+        {!loading && !history.length && <p className="chart-empty">No anchored {priceOf(market) ? 'price' : 'index'} readings yet for this market.</p>}
       </div>
       <div className="chart-foot num muted">
-        {latest ? `Index ${formatMicros(latest.indexE6)} · ${history.length} anchored readings · ${trades.length} fills` : 'Waiting for the first anchored reading'}
+        {latest ? `${priceOf(market) ? 'Price' : 'Index'} ${priceOf(market) ? fmtLevel(market, Number(latest.indexE6) / 1e6) : formatMicros(latest.indexE6)} · ${history.length} anchored readings · ${trades.length} fills` : 'Waiting for the first anchored reading'}
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import type { CanonicalSnapshot, Evidence, IndexPoint, IndexSnapshot } from '../../lib/api';
+import type { CanonicalSnapshot, Evidence, IndexPoint, IndexSnapshot, PriceInfo } from '../../lib/api';
+import { formatPrice, priceFromIndex } from '../../lib/price';
 import { formatMicros, formatRate, formatUtc, shortId } from '../../lib/format';
 import type { ResourceStatus } from '../../hooks/useResource';
 import IndexChart from './IndexChart';
@@ -22,8 +23,10 @@ function inBand(index: IndexSnapshot): boolean | null {
   return value >= BigInt(m.lowerE6) && value <= BigInt(m.upperE6);
 }
 
-export default function IndexCard({ index, status, evidence, history, hcsTopicUrl }: {
+export default function IndexCard({ index, status, evidence, history, hcsTopicUrl, price }: {
   index: IndexSnapshot | undefined;
+  /** Price view of this series when its market has one; the index stays visible below it. */
+  price: PriceInfo | null;
   status: ResourceStatus;
   evidence: Evidence | undefined;
   history: IndexPoint[];
@@ -34,14 +37,14 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
   return (
     <Card
       id="term-index-h"
-      title={<Hint term="index">Compute cost index</Hint>}
+      title={price ? <Hint term="price">{price.label}</Hint> : <Hint term="index">Compute cost index</Hint>}
       className="term-card--index"
       aside={index && <span><ExtLink href={hcsTopicUrl}>Verify on Hedera</ExtLink><InfoTip term="anchor" /></span>}
     >
       {index ? (
         <>
           <div className="term-index-row">
-            <strong className="term-index-value">{formatMicros(index.indexE6)}</strong>
+            <strong className="term-index-value">{price ? formatPrice(price, priceFromIndex(price, Number(index.indexE6) / 1e6)) : formatMicros(index.indexE6)}</strong>
             <div className="term-index-tags">
               <span className={`term-chip term-chip--${index.mode === 'live' ? 'ok' : 'warn'}`}>
                 {index.mode === 'live' ? <Hint term="live">LIVE PRICE FEED</Hint> : <Hint term="replay">REPLAY · NOT LIVE</Hint>}
@@ -54,7 +57,7 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
             </div>
           </div>
 
-          <IndexChart points={history} lowerE6={index.manifest?.lowerE6} upperE6={index.manifest?.upperE6} />
+          <IndexChart points={history} lowerE6={index.manifest?.lowerE6} upperE6={index.manifest?.upperE6} price={price} />
 
           {canon?.weights && (
             <div className="term-legs">
@@ -74,6 +77,7 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
           )}
 
           <dl className="term-meta">
+            {price && <div><dt><Hint term="index">Index (100 at open)</Hint></dt><dd>{formatMicros(index.indexE6)}</dd></div>}
             <div><dt>Recorded at</dt><dd>{formatUtc(index.observedAt)}</dd></div>
             <div><dt>Source price read at</dt><dd>{formatUtc(index.sourceObservedAt)}</dd></div>
             <div><dt><Hint term="evidence">Evidence record</Hint></dt><dd>

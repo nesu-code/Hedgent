@@ -73,6 +73,7 @@
 .mk-detail h1 { margin: 0 0 4px; font: 500 24px/1.2 var(--font-head); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mk-detail h1 small { font: 400 12px/1 var(--mono); }
 .mk-detail p { margin: 0; font-size: 13px; }
+.mk-payouts { display: grid; gap: 6px; margin-top: 12px; }
 .mk-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .mk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; margin: 0; }
 .mk-stats dt { font-size: 11px; color: var(--muted); }

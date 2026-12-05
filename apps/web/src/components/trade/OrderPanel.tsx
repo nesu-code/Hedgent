@@ -4,7 +4,8 @@ import { useTx } from '../../hooks/useTx';
 import { publicClient, type Wallet } from '../../hooks/useWallet';
 import { requestQuote, type ClaimSide, type Market, type Positions } from '../../lib/api';
 import { ERC20_ABI, FAUCETS, MARKET_ABI, txUrl, USDC } from '../../lib/chain';
-import { band, breakEvenIndex, claimPrice, SPREAD, usd } from '../../lib/market';
+import { band, claimPrice, SPREAD, usd } from '../../lib/market';
+import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
 import { useToast } from '../app/Toasts';
 import { Hint, InfoTip } from '../ui/Hint';
 import BandPayoff from './BandPayoff';
@@ -60,6 +61,8 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
   const cost = estPrice * units;
   const balance = usdcMicros ? Number(usdcMicros) / 1e6 : 0;
   const { lower, upper } = band(market);
+  const price = priceOf(market);
+  const what = price ? 'price' : 'index';
 
   async function ensureAllowance(token: Address, amount: bigint, label: string) {
     if (!client || !wallet.account) return false;
@@ -160,20 +163,20 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
                 Short <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
               </button>
             </div>
-            <p className="hint">{side === 'LONG' ? 'Pays more as the index rises. Hedges a rising compute bill.' : 'Pays more as the index falls. Bets on cheaper compute.'}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
+            <p className="hint">{payoutSentence(market, side)}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
             {unitsInput}
             <div className="levels">
               <div className="lvl floor"><span><Hint term="maxLoss">Max loss</Hint></span><b className="num">{usd(cost)}</b><em>paid up front</em></div>
-              <div className="lvl cap"><span><Hint term="maxPayout">Max payout</Hint></span><b className="num">{usd(units)}</b><em>index {side === 'LONG' ? `≥ ${upper}` : `≤ ${lower}`}</em></div>
+              <div className="lvl cap"><span><Hint term="maxPayout">Max payout</Hint></span><b className="num">{usd(units)}</b><em>{what} {side === 'LONG' ? `≥ ${fmtLevel(market, upper)}` : `≤ ${fmtLevel(market, lower)}`}</em></div>
             </div>
             <div className="t-payoff"><BandPayoff market={market} side={side} price={estPrice} /></div>
-            <p className="hint">Payout per claim at <Hint term="expiry">expiry</Hint>. Orange dashed line: current <Hint term="index">index</Hint>. Dot: <Hint term="breakEven">break-even</Hint>.</p>
+            <p className="hint">Payout per claim at <Hint term="expiry">expiry</Hint>, by final <Hint term={price ? 'price' : 'index'}>{what}</Hint>. Orange dashed line: the latest reading. Dot: <Hint term="breakEven">break-even</Hint>.</p>
             <div className="rows">
               <Row label={<Hint term="quote">Est. price / claim</Hint>} value={usd(estPrice, 3)} />
               <Row label={<Hint term="spread">Spread</Hint>} value={`~${SPREAD * 100}% over fair value`} />
               <Row label={<>You pay (<Hint term="collateral">collateral</Hint>)</>} value={usd(cost)} />
               <Row label={<Hint term="maxProfit">Max profit</Hint>} value={usd(units - cost)} tone={side === 'LONG' ? 'up' : 'down'} />
-              <Row label={<Hint term="breakEven">Break-even index</Hint>} value={breakEvenIndex(market, side, estPrice).toFixed(2)} />
+              <Row label={<Hint term="breakEven">Break-even {what}</Hint>} value={breakEvenLevel(market, side, estPrice)} />
               <Row label={<Hint term="leverage">Leverage · Liquidation</Hint>} value="None · Never" />
             </div>
             {cta(`${side === 'LONG' ? 'Buy Long' : 'Buy Short'} · ${usd(cost)}`, () => void buy(), side === 'LONG' ? 'long' : 'short', cost > balance && !!wallet.account)}
@@ -196,7 +199,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
         )}
 
         {mode === 'redeem' && (
-          !settled ? <div className="empty"><b>Redeem opens after settlement</b><span>Claims pay out once the index is settled.</span></div>
+          !settled ? <div className="empty"><b>Redeem opens after settlement</b><span>Claims pay out once the final {what} is settled.</span></div>
           : !position ? <div className="empty"><b>No claims here</b><span>You hold no claims in this market.</span></div>
           : (
             <>
