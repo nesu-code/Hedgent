@@ -176,3 +176,22 @@ export function latestAnchoredSnapshot(
   if (!parsed.anchor) return null;
   return { ...parsed, anchor: parsed.anchor };
 }
+
+/**
+ * Every anchored snapshot for one series, oldest first. Staged-but-unanchored
+ * rows are excluded — the same visibility rule as the read endpoints.
+ */
+export function listAnchoredSnapshots(
+  db: DatabaseSync,
+  seriesId: string
+): { evidenceHash: string; observedAt: number; indexE6: string }[] {
+  const rows = db
+    .prepare(
+      'SELECT snapshot_json FROM benchmark_snapshots WHERE series_id = ? AND anchor_json IS NOT NULL ORDER BY observed_at'
+    )
+    .all(seriesId) as Record<string, unknown>[];
+  return rows.map((row) => {
+    const snapshot = parseStoredSnapshot(JSON.parse(String(row.snapshot_json)));
+    return { evidenceHash: snapshot.evidenceHash, observedAt: snapshot.observedAt, indexE6: snapshot.indexE6 };
+  });
+}

@@ -6,9 +6,10 @@
  */
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
-import { latestAnchoredSnapshot, readManifest, readSnapshot } from './store.js';
+import { latestAnchoredSnapshot, listAnchoredSnapshots, readManifest, readSnapshot } from './store.js';
 
 const HEX32_RE = /^0x[0-9a-f]{64}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export function registerBenchmarkRoutes(app: Hono, db: DatabaseSync): void {
   app.get('/v1/index', (c) => {
@@ -23,8 +24,15 @@ export function registerBenchmarkRoutes(app: Hono, db: DatabaseSync): void {
       sourceObservedAt: latest.sourceObservedAt,
       indexE6: latest.indexE6,
       anchor: latest.anchor,
+      manifest: readManifest(db, latest.seriesId),
       snapshotUrl: `/v1/index/evidence/${latest.evidenceHash}`,
     });
+  });
+
+  app.get('/v1/index/history/:seriesId', (c) => {
+    const seriesId = c.req.param('seriesId');
+    if (!SLUG_RE.test(seriesId)) return c.json({ error: 'invalid_series_id' }, 400);
+    return c.json({ seriesId, points: listAnchoredSnapshots(db, seriesId) });
   });
 
   app.get('/v1/index/evidence/:hash', (c) => {
