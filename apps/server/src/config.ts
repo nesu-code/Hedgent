@@ -21,6 +21,7 @@ export interface InferenceConfig {
 
 export function resolveDbPath(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env.HEDGENT_DB_PATH;
+  if (configured === ':memory:') return configured;
   if (configured && configured.trim().length > 0) return path.resolve(configured);
   return path.join(REPO_ROOT, 'data', 'hedgent.sqlite');
 }
