@@ -73,6 +73,9 @@ export function computeSignals(input: SignalInput): MarketSignals {
 
 const fmt = (v: number | null, unit = '') => (v === null ? 'n/a' : `${v}${unit}`);
 
+/** ' (2.0% of fair)' when both numbers exist and fair is positive, else ''. */
+const edgePct = (edge: number | null, fair: number) => (edge === null || fair <= 0 ? '' : ` (${((edge / fair) * 100).toFixed(1)}% of fair)`);
+
 /** One plain-text block for the model prompt. */
 export function describeSignals(s: MarketSignals): string {
   return [
@@ -80,7 +83,7 @@ export function describeSignals(s: MarketSignals): string {
     `Trend over the window: ${fmt(s.trendBps, ' bps')}; step volatility: ${fmt(s.volatilityBps, ' bps')}.`,
     `Time to expiry: ${s.secondsToExpiry}s.`,
     `Fair value now: LONG ${s.fairLongMicros}, SHORT ${s.fairShortMicros} micro-USDC per claim.`,
-    `Quote edge over fair (micro-USDC, lower is cheaper): LONG ${fmt(s.longEdgeMicros)}, SHORT ${fmt(s.shortEdgeMicros)}.`,
+    `Quote edge over fair (micro-USDC, lower is cheaper): LONG ${fmt(s.longEdgeMicros)}${edgePct(s.longEdgeMicros, s.fairLongMicros)}, SHORT ${fmt(s.shortEdgeMicros)}${edgePct(s.shortEdgeMicros, s.fairShortMicros)}.`,
     `Hedge budget remaining: ${s.budgetRemainingMicros} micro-USDC.`,
   ].join(' ');
 }

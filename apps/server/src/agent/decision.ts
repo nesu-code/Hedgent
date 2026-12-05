@@ -63,7 +63,11 @@ function promptFor(input: DecisionInput): string {
     `A LONG quote is ${input.longQuoteAvailable ? 'available' : 'unavailable'};`,
     `a SHORT quote is ${input.shortQuoteAvailable ? 'available' : 'unavailable'}.`,
     ...(input.signals ? [describeSignals(input.signals), 'Weigh trend, volatility, time to expiry and quote edge: a quote priced well above fair value is a poor hedge, and HOLD is right when no side is worth its edge.'] : []),
-    ...(input.allowedSide ? [`This hedge covers a declared exposure: you may answer only ${input.allowedSide} or HOLD. The opposite side is not allowed and will be converted to HOLD.`] : []),
+    ...(input.allowedSide ? [
+      `This hedge covers a declared exposure: you may answer only ${input.allowedSide} or HOLD. The opposite side is not allowed and will be converted to HOLD.`,
+      'You are hedging an exposure that is not fully covered yet, not speculating: do not try to predict price direction and do not refuse because the trend looks favorable.',
+      'A quote edge up to about 3% of fair is the normal cost of insurance and is acceptable. Answer HOLD only when that side is unavailable, its edge is clearly above 3%, or too little time remains to be worth it.',
+    ] : []),
     'LONG pays more when costs rise toward the upper band; SHORT pays more when costs fall toward the lower band.',
     'Choose exactly one side for a small test hedge, or HOLD if no quote is usable.',
     'Give one concise public reason (max 160 chars, single line, no sensitive data).',
