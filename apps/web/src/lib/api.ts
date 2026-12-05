@@ -149,6 +149,13 @@ export interface Market {
     modelSku: string;
     llmSource: string;
     baselineGpuHourlyMicros: string;
+  } | {
+    kind: 'hbar-usd';
+    mode: string;
+    priceSku: string;
+    priceSource: string;
+    priceUnits: string;
+    baselinePriceMicros: string;
   } | null;
 }
 

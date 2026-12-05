@@ -5,10 +5,12 @@ import { longPayoutUsd } from './format';
 export const SPREAD = 0.02;
 
 export function marketName(m: Market): string {
+  if (m.underlying?.kind === 'hbar-usd') return 'HBAR / USD';
   return m.underlying?.kind === 'gpu' ? 'H100 GPU-hour' : 'AI cost index';
 }
 
 export function marketTicker(m: Market): string {
+  if (m.underlying?.kind === 'hbar-usd') return 'HBAR';
   return m.underlying?.kind === 'gpu' ? 'H100' : 'AICOST';
 }
 
