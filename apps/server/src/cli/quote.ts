@@ -12,7 +12,6 @@ import type { Address, Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
   HEDGENT_MARKET_ABI,
-  HEDERA_TESTNET_CHAIN_ID,
   parseMarketAddress,
   parseQuotes,
   publicClient,
@@ -20,20 +19,10 @@ import {
   requireTestnet,
 } from '../chain/market.js';
 import { EVM_ADDRESS_RE, INT64_MAX } from '../lib/guards.js';
+import { signQuote } from '../market/quote.js';
 import { fail } from './common.js';
 
 const INT_RE = /^(0|[1-9]\d*)$/;
-
-const QUOTE_TYPES = {
-  Quote: [
-    { name: 'side', type: 'uint8' },
-    { name: 'maxUnits', type: 'uint256' },
-    { name: 'unitPriceMicros', type: 'uint256' },
-    { name: 'validUntil', type: 'uint64' },
-    { name: 'nonce', type: 'uint256' },
-    { name: 'taker', type: 'address' },
-  ],
-} as const;
 
 async function main(): Promise<void> {
   const [sideRaw, maxUnitsRaw, priceRaw, validUntilRaw, nonceRaw, takerRaw] = process.argv.slice(2);
@@ -88,38 +77,9 @@ async function main(): Promise<void> {
   });
   if (nonceUsed) fail('nonce already consumed or cancelled on-chain');
 
-  const tuple = {
-    side: sideRaw === 'LONG' ? 0 : 1,
-    maxUnits,
-    unitPriceMicros,
-    validUntil: BigInt(validUntil),
-    nonce,
-    taker: takerRaw as Address,
-  };
-
-  const signature = await account.signTypedData({
-    domain: {
-      name: 'HedgentMarket',
-      version: '1',
-      chainId: HEDERA_TESTNET_CHAIN_ID,
-      verifyingContract: market,
-    },
-    types: QUOTE_TYPES,
-    primaryType: 'Quote',
-    message: tuple,
-  });
-
   // Round-trip through the shared strict parser before printing.
   const candidate = [
-    {
-      side: sideRaw,
-      maxUnits: maxUnits.toString(),
-      unitPriceMicros: unitPriceMicros.toString(),
-      validUntil,
-      nonce: nonce.toString(),
-      taker: takerRaw,
-      signature,
-    },
+    await signQuote(keyRaw as Hex, market, { side: sideRaw, maxUnits, unitPriceMicros, validUntil, nonce, taker: takerRaw as Address }),
   ];
   parseQuotes(candidate);
   console.log(JSON.stringify(candidate, null, 2));
