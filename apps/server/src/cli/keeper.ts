@@ -1,0 +1,138 @@
+/**
+ * Settlement keeper: settles every registered market once it expires, so no
+ * market strands collateral after its settlement deadline.
+ *
+ *   tsx src/cli/keeper.ts [--once] [--interval 30]
+ *
+ * Settlement reading: READING_FILE (JSON {inputRateMicros, outputRateMicros,
+ * gpuHourlyMicros, sourceObservedAt}) when set — the operator's latest recorded
+ * price — otherwise the series' latest anchored rates carried forward. Each
+ * settle goes through the same reserve → sign → reconcile path as
+ * `market settle`, run as a child process.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import type { IndexObservation } from '../benchmark/index.js';
+import { PublishError, publishSnapshot } from '../benchmark/publish.js';
+import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
+import { resolvePublicOrigin } from '../config.js';
+import { readAction } from '../agent/store.js';
+import { isRecord } from '../lib/guards.js';
+import { listMarkets, type MarketRecord } from '../market/store.js';
+import { fail, nowSeconds, openOperatorDb, requiredEnv } from './common.js';
+
+const MARKET_CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'market.ts');
+const TSX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../node_modules/.bin/tsx');
+const EXPIRY_GRACE_SECONDS = 5;
+
+type Rates = Pick<IndexObservation, 'inputRateMicros' | 'outputRateMicros' | 'gpuHourlyMicros' | 'sourceObservedAt'>;
+
+function log(message: string, detail?: unknown) {
+  console.log(`[${new Date().toISOString()}] ${message}${detail === undefined ? '' : ` ${JSON.stringify(detail)}`}`);
+}
+
+function readingFromFile(file: string): Rates {
+  const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (!isRecord(raw)) throw new Error('READING_FILE must contain a JSON object');
+  const { inputRateMicros, outputRateMicros, gpuHourlyMicros, sourceObservedAt } = raw;
+  if (typeof inputRateMicros !== 'string' || typeof outputRateMicros !== 'string' || typeof gpuHourlyMicros !== 'string' || typeof sourceObservedAt !== 'number') {
+    throw new Error('READING_FILE needs string rates and a numeric sourceObservedAt');
+  }
+  return { inputRateMicros, outputRateMicros, gpuHourlyMicros, sourceObservedAt };
+}
+
+/** Rates last anchored for this series, carried forward to the settlement observation. */
+function carriedForward(db: DatabaseSync, seriesId: string): Rates | null {
+  const latest = latestAnchoredSnapshot(db, seriesId);
+  if (!latest) return null;
+  const canon: unknown = JSON.parse(latest.canonicalSnapshot);
+  if (!isRecord(canon) || !isRecord(canon.observation)) return null;
+  const o = canon.observation;
+  return {
+    inputRateMicros: String(o.inputRateMicros),
+    outputRateMicros: String(o.outputRateMicros),
+    gpuHourlyMicros: String(o.gpuHourlyMicros),
+    sourceObservedAt: Number(o.sourceObservedAt),
+  };
+}
+
+function runMarketCli(args: string[], market: MarketRecord): { ok: boolean; out: string } {
+  const r = spawnSync(TSX, [MARKET_CLI, ...args], {
+    env: { ...process.env, HEDGENT_MARKET_ADDRESS: market.address },
+    encoding: 'utf8',
+  });
+  return { ok: r.status === 0, out: (r.status === 0 ? r.stdout : r.stderr).trim().split('\n').pop() ?? '' };
+}
+
+async function settleIfDue(db: DatabaseSync, market: MarketRecord, origin: string): Promise<void> {
+  const now = nowSeconds();
+  const actionKey = `settle:${market.seriesId}`;
+  const action = readAction(db, actionKey);
+  if (action?.state === 'CONFIRMED' || now < market.expiry + EXPIRY_GRACE_SECONDS) return;
+  if (now > market.settlementDeadline) {
+    if (!action) log('MISSED settlement deadline; collateral is locked by design', { market: market.address });
+    return;
+  }
+
+  if (action?.state === 'SUBMITTED') {
+    const r = runMarketCli(['reconcile-action', actionKey], market);
+    log(`reconcile ${market.seriesId}`, r.out);
+    return;
+  }
+  if (action) return; // RESERVED or REVERTED: needs an operator, never auto-retried.
+
+  const manifest = readManifest(db, market.seriesId);
+  if (!manifest) return log('skip: no manifest', { seriesId: market.seriesId });
+
+  let latest = latestAnchoredSnapshot(db, market.seriesId);
+  if (!latest || latest.observedAt < market.expiry) {
+    if (now > market.expiry + manifest.observationWindowSeconds) {
+      return log('MISSED observation window; settle needs an in-window reading', { seriesId: market.seriesId });
+    }
+    const rates = process.env.READING_FILE ? readingFromFile(process.env.READING_FILE) : carriedForward(db, market.seriesId);
+    if (!rates) return log('skip: no reading for settlement', { seriesId: market.seriesId });
+    const observedAt = nowSeconds();
+    const observation: IndexObservation = {
+      ...rates,
+      observedAt,
+      sourceObservedAt: Math.min(rates.sourceObservedAt, manifest.mode === 'replay' ? observedAt - 1 : observedAt),
+    };
+    try {
+      const { snapshot } = await publishSnapshot(db, manifest, observation, process.env, origin);
+      log(`published settlement index ${market.seriesId}`, { indexE6: snapshot.indexE6 });
+    } catch (err) {
+      return log(`publish failed ${market.seriesId}`, err instanceof PublishError ? err.message : String(err));
+    }
+    latest = latestAnchoredSnapshot(db, market.seriesId);
+  }
+  if (!latest) return;
+  const r = runMarketCli(['settle', market.seriesId, latest.evidenceHash], market);
+  log(`settle ${market.seriesId}`, r.out);
+}
+
+async function main(): Promise<void> {
+  const env = process.env;
+  requiredEnv(env, 'PUBLISHER_PRIVATE_KEY');
+  const origin = resolvePublicOrigin(requiredEnv(env, 'HEDGENT_PUBLIC_ORIGIN'));
+  const once = process.argv.includes('--once');
+  const i = process.argv.indexOf('--interval');
+  const intervalMs = (i === -1 ? 30 : Number(process.argv[i + 1])) * 1000;
+  const db = openOperatorDb(env);
+
+  for (;;) {
+    for (const market of listMarkets(db)) {
+      try {
+        await settleIfDue(db, market, origin);
+      } catch (err) {
+        log(`error ${market.seriesId}`, err instanceof Error ? err.message : String(err));
+      }
+    }
+    if (once) return;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
+main().catch((err) => fail(err instanceof Error ? err.message : 'unexpected error'));

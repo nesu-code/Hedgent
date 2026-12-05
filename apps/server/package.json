@@ -14,7 +14,8 @@
     "market": "tsx src/cli/market.ts",
     "quote": "tsx src/cli/quote.ts",
     "sim:e2e": "tsx src/sim/e2e.ts",
-    "market:create": "tsx src/cli/market-create.ts"
+    "market:create": "tsx src/cli/market-create.ts",
+    "keeper": "tsx src/cli/keeper.ts"
   },
   "dependencies": {
     "@hedgent/shared": "workspace:*",
