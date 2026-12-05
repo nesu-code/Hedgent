@@ -14,8 +14,11 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
 
 - Each market opens at index `100.000000`.
   - **H100 markets** (`llmPercent: 0`) track the live H100 SXM price per GPU-hour: the median of
-    Vast.ai, RunPod, Verda and Shadeform, with at least 3 sources required. The keeper re-anchors it
-    on HCS whenever it changes. Each reading's per-provider prices are in the evidence (`gpuQuotes`).
+    Vast.ai, RunPod, Verda and Shadeform, with at least 3 sources required. A source that fails reuses
+    its last good price for up to 10 minutes; in the evidence it is tagged `<source>:cached`. The
+    published value is a 5-minute rolling median, so one flaky API or one rented-out offer cannot swing
+    the index. The keeper re-anchors the value on HCS whenever it changes. Each reading's per-provider
+    prices are in the evidence (`gpuQuotes`).
   - **AI cost blend markets** weight LLM token prices at 60% and GPU-hour at 40%.
 - Each market has a band, for example 80–120. At settlement a LONG claim pays
   `(index − lower) / (upper − lower)` USDC, clamped to $0–$1. SHORT pays the rest.
@@ -112,6 +115,6 @@ AGENT_PRIVATE_KEY=0x… HEDGENT_API=http://localhost:3001 \
 ## Operators
 
 ```sh
-pnpm --filter @hedgent/server market:create --kind h100 --duration 300 --band 10 --pairs 5   # new H100 market
+pnpm --filter @hedgent/server market:create --kind h100 --duration 300 --band 25 --pairs 5   # new H100 market
 pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets
 ```

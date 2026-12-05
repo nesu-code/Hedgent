@@ -1,7 +1,7 @@
 /**
  * Operator CLI: create and list a tradable market.
  *
- *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 10] [--pairs 5] [--series <id>]
+ *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>]
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
  *
@@ -48,14 +48,14 @@ async function main(): Promise<void> {
     console.error(`market-create: H100 composite ${gpu.gpuHourlyMicros} micro-USD/h from ${gpu.quotes.map((q) => q.source).join(', ')}`);
     spec = {
       ...base,
-      ...bandAround(intFlag('band', 10)),
+      ...bandAround(intFlag('band', 25)),
       llmPercent: 0,
       reading: { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: gpu.gpuHourlyMicros, sourceObservedAt: gpu.observedAt, gpuQuotes: gpu.quotes },
       labels: {
         mode: 'live',
         modelSku: 'unused (0% LLM weight)',
         llmSource: 'https://github.com/nesu-code/Hedgent',
-        gpuSku: 'H100 SXM per GPU-hour: median of Vast.ai, RunPod, Verda, Shadeform',
+        gpuSku: 'H100 SXM per GPU-hour: 5-min rolling median of Vast.ai, RunPod, Verda, Shadeform',
         gpuSource: 'https://console.vast.ai/',
       },
     };
