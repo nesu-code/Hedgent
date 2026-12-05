@@ -20,32 +20,12 @@ import type { SnapshotSalesConfig } from '../config.js';
 import { challengeHeaders, exactUsdcTerms, settlementHeaders } from './x402.js';
 import { defaultRail, type PaymentRail } from './rail.js';
 import { txLink } from '../chain/explorer.js';
+import { makePayerLimiter } from '../lib/payer-limiter.js';
 
 const HASH_RE = /^0x[0-9a-f]{64}$/;
 const RETRY_AFTER_SECONDS = '5';
 
 const RATE_LIMIT_PER_MINUTE = 30;
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_TRACKED = 10_000;
-
-/** In-memory fixed-window limiter keyed by verified payer account. */
-function makePayerLimiter(limit: number, now: () => number = Date.now) {
-  const windows = new Map<string, { start: number; count: number }>();
-  return (payer: string): boolean => {
-    const t = now();
-    if (windows.size >= RATE_MAX_TRACKED) {
-      for (const [k, w] of windows) if (t - w.start >= RATE_WINDOW_MS) windows.delete(k);
-      if (windows.size >= RATE_MAX_TRACKED) return false;
-    }
-    const w = windows.get(payer);
-    if (!w || t - w.start >= RATE_WINDOW_MS) {
-      windows.set(payer, { start: t, count: 1 });
-      return true;
-    }
-    w.count++;
-    return w.count <= limit;
-  };
-}
 
 function matchesStored(row: PaymentRow, transactionId: string, buyer: string, config: SnapshotSalesConfig): boolean {
   return (
