@@ -12,7 +12,11 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
 
 ## How a market works
 
-- The index blends LLM token prices (60%) and GPU-hour prices (40%). A market opens at index `100.000000`.
+- Each market opens at index `100.000000`.
+  - **H100 markets** (`llmPercent: 0`) track the live H100 SXM price per GPU-hour: the median of
+    Vast.ai, RunPod, Verda and Shadeform, with at least 3 sources required. The keeper re-anchors it
+    on HCS whenever it changes. Each reading's per-provider prices are in the evidence (`gpuQuotes`).
+  - **AI cost blend markets** weight LLM token prices at 60% and GPU-hour at 40%.
 - Each market has a band, for example 80–120. At settlement a LONG claim pays
   `(index − lower) / (upper − lower)` USDC, clamped to $0–$1. SHORT pays the rest.
   1 LONG + 1 SHORT always redeem for exactly $1.
@@ -71,6 +75,10 @@ To fill, sign two transactions with your own wallet:
 1. `USDC.approve(market, totalMicros)`
 2. `market.fill((side, maxUnits, unitPriceMicros, validUntil, nonce, taker), signature, units, totalMicros)`, with `side` 0 = LONG, 1 = SHORT
 
+### `GET /v1/markets/:address/trades`
+Every fill on a market, decoded from the contract's `TradeFilled` events on the Mirror Node:
+`{ "trades": [{ "timestamp", "side", "units", "unitPriceMicros", "totalMicros", "taker", "txHash", "hashscanUrl" }] }`.
+
 ### `GET /v1/positions/:address`
 USDC balance and claims across all markets. Before settlement the value is the mark at fair value
 (`"valueKind": "mark"`). After settlement it is the redeemable amount (`"redeemable"`).
@@ -104,6 +112,6 @@ AGENT_PRIVATE_KEY=0x… HEDGENT_API=http://localhost:3001 \
 ## Operators
 
 ```sh
-pnpm --filter @hedgent/server market:create --duration 300 --band 20 --pairs 5   # new market
+pnpm --filter @hedgent/server market:create --kind h100 --duration 300 --band 10 --pairs 5   # new H100 market
 pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets
 ```
