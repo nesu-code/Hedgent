@@ -1,0 +1,694 @@
+/**
+ * Private operator CLI for the executable hedge lifecycle:
+ *
+ *   tsx src/cli/market.ts hedge <seriesId> <jobId> <quotes.json>
+ *   tsx src/cli/market.ts reconcile <jobId>
+ *   tsx src/cli/market.ts settle <seriesId> <evidenceHash>
+ *   tsx src/cli/market.ts redeem <jobId>
+ *   tsx src/cli/market.ts reconcile-action <actionKey>
+ *
+ * Honesty rules: locked states are never auto-cleared, nothing is retried
+ * blindly, a receipt that is pending or missing fails closed (budget stays
+ * committed), and a successful receipt without the exact expected event stays
+ * unresolved for operator inspection. No approvals are ever created here.
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { decodeEventLog, encodeFunctionData, keccak256, type Address, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { hederaTestnet } from 'viem/chains';
+import { resolveDbPath } from '../config.js';
+import { openState, readPayment } from '../state/db.js';
+import { confirmHederaPayment } from '../payments/hedera-settlement.js';
+import { initBenchmarkStore, readManifest, readSnapshot, latestAnchoredSnapshot } from '../benchmark/store.js';
+import { publishHcs } from '../chain/hcs.js';
+import {
+  HEDGENT_MARKET_ABI,
+  ERC20_ABI,
+  parseMarketAddress,
+  parsePrivateKey,
+  parseQuotes,
+  publicClient,
+  readMarketConfig,
+  assertMarketMatchesManifest,
+  requireTestnet,
+  verifyQuote,
+  verifySignerAccount,
+  type VerifiedQuote,
+} from '../chain/market.js';
+import { maxHedgeUnits } from '../agent/policy.js';
+import { decideSide, type DecisionResult } from '../agent/decision.js';
+import {
+  initHedgeStore,
+  claimHedgeRun,
+  committedSpendMicros,
+  withBudgetLock,
+  readRun,
+  recordDecision,
+  recordRejection,
+  reserveRun,
+  recordSubmission,
+  recordFilled,
+  recordReverted,
+  readAction,
+  reserveAction,
+  recordActionSubmission,
+  recordActionConfirmed,
+  recordActionReverted,
+} from '../agent/store.js';
+
+function fail(message: string): never {
+  console.error(`market: ${message}`);
+  process.exit(1);
+}
+
+function required(env: NodeJS.ProcessEnv, key: string): string {
+  const value = env[key];
+  if (!value || value.trim().length === 0) fail(`missing required env ${key}`);
+  return value!;
+}
+
+function positiveIntConfig(env: NodeJS.ProcessEnv, key: string): bigint {
+  const raw = required(env, key);
+  if (!/^[1-9]\d*$/.test(raw)) fail(`${key} must be a positive integer`);
+  const value = BigInt(raw);
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) fail(`${key} exceeds safe range`);
+  return value;
+}
+
+function openDb(env: NodeJS.ProcessEnv) {
+  const db = openState(resolveDbPath(env));
+  initBenchmarkStore(db);
+  initHedgeStore(db);
+  return db;
+}
+
+function nowSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+async function chainNow(client: ReturnType<typeof publicClient>): Promise<number> {
+  const block = await client.getBlock();
+  return Number(block.timestamp);
+}
+
+function validateSnapshotFreshness(
+  manifest: { mode: 'live' | 'replay'; maxAgeSeconds: number },
+  snapshot: { observedAt: number; sourceObservedAt: number },
+  now: number
+): void {
+  if (snapshot.observedAt > now) throw new Error('snapshot observation is in the future');
+  if (now - snapshot.observedAt > manifest.maxAgeSeconds) throw new Error('snapshot observation is stale');
+  if (manifest.mode === 'live' && now - snapshot.sourceObservedAt > manifest.maxAgeSeconds) {
+    throw new Error('live snapshot source reading is stale');
+  }
+}
+
+async function signAndSend(
+  client: ReturnType<typeof publicClient>,
+  key: Hex,
+  to: Address,
+  data: Hex,
+  persist: (txHash: string, nonce: number) => void
+): Promise<string> {
+  await requireTestnet(client);
+  const account = privateKeyToAccount(key);
+  const nonce = await client.getTransactionCount({ address: account.address, blockTag: 'pending' });
+  const prepared = await client.prepareTransactionRequest({
+    account,
+    chain: hederaTestnet,
+    to,
+    data,
+    nonce,
+  });
+  const serialized = await account.signTransaction(prepared as never);
+  const txHash = keccak256(serialized);
+  persist(txHash, nonce); // must succeed before broadcast; a failure here prevents sending
+  try {
+    const returned = await client.sendRawTransaction({ serializedTransaction: serialized });
+    if (returned.toLowerCase() !== txHash.toLowerCase()) {
+      console.log(JSON.stringify({ txHash, returnedHash: returned, note: 'RPC returned a different hash; reconcile by the persisted hash only' }));
+    }
+  } catch {
+    // uncertain broadcast — the hash is persisted; reconcile by exact hash only
+    console.log(JSON.stringify({ txHash, note: 'broadcast outcome uncertain; reconcile by exact hash' }));
+  }
+  return txHash;
+}
+
+async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Promise<void> {
+  const env = process.env;
+  const riskBps = positiveIntConfig(env, 'HEDGE_RISK_BPS');
+  if (riskBps > 10_000n) fail('HEDGE_RISK_BPS must be within 1..10000');
+  const budgetMicros = positiveIntConfig(env, 'HEDGE_BUDGET_MICROS');
+  const maxOrderMicros = positiveIntConfig(env, 'HEDGE_MAX_ORDER_MICROS');
+  const maxOrderUnits = positiveIntConfig(env, 'HEDGE_MAX_ORDER_UNITS');
+  const hedgerKey = parsePrivateKey(env, 'HEDGER_PRIVATE_KEY');
+  const payerAccountId = required(env, 'INFERENCE_PAYER_ID');
+  const openaiKey = required(env, 'OPENAI_API_KEY');
+  const decisionModel = required(env, 'DECISION_MODEL');
+  if (!env.HCS_ACCOUNT_ID || !env.HCS_PRIVATE_KEY || !env.HCS_TOPIC_ID) {
+    fail('HCS env required: decisions are anchored before any fill');
+  }
+  const marketAddress = parseMarketAddress(env);
+
+  const db = openDb(env);
+  const client = publicClient();
+  await requireTestnet(client);
+
+  const payment = readPayment(db, 'inference', jobId);
+  if (!payment) fail('no inference payment row for this job');
+  if (payment.state !== 'FULFILLED') fail(`payment is ${payment.state}, not FULFILLED`);
+  if (payment.payer !== payerAccountId) fail('payment payer is not the configured hedger account');
+  let confirmed;
+  try {
+    confirmed = await confirmHederaPayment(payment.txId, {
+      payerAccountId: payment.payer,
+      payeeAccountId: payment.payee,
+      amountMicros: payment.amountMicros,
+    });
+  } catch {
+    fail('mirror reconfirmation unavailable; refusing to hedge on unverified payment');
+  }
+  if (!confirmed) fail('mirror no longer confirms this payment; refusing to hedge');
+
+  const manifest = readManifest(db, seriesId);
+  if (!manifest) fail(`no frozen manifest for series ${seriesId}`);
+  const snapshot = latestAnchoredSnapshot(db, seriesId);
+  if (!snapshot) fail('no anchored snapshot for series');
+  try {
+    validateSnapshotFreshness(manifest, snapshot, nowSeconds());
+  } catch (err) {
+    fail(err instanceof Error ? err.message : 'snapshot not fresh');
+  }
+
+  const config = await readMarketConfig(client, marketAddress);
+  assertMarketMatchesManifest(config, manifest);
+  if (config.settled) fail('market already settled');
+
+  const hedger = privateKeyToAccount(hedgerKey).address;
+  await verifySignerAccount(payerAccountId, hedger);
+
+  let rawQuotes: unknown;
+  try {
+    rawQuotes = JSON.parse(readFileSync(path.resolve(quotesFile), 'utf8'));
+  } catch {
+    fail('cannot read/parse quotes file');
+  }
+  const quotes = parseQuotes(rawQuotes);
+  const chainTime = await chainNow(client);
+  if (chainTime >= Number(config.expiry)) fail('market expired');
+  const verified: Partial<Record<'LONG' | 'SHORT', VerifiedQuote>> = {};
+  for (const quote of quotes) {
+    try {
+      verified[quote.side] = await verifyQuote(client, marketAddress, config, quote, hedger, chainTime);
+    } catch {
+      verified[quote.side] = undefined; // unavailable, never fatal at this stage
+    }
+  }
+
+  // Pre-model availability: a side is only signalled as available when the
+  // deterministic policy would size it above zero with current committed budget.
+  const preCommitted = withBudgetLock(db, () => committedSpendMicros(db, seriesId));
+  const preRemaining = budgetMicros - preCommitted;
+  const sizable = (side: 'LONG' | 'SHORT'): boolean => {
+    const candidate = verified[side];
+    if (!candidate) return false;
+    return (
+      maxHedgeUnits({
+        paidMicros: payment.amountMicros,
+        riskBps,
+        orderSpendMicros: maxOrderMicros,
+        budgetRemainingMicros: preRemaining > 0n ? preRemaining : 0n,
+        walletSpendableMicros: candidate.takerCollateral,
+        orderUnits: maxOrderUnits,
+        quoteMaxUnits: candidate.quote.maxUnits,
+        availableClaims: candidate.makerClaims,
+        unitPriceMicros: candidate.quote.unitPriceMicros,
+      }) > 0n
+    );
+  };
+  const longAvailable = sizable('LONG');
+  const shortAvailable = sizable('SHORT');
+
+  const claimed = claimHedgeRun(db, {
+    paymentTx: payment.txId,
+    jobId,
+    seriesId,
+    evidenceHash: snapshot.evidenceHash,
+    manifestHash: snapshot.manifestHash,
+    marketAddress: marketAddress.toLowerCase(),
+    taker: hedger.toLowerCase(),
+    maker: config.maker.toLowerCase(),
+  });
+  if (!claimed) fail('job already claimed, another run or market action active; inspect manually');
+
+  const reject = (guard: string, decision?: DecisionResult): never => {
+    recordRejection(db, jobId, guard, decision ? { side: decision.side, reason: decision.reason } : undefined);
+    fail(`rejected: ${guard}`);
+  };
+
+  let decision: DecisionResult;
+  try {
+    decision = await decideSide(
+      {
+        mode: manifest.mode,
+        indexE6: snapshot.indexE6,
+        lowerE6: manifest.lowerE6,
+        upperE6: manifest.upperE6,
+        longQuoteAvailable: longAvailable,
+        shortQuoteAvailable: shortAvailable,
+      },
+      decisionModel,
+      openaiKey
+    );
+  } catch {
+    reject('decision provider invalid or unavailable');
+  }
+
+  if (decision!.side === 'HOLD') {
+    let anchor;
+    try {
+      anchor = await publishHcs(
+        {
+          v: 1, kind: 'decision', seriesId, jobId, paymentTx: payment.txId,
+          evidenceHash: snapshot.evidenceHash, side: 'HOLD', reason: decision!.reason, units: '0', outcome: 'hold',
+        },
+        env
+      );
+    } catch {
+      reject('HCS hold anchor failed', decision!);
+    }
+    recordDecision(db, jobId, { side: 'HOLD', reason: decision!.reason, anchorJson: JSON.stringify(anchor!) });
+    console.log(JSON.stringify({ jobId, outcome: 'hold' }));
+    return;
+  }
+
+  const side = decision!.side as 'LONG' | 'SHORT';
+  const candidate = verified[side];
+  if (!candidate) reject(`no valid ${side} quote available`, decision!);
+
+  const unitPrice = candidate!.quote.unitPriceMicros;
+  const reservation = withBudgetLock(db, () => {
+    const spent = committedSpendMicros(db, seriesId);
+    const remaining = budgetMicros - spent;
+    const units = maxHedgeUnits({
+      paidMicros: payment.amountMicros,
+      riskBps,
+      orderSpendMicros: maxOrderMicros,
+      budgetRemainingMicros: remaining > 0n ? remaining : 0n,
+      walletSpendableMicros: candidate!.takerCollateral,
+      orderUnits: maxOrderUnits,
+      quoteMaxUnits: candidate!.quote.maxUnits,
+      availableClaims: candidate!.makerClaims,
+      unitPriceMicros: unitPrice,
+    });
+    if (units <= 0n) return { units, reserved: false };
+    const total = units * unitPrice;
+    return { units, reserved: reserveRun(db, jobId, { units, totalMicros: total, quoteNonce: candidate!.quote.nonce.toString() }) };
+  });
+  if (!reservation.reserved || reservation.units <= 0n) reject('size is zero or reservation lost to concurrency', decision!);
+  const units = reservation.units;
+  const totalMicros = units * unitPrice;
+
+  let anchor;
+  try {
+    anchor = await publishHcs(
+      {
+        v: 1, kind: 'decision', seriesId, jobId, paymentTx: payment.txId,
+        evidenceHash: snapshot.evidenceHash, side, reason: decision!.reason, units: units.toString(), outcome: 'fill',
+      },
+      env
+    );
+  } catch {
+    reject('HCS decision anchor failed; nothing filled', decision!);
+  }
+  recordDecision(db, jobId, { side, reason: decision!.reason, anchorJson: JSON.stringify(anchor!) });
+
+  // Close to signing: freshness, market timing and inventory are revalidated.
+  // Any drift since anchoring rejects — the anchor never reports one size
+  // while another is filled.
+  try {
+    validateSnapshotFreshness(manifest, snapshot, nowSeconds());
+  } catch (err) {
+    reject(err instanceof Error ? err.message : 'snapshot no longer fresh', decision!);
+  }
+  const signTime = await chainNow(client);
+  if (signTime >= Number(config.expiry)) reject('market expired before signing', decision!);
+  const recheck = await verifyQuote(client, marketAddress, config, candidate!.quote, hedger, signTime).catch(() => null);
+  if (!recheck) reject('quote no longer valid after decision anchoring', decision!);
+  const refreshed = withBudgetLock(db, () => {
+    const spent = committedSpendMicros(db, seriesId) - totalMicros; // exclude own reservation
+    const remaining = budgetMicros - spent;
+    return maxHedgeUnits({
+      paidMicros: payment.amountMicros,
+      riskBps,
+      orderSpendMicros: maxOrderMicros,
+      budgetRemainingMicros: remaining > 0n ? remaining : 0n,
+      walletSpendableMicros: recheck!.takerCollateral,
+      orderUnits: maxOrderUnits,
+      quoteMaxUnits: recheck!.quote.maxUnits,
+      availableClaims: recheck!.makerClaims,
+      unitPriceMicros: unitPrice,
+    });
+  });
+  if (refreshed !== units) reject('inputs changed after HCS anchoring; refusing to fill a different size', decision!);
+
+  const tuple = {
+    side: side === 'LONG' ? 0 : 1,
+    maxUnits: candidate!.quote.maxUnits,
+    unitPriceMicros: unitPrice,
+    validUntil: BigInt(candidate!.quote.validUntil),
+    nonce: candidate!.quote.nonce,
+    taker: candidate!.quote.taker,
+  };
+  try {
+    await client.simulateContract({
+      account: hedger,
+      address: marketAddress,
+      abi: HEDGENT_MARKET_ABI,
+      functionName: 'fill',
+      args: [tuple, candidate!.quote.signature, units, totalMicros],
+    });
+  } catch {
+    reject('fill simulation failed; nothing broadcast', decision!);
+  }
+  const data = encodeFunctionData({
+    abi: HEDGENT_MARKET_ABI,
+    functionName: 'fill',
+    args: [tuple, candidate!.quote.signature, units, totalMicros],
+  });
+  const txHash = await signAndSend(client, hedgerKey, marketAddress, data, (hash, nonce) =>
+    recordSubmission(db, jobId, hash, nonce)
+  );
+  console.log(JSON.stringify({ jobId, outcome: 'submitted', txHash, units: units.toString(), totalMicros: totalMicros.toString() }));
+}
+
+async function cmdReconcile(jobId: string): Promise<void> {
+  const env = process.env;
+  const db = openDb(env);
+  const client = publicClient();
+  await requireTestnet(client);
+
+  const run = readRun(db, jobId);
+  if (!run) fail('no hedge run for this job');
+  if (run.state !== 'SUBMITTED') fail(`run is ${run.state}; only SUBMITTED reconciles`);
+  if (!run.txHash) fail('run has no persisted tx hash; fail closed');
+
+  // Stored exact addresses only — reconciliation never depends on keys or env.
+  const marketAddress = run.marketAddress as Address;
+
+  let receipt;
+  try {
+    receipt = await client.getTransactionReceipt({ hash: run.txHash as Hex });
+  } catch {
+    fail('receipt not found or pending; failing closed — budget stays committed');
+  }
+  if (receipt!.transactionHash.toLowerCase() !== run.txHash.toLowerCase()) {
+    fail('receipt hash mismatch; unresolved — inspect manually');
+  }
+  if (receipt!.status === 'reverted') {
+    recordReverted(db, jobId);
+    fail('transaction reverted; run marked REVERTED (job cannot be replayed)');
+  }
+
+  let matched: { side: number; units: bigint; totalMicros: bigint; taker: string; maker: string; nonce: bigint } | null = null;
+  for (const log of receipt!.logs) {
+    if (log.address.toLowerCase() !== marketAddress.toLowerCase()) continue;
+    try {
+      const decoded = decodeEventLog({ abi: HEDGENT_MARKET_ABI, data: log.data, topics: log.topics });
+      if (decoded.eventName !== 'TradeFilled') continue;
+      matched = decoded.args as { taker: string; maker: string; nonce: bigint; side: number; units: bigint; totalMicros: bigint };
+    } catch {
+      // unrelated log
+    }
+  }
+  if (!matched) fail('receipt success but no TradeFilled event from the market; unresolved — inspect manually');
+  const expectedSide = run.side === 'LONG' ? 0 : 1;
+  if (
+    matched!.taker.toLowerCase() !== run.taker ||
+    matched!.maker.toLowerCase() !== run.maker ||
+    matched!.nonce.toString() !== run.quoteNonce ||
+    matched!.side !== expectedSide ||
+    run.units === null ||
+    matched!.units !== run.units ||
+    run.totalMicros === null ||
+    matched!.totalMicros !== run.totalMicros
+  ) {
+    fail('TradeFilled event fields do not match the stored run; unresolved — inspect manually');
+  }
+
+  const block = await client.getBlock({ blockNumber: receipt!.blockNumber });
+  const gasPrice = receipt!.effectiveGasPrice;
+  recordFilled(db, jobId, {
+    filledAt: Number(block.timestamp),
+    networkFeeTinybars: null, // hashio receipts do not represent HBAR fees reliably
+    gasFeeWeiDecimal: gasPrice !== undefined ? (receipt!.gasUsed * gasPrice).toString() : null,
+  });
+  console.log(JSON.stringify({ jobId, outcome: 'filled', txHash: run.txHash }));
+}
+
+async function cmdSettle(seriesId: string, evidenceHash: string): Promise<void> {
+  const env = process.env;
+  const publisherKey = parsePrivateKey(env, 'PUBLISHER_PRIVATE_KEY');
+  const marketAddress = parseMarketAddress(env);
+  const db = openDb(env);
+  const client = publicClient();
+  await requireTestnet(client);
+
+  const snapshot = readSnapshot(db, evidenceHash as `0x${string}`);
+  if (!snapshot) fail('no stored benchmark snapshot for this evidence hash');
+  if (snapshot.seriesId !== seriesId) fail('snapshot series mismatch');
+  if (!snapshot.anchor) fail('snapshot is not HCS-anchored; refusing to settle on it');
+  const manifest = readManifest(db, seriesId);
+  if (!manifest) fail('no frozen manifest for series');
+
+  const config = await readMarketConfig(client, marketAddress);
+  assertMarketMatchesManifest(config, manifest);
+  if (config.settled) fail('market already settled');
+  const publisher = privateKeyToAccount(publisherKey).address;
+  if (publisher.toLowerCase() !== config.publisher.toLowerCase()) fail('publisher key does not match contract publisher');
+
+  const expiry = Number(config.expiry);
+  const now = await chainNow(client);
+  if (!(expiry <= snapshot.observedAt && snapshot.observedAt <= expiry + manifest.observationWindowSeconds)) {
+    fail('observation timestamp outside the valid settlement window');
+  }
+  if (snapshot.observedAt > now) fail('observation timestamp is in the future on-chain');
+  if (now < expiry) fail('market not yet expired');
+  if (now > Number(config.settlementDeadline)) fail('settlement deadline passed; collateral is locked by design');
+
+  const settleArgs: [bigint, bigint, Hex] = [BigInt(snapshot.indexE6), BigInt(snapshot.observedAt), snapshot.evidenceHash as Hex];
+  try {
+    await client.simulateContract({
+      account: publisher,
+      address: marketAddress,
+      abi: HEDGENT_MARKET_ABI,
+      functionName: 'settle',
+      args: settleArgs,
+    });
+  } catch {
+    fail('settle simulation failed; nothing reserved or broadcast');
+  }
+
+  const expectedJson = JSON.stringify({
+    kind: 'settle',
+    market: marketAddress.toLowerCase(),
+    evidenceHash: snapshot.evidenceHash,
+    indexE6: snapshot.indexE6,
+    observedAt: snapshot.observedAt,
+  });
+  const actionKey = `settle:${seriesId}`;
+  if (!reserveAction(db, actionKey, 'settle', expectedJson)) {
+    fail('settle action already reserved or another market action active; use reconcile-action');
+  }
+
+  const data = encodeFunctionData({ abi: HEDGENT_MARKET_ABI, functionName: 'settle', args: settleArgs });
+  const txHash = await signAndSend(client, publisherKey, marketAddress, data, (hash, nonce) =>
+    recordActionSubmission(db, actionKey, hash, nonce)
+  );
+  console.log(JSON.stringify({ actionKey, outcome: 'submitted', txHash }));
+}
+
+async function cmdRedeem(jobId: string): Promise<void> {
+  const env = process.env;
+  const hedgerKey = parsePrivateKey(env, 'HEDGER_PRIVATE_KEY');
+  const db = openDb(env);
+  const client = publicClient();
+  await requireTestnet(client);
+
+  const run = readRun(db, jobId);
+  if (!run) fail('no hedge run for this job');
+  if (run.state !== 'FILLED') fail(`run is ${run.state}; only FILLED redeems`);
+  if (run.side !== 'LONG' && run.side !== 'SHORT') fail('run has no fillable side recorded');
+
+  const hedger = privateKeyToAccount(hedgerKey).address;
+  if (hedger.toLowerCase() !== run.taker) fail('hedger key does not match the stored fill taker');
+  const marketAddress = run.marketAddress as Address;
+  const config = await readMarketConfig(client, marketAddress);
+  if (!config.settled) fail('market not settled yet');
+
+  const sideNum = run.side === 'LONG' ? 0 : 1;
+  const claimToken = run.side === 'LONG' ? config.longToken : config.shortToken;
+  if (run.units === null) fail('run has no recorded units');
+  const [balance, allowance, payoutPair] = await Promise.all([
+    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'balanceOf', args: [hedger] }),
+    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'allowance', args: [hedger, marketAddress] }),
+    client.readContract({ address: marketAddress, abi: HEDGENT_MARKET_ABI, functionName: 'payouts' }),
+  ]);
+  if (balance < run.units) fail('held claim balance below filled units');
+  if (allowance < run.units) fail('claim allowance to vault below held units; prepare approval manually first');
+  const sideMicros = payoutPair[sideNum];
+  const expectedPayout = sideMicros * run.units; // zero payout is a legitimate outcome
+
+  const redeemArgs: [number, bigint] = [sideNum, run.units];
+  try {
+    await client.simulateContract({
+      account: hedger,
+      address: marketAddress,
+      abi: HEDGENT_MARKET_ABI,
+      functionName: 'redeem',
+      args: redeemArgs,
+    });
+  } catch {
+    fail('redeem simulation failed; nothing reserved or broadcast');
+  }
+
+  const expectedJson = JSON.stringify({
+    kind: 'redeem',
+    market: marketAddress.toLowerCase(),
+    account: hedger.toLowerCase(),
+    side: sideNum,
+    units: run.units.toString(),
+    payoutMicros: expectedPayout.toString(),
+  });
+  const actionKey = `redeem:${jobId}`;
+  if (!reserveAction(db, actionKey, 'redeem', expectedJson)) {
+    fail('redeem action already reserved or another market action active; use reconcile-action');
+  }
+
+  const data = encodeFunctionData({ abi: HEDGENT_MARKET_ABI, functionName: 'redeem', args: redeemArgs });
+  const txHash = await signAndSend(client, hedgerKey, marketAddress, data, (hash, nonce) =>
+    recordActionSubmission(db, actionKey, hash, nonce)
+  );
+  console.log(JSON.stringify({ actionKey, outcome: 'submitted', txHash }));
+}
+
+async function cmdReconcileAction(actionKey: string): Promise<void> {
+  const env = process.env;
+  const db = openDb(env);
+  const client = publicClient();
+  await requireTestnet(client);
+
+  const action = readAction(db, actionKey);
+  if (!action) fail('no such action');
+  if (action.state !== 'SUBMITTED') fail(`action is ${action.state}`);
+  if (!action.txHash) fail('action has no persisted tx hash; fail closed');
+
+  let expected: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(action.expectedJson);
+    if (typeof parsed !== 'object' || parsed === null) throw new Error('bad');
+    expected = parsed as Record<string, unknown>;
+  } catch {
+    fail('stored expectation unreadable; unresolved — inspect manually');
+  }
+  const marketAddress = typeof expected.market === 'string' ? expected.market : '';
+  if (marketAddress.length === 0) fail('stored expectation has no market; unresolved');
+
+  let receipt;
+  try {
+    receipt = await client.getTransactionReceipt({ hash: action.txHash as Hex });
+  } catch {
+    fail('receipt not found or pending; failing closed');
+  }
+  if (receipt!.transactionHash.toLowerCase() !== action.txHash.toLowerCase()) {
+    fail('receipt hash mismatch; unresolved — inspect manually');
+  }
+  if (receipt!.status === 'reverted') {
+    recordActionReverted(db, actionKey);
+    fail('action reverted; marked REVERTED');
+  }
+
+  for (const log of receipt!.logs) {
+    if (log.address.toLowerCase() !== marketAddress.toLowerCase()) continue;
+    let decoded;
+    try {
+      decoded = decodeEventLog({ abi: HEDGENT_MARKET_ABI, data: log.data, topics: log.topics });
+    } catch {
+      continue;
+    }
+    if (action.kind === 'settle' && decoded.eventName === 'Settled') {
+      const args = decoded.args as { indexE6: bigint; observedAt: bigint; evidenceHash: string; longMicros: bigint; shortMicros: bigint };
+      const exact =
+        args.evidenceHash.toLowerCase() === String(expected.evidenceHash).toLowerCase() &&
+        args.indexE6.toString() === String(expected.indexE6) &&
+        Number(args.observedAt) === Number(expected.observedAt) &&
+        args.longMicros + args.shortMicros === 1_000_000n;
+      if (!exact) fail('Settled event fields do not match the stored expectation; unresolved — inspect manually');
+      recordActionConfirmed(
+        db,
+        actionKey,
+        JSON.stringify({
+          indexE6: args.indexE6.toString(),
+          observedAt: Number(args.observedAt),
+          evidenceHash: args.evidenceHash,
+          longMicros: args.longMicros.toString(),
+          shortMicros: args.shortMicros.toString(),
+        })
+      );
+      console.log(JSON.stringify({ actionKey, outcome: 'confirmed' }));
+      return;
+    }
+    if (action.kind === 'redeem' && decoded.eventName === 'Redeemed') {
+      const args = decoded.args as { account: string; side: number; units: bigint; payoutMicros: bigint };
+      const exact =
+        args.account.toLowerCase() === String(expected.account).toLowerCase() &&
+        args.side === Number(expected.side) &&
+        args.units.toString() === String(expected.units) &&
+        args.payoutMicros.toString() === String(expected.payoutMicros);
+      if (!exact) fail('Redeemed event fields do not match the stored expectation; unresolved — inspect manually');
+      recordActionConfirmed(
+        db,
+        actionKey,
+        JSON.stringify({
+          account: args.account,
+          side: args.side,
+          units: args.units.toString(),
+          payoutMicros: args.payoutMicros.toString(),
+        })
+      );
+      console.log(JSON.stringify({ actionKey, outcome: 'confirmed' }));
+      return;
+    }
+  }
+  fail('receipt success but expected event missing; unresolved — inspect manually');
+}
+
+async function main(): Promise<void> {
+  const [command, ...args] = process.argv.slice(2);
+  switch (command) {
+    case 'hedge':
+      if (args.length !== 3) fail('usage: market hedge <seriesId> <jobId> <quotes.json>');
+      return cmdHedge(args[0], args[1], args[2]);
+    case 'reconcile':
+      if (args.length !== 1) fail('usage: market reconcile <jobId>');
+      return cmdReconcile(args[0]);
+    case 'settle':
+      if (args.length !== 2) fail('usage: market settle <seriesId> <evidenceHash>');
+      return cmdSettle(args[0], args[1]);
+    case 'redeem':
+      if (args.length !== 1) fail('usage: market redeem <jobId>');
+      return cmdRedeem(args[0]);
+    case 'reconcile-action':
+      if (args.length !== 1) fail('usage: market reconcile-action <actionKey>');
+      return cmdReconcileAction(args[0]);
+    default:
+      fail('usage: market <hedge|reconcile|settle|redeem|reconcile-action> ...');
+  }
+}
+
+main().catch(() => {
+  // Raw errors can embed signed transaction bytes or RPC payloads — never print them.
+  fail('unexpected internal error; inspect state manually before any retry');
+});

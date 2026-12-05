@@ -1,0 +1,330 @@
+/**
+ * HedgentMarket chain seam: ABI surface, config validation, quote
+ * verification and inventory reads. No signing happens at import time and
+ * nothing here ever auto-approves — ERC20 approvals are explicit manual
+ * operator preparation, outside this module.
+ *
+ * Network: Hedera testnet (chain id 296) via the fixed public Hashio relay.
+ * `eth_chainId` is checked before any signing or write path.
+ */
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  parseAbi,
+  recoverAddress,
+  keccak256,
+  type Address,
+  type Hex,
+} from 'viem';
+import { hederaTestnet } from 'viem/chains';
+import { privateKeyToAccount } from 'viem/accounts';
+
+export const HEDERA_TESTNET_CHAIN_ID = 296;
+export const HASHIO_RPC_URL = 'https://testnet.hashio.io/api';
+export const EXPECTED_COLLATERAL_EVM = '0x0000000000000000000000000000000000068cda';
+export const HEDGENT_MARKET_ABI = parseAbi([
+  'function collateral() view returns (address)',
+  'function maker() view returns (address)',
+  'function publisher() view returns (address)',
+  'function expiry() view returns (uint64)',
+  'function settlementDeadline() view returns (uint64)',
+  'function lowerE6() view returns (uint256)',
+  'function upperE6() view returns (uint256)',
+  'function claimsInitialized() view returns (bool)',
+  'function longToken() view returns (address)',
+  'function shortToken() view returns (address)',
+  'function makerNonces(uint256 nonce) view returns (bool)',
+  'function settled() view returns (bool)',
+  'function hashQuote((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker) q) view returns (bytes32)',
+  'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
+  'function settle(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash)',
+  'function redeem(uint8 side, uint256 units)',
+  'function payouts() view returns (uint256 longPayoutMicros, uint256 shortPayoutMicros)',
+  'event TradeFilled(address indexed taker, address indexed maker, uint256 indexed nonce, uint8 side, uint256 units, uint256 totalMicros)',
+  'event Settled(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash, uint256 longMicros, uint256 shortMicros)',
+  'event Redeemed(address indexed account, uint8 side, uint256 units, uint256 payoutMicros)',
+]);
+
+export const ERC20_ABI = parseAbi([
+  'function balanceOf(address account) view returns (uint256)',
+  'function allowance(address owner, address spender) view returns (uint256)',
+  'function approve(address spender, uint256 amount) returns (bool)',
+]);
+
+export function publicClient() {
+  return createPublicClient({
+    chain: hederaTestnet,
+    transport: http(HASHIO_RPC_URL, { retryCount: 0, timeout: 15_000 }),
+  });
+}
+
+export async function requireTestnet(client: { getChainId(): Promise<number> }): Promise<void> {
+  const chainId = await client.getChainId();
+  if (chainId !== HEDERA_TESTNET_CHAIN_ID) {
+    throw new Error(`wrong chain: expected ${HEDERA_TESTNET_CHAIN_ID}, got ${chainId}`);
+  }
+}
+
+const HEX32_RE = /^0x[0-9a-f]{64}$/;
+const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+export function parseMarketAddress(env: NodeJS.ProcessEnv): Address {
+  const value = env.HEDGENT_MARKET_ADDRESS ?? '';
+  if (!EVM_ADDRESS_RE.test(value)) throw new Error('HEDGENT_MARKET_ADDRESS must be an EVM address');
+  return value as Address;
+}
+
+export interface OnchainMarketConfig {
+  collateral: Address;
+  maker: Address;
+  publisher: Address;
+  expiry: bigint;
+  settlementDeadline: bigint;
+  lowerE6: bigint;
+  upperE6: bigint;
+  claimsInitialized: boolean;
+  longToken: Address;
+  shortToken: Address;
+  settled: boolean;
+}
+
+export async function readMarketConfig(
+  client: ReturnType<typeof publicClient>,
+  market: Address
+): Promise<OnchainMarketConfig> {
+  const [collateral, maker, publisher, expiry, settlementDeadline, lowerE6, upperE6, claimsInitialized, settled] =
+    await Promise.all([
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'collateral' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'maker' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'publisher' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'expiry' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'settlementDeadline' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'lowerE6' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'upperE6' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'claimsInitialized' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'settled' }),
+    ]);
+  let longToken = '0x0000000000000000000000000000000000000000' as Address;
+  let shortToken = longToken;
+  if (claimsInitialized) {
+    [longToken, shortToken] = await Promise.all([
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'longToken' }),
+      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'shortToken' }),
+    ]);
+  }
+  return {
+    collateral,
+    maker,
+    publisher,
+    expiry,
+    settlementDeadline,
+    lowerE6,
+    upperE6,
+    claimsInitialized,
+    longToken,
+    shortToken,
+    settled,
+  };
+}
+
+/** Validate the on-chain market matches the frozen manifest band/expiry and
+ * the expected testnet USDC collateral. Throws on any mismatch. */
+export function assertMarketMatchesManifest(
+  config: OnchainMarketConfig,
+  manifest: { lowerE6: string; upperE6: string; expiry: number }
+): void {
+  if (config.collateral.toLowerCase() !== EXPECTED_COLLATERAL_EVM) {
+    throw new Error('market collateral is not the expected testnet USDC');
+  }
+  if (!config.claimsInitialized) throw new Error('market claims not initialized');
+  if (config.lowerE6.toString() !== manifest.lowerE6) throw new Error('market lowerE6 does not match frozen manifest');
+  if (config.upperE6.toString() !== manifest.upperE6) throw new Error('market upperE6 does not match frozen manifest');
+  if (Number(config.expiry) !== manifest.expiry) throw new Error('market expiry does not match frozen manifest');
+  if (!(config.expiry <= config.settlementDeadline)) {
+    throw new Error('market expiry must not exceed settlement deadline');
+  }
+}
+
+const PRIVATE_KEY_RE = /^0x[0-9a-f]{64}$/;
+
+export function parsePrivateKey(env: NodeJS.ProcessEnv, key: 'HEDGER_PRIVATE_KEY' | 'PUBLISHER_PRIVATE_KEY'): Hex {
+  const value = env[key] ?? '';
+  if (!PRIVATE_KEY_RE.test(value.toLowerCase()) || value !== value.toLowerCase()) {
+    throw new Error(`${key} must be a raw lowercase 0x-prefixed 32-byte hex key`);
+  }
+  return value as Hex;
+}
+
+/** Verify the mirror-node account detail evm_address matches the signer's
+ * derived address before any signing path is used. This binds the ECDSA key
+ * to the expected Hedera account (the same account as the x402 payer). */
+export async function verifySignerAccount(
+  accountId: string,
+  signerAddress: Address,
+  fetcher: typeof fetch = fetch
+): Promise<void> {
+  const response = await fetcher(`https://testnet.mirrornode.hedera.com/api/v1/accounts/${encodeURIComponent(accountId)}`, {
+    signal: AbortSignal.timeout(5_000),
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error(`mirror account lookup failed: HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  if (typeof body !== 'object' || body === null) throw new Error('mirror account response malformed');
+  const evmAddress = (body as Record<string, unknown>).evm_address;
+  if (typeof evmAddress !== 'string' || evmAddress.toLowerCase() !== signerAddress.toLowerCase()) {
+    throw new Error(`signer address does not match mirror evm_address for account ${accountId}`);
+  }
+}
+
+export interface SignedQuote {
+  side: 'LONG' | 'SHORT';
+  maxUnits: bigint;
+  unitPriceMicros: bigint;
+  validUntil: number;
+  nonce: bigint;
+  taker: Address;
+  signature: Hex;
+}
+
+const INT_STRING_RE = /^(0|[1-9]\d*)$/;
+const SIGNATURE_RE = /^0x[0-9a-f]{130}$/;
+const UINT256_MAX = (1n << 256n) - 1n;
+const INT64_MAX = 9_223_372_036_854_775_807n;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseBigintField(value: unknown, name: string): bigint {
+  if (typeof value !== 'string' || !INT_STRING_RE.test(value)) {
+    throw new TypeError(`${name} must be a canonical integer string`);
+  }
+  return BigInt(value);
+}
+
+const QUOTE_KEYS = ['side', 'maxUnits', 'unitPriceMicros', 'validUntil', 'nonce', 'taker', 'signature'] as const;
+
+export function parseQuotes(value: unknown): SignedQuote[] {
+  if (!Array.isArray(value)) throw new TypeError('quotes file must be a JSON array');
+  if (value.length < 1 || value.length > 2) throw new TypeError('exactly 1 or 2 quotes required');
+  const quotes = value.map((entry, index): SignedQuote => {
+    if (!isRecord(entry)) throw new TypeError(`quote ${index} must be an object`);
+    const keys = Object.keys(entry);
+    const extra = keys.filter((k) => !(QUOTE_KEYS as readonly string[]).includes(k));
+    if (extra.length > 0 || keys.length !== QUOTE_KEYS.length) {
+      throw new TypeError(`quote ${index} must contain exactly the signed quote fields`);
+    }
+    if (entry.side !== 'LONG' && entry.side !== 'SHORT') throw new TypeError(`quote ${index} side invalid`);
+    const maxUnits = parseBigintField(entry.maxUnits, `quote ${index} maxUnits`);
+    if (maxUnits <= 0n || maxUnits > INT64_MAX) throw new TypeError(`quote ${index} maxUnits out of range`);
+    const unitPriceMicros = parseBigintField(entry.unitPriceMicros, `quote ${index} unitPriceMicros`);
+    if (unitPriceMicros <= 0n || unitPriceMicros > 1_000_000n) {
+      throw new TypeError(`quote ${index} unitPriceMicros must be within 1..1000000`);
+    }
+    if (typeof entry.validUntil !== 'number' || !Number.isSafeInteger(entry.validUntil) || entry.validUntil <= 0) {
+      throw new TypeError(`quote ${index} validUntil must be a positive safe integer`);
+    }
+    const nonce = parseBigintField(entry.nonce, `quote ${index} nonce`);
+    if (nonce < 0n || nonce > UINT256_MAX) throw new TypeError(`quote ${index} nonce out of uint256 range`);
+    if (typeof entry.taker !== 'string' || !EVM_ADDRESS_RE.test(entry.taker)) {
+      throw new TypeError(`quote ${index} taker must be an EVM address`);
+    }
+    if (typeof entry.signature !== 'string' || !SIGNATURE_RE.test(entry.signature)) {
+      throw new TypeError(`quote ${index} signature must be 65-byte lowercase hex`);
+    }
+    return {
+      side: entry.side,
+      maxUnits,
+      unitPriceMicros,
+      validUntil: entry.validUntil,
+      nonce,
+      taker: entry.taker as Address,
+      signature: entry.signature as Hex,
+    };
+  });
+  const sides = new Set(quotes.map((q) => q.side));
+  const nonces = new Set(quotes.map((q) => q.nonce.toString()));
+  if (sides.size !== quotes.length) throw new TypeError('quote sides must be distinct');
+  if (nonces.size !== quotes.length) throw new TypeError('quote nonces must be distinct');
+  return quotes;
+}
+
+export interface VerifiedQuote {
+  quote: SignedQuote;
+  makerClaims: bigint; // min(maker balance, maker allowance) of the quoted claim token
+  takerCollateral: bigint; // min(hedger balance, hedger allowance) of collateral
+}
+
+/** Fully verify one signed quote against the live chain state: exact contract
+ * hash, recovered maker signature, taker binding, nonce unused, deadline, and
+ * both-sided inventory (no approvals are ever created here). */
+export async function verifyQuote(
+  client: ReturnType<typeof publicClient>,
+  market: Address,
+  config: OnchainMarketConfig,
+  quote: SignedQuote,
+  hedger: Address,
+  now: number
+): Promise<VerifiedQuote> {
+  if (config.settled) throw new Error('market already settled');
+  if (now >= Number(config.expiry)) throw new Error('market expired');
+  if (quote.taker.toLowerCase() !== hedger.toLowerCase()) {
+    throw new Error(`quote taker is not the configured hedger`);
+  }
+  if (quote.validUntil <= now) throw new Error('quote expired');
+
+  const tuple = {
+    side: quote.side === 'LONG' ? 0 : 1,
+    maxUnits: quote.maxUnits,
+    unitPriceMicros: quote.unitPriceMicros,
+    validUntil: BigInt(quote.validUntil),
+    nonce: quote.nonce,
+    taker: quote.taker,
+  };
+  const digest = await client.readContract({
+    address: market,
+    abi: HEDGENT_MARKET_ABI,
+    functionName: 'hashQuote',
+    args: [tuple],
+  });
+  const recovered = await recoverAddress({ hash: digest, signature: quote.signature });
+  if (recovered.toLowerCase() !== config.maker.toLowerCase()) {
+    throw new Error('quote signature does not recover to the contract maker');
+  }
+
+  const nonceUsed = await client.readContract({
+    address: market,
+    abi: HEDGENT_MARKET_ABI,
+    functionName: 'makerNonces',
+    args: [quote.nonce],
+  });
+  if (nonceUsed) throw new Error('quote nonce already consumed or cancelled');
+
+  const claimToken = quote.side === 'LONG' ? config.longToken : config.shortToken;
+  const [makerBalance, makerAllowance, takerBalance, takerAllowance] = await Promise.all([
+    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'balanceOf', args: [config.maker] }),
+    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'allowance', args: [config.maker, market] }),
+    client.readContract({ address: config.collateral, abi: ERC20_ABI, functionName: 'balanceOf', args: [hedger] }),
+    client.readContract({ address: config.collateral, abi: ERC20_ABI, functionName: 'allowance', args: [hedger, market] }),
+  ]);
+  const min = (a: bigint, b: bigint) => (a < b ? a : b);
+  return {
+    quote,
+    makerClaims: min(makerBalance, makerAllowance),
+    takerCollateral: min(takerBalance, takerAllowance),
+  };
+}
+
+export function walletForKey(key: Hex) {
+  const account = privateKeyToAccount(key);
+  const wallet = createWalletClient({
+    account,
+    chain: hederaTestnet,
+    transport: http(HASHIO_RPC_URL, { retryCount: 0, timeout: 15_000 }),
+  });
+  return { account, wallet };
+}
+
+export { keccak256 };
+export type { Address, Hex };

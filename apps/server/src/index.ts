@@ -10,6 +10,8 @@ import { openState } from './state/db.js';
 import { registerInferenceRoutes } from './payments/inference.js';
 import { registerBenchmarkRoutes } from './benchmark/routes.js';
 import { initBenchmarkStore } from './benchmark/store.js';
+import { initHedgeStore } from './agent/store.js';
+import { registerProofRoutes } from './agent/proof-routes.js';
 
 // Resolves to apps/web/dist in both dev (src/) and built (dist/) layouts,
 // because esbuild output sits at apps/server/dist/index.js, one level from src/index.ts.
@@ -32,8 +34,10 @@ app.get('/healthz', (c) =>
 const inferenceConfig = resolveInferenceConfig(process.env);
 const stateDb = openState(resolveDbPath(process.env));
 initBenchmarkStore(stateDb);
+initHedgeStore(stateDb);
 registerInferenceRoutes(app, inferenceConfig ? stateDb : null, inferenceConfig);
 registerBenchmarkRoutes(app, stateDb);
+registerProofRoutes(app, stateDb);
 app.get('/v1/*', (c) => c.json({ error: 'Not found' }, 404));
 app.get('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
