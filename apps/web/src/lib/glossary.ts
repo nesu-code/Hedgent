@@ -17,18 +17,23 @@ export const GLOSSARY = {
   },
   market: {
     label: 'Market',
-    short: 'One bet on one index, with its own band and expiry. Anyone can trade it from their own wallet.',
+    short: 'One bet on one price, with its own band and expiry. Anyone can trade it from their own wallet.',
     long: 'Example: the H100 market tracks the rental price of an H100 GPU and ends on a fixed date.',
   },
+  price: {
+    label: 'Price',
+    short: 'The real price a market follows, such as BTC in dollars or an H100 GPU per hour. It is what you are betting on.',
+    long: 'Example: if H100 costs $2.74/hr when the market opens and $3.00/hr later, the price is up about 9.5%.',
+  },
   index: {
-    label: 'Index',
-    short: 'The number a market tracks, for example a GPU rental price. It starts at 100 when the market opens.',
-    long: 'If the H100 index reads 110, the price is 10% above where it started. A market pays out based on where the index ends.',
+    label: 'Index (100 at open)',
+    short: 'The same price on a scale where the opening price is 100. The contract uses it; 110 means 10% above the opening price.',
+    long: 'You do not need it to trade. Payouts are calculated from it, so it is shown only where the rules are explained.',
   },
   band: {
     label: 'Band',
-    short: 'The index range a market pays across, for example 75 to 125. Outside it the payout is flat.',
-    long: 'With a 75 to 125 band, an index at or below 75 pays LONG $0 and SHORT $1. At or above 125 it pays LONG $1 and SHORT $0.',
+    short: 'The price range a market pays across. LONG starts paying above the bottom price and pays $1 at the top price.',
+    long: 'If the band is $2.06 to $3.43 an hour, LONG pays $0 at $2.06 or less and $1 at $3.43 or more. SHORT is the other way round.',
   },
   expiry: {
     label: 'Expiry',
@@ -40,13 +45,13 @@ export const GLOSSARY = {
   },
   long: {
     label: 'LONG',
-    short: 'Pays more if the index ends HIGH. Useful if your own costs rise with it, since it offsets the extra bill.',
+    short: 'Pays more if the price ends HIGH. Useful if your own costs rise with it, since it offsets the extra bill.',
     long: 'A LONG claim pays $0 at or below the band bottom, $1 at or above the top, and scales in between. If you rent GPUs and prices jump, LONG pays you back.',
   },
   short: {
     label: 'SHORT',
-    short: 'Pays more if the index ends LOW. It pays whatever LONG does not, so the two always add up to $1.',
-    long: 'If the final index sits halfway through the band, LONG pays $0.50 and SHORT pays $0.50. At the band top SHORT pays $0.',
+    short: 'Pays more if the price ends LOW. It pays whatever LONG does not, so the two always add up to $1.',
+    long: 'If the final price sits halfway through the band, LONG pays $0.50 and SHORT pays $0.50. At the band top SHORT pays $0.',
   },
   pairRule: {
     label: '1 LONG + 1 SHORT = $1',
@@ -54,8 +59,8 @@ export const GLOSSARY = {
   },
   fairValue: {
     label: 'Fair value',
-    short: 'What a claim would pay if the market ended right now at the current index. A reference price, not a guarantee.',
-    long: 'Example: band 75 to 125 and index 100 means LONG fair value is $0.50. The index will probably move before expiry.',
+    short: 'What a claim would pay if the market ended right now at the current price. A reference price, not a guarantee.',
+    long: 'Example: with the price halfway through the band, LONG fair value is $0.50. The price will probably move before expiry.',
   },
   quote: {
     label: 'Quote',
@@ -83,15 +88,15 @@ export const GLOSSARY = {
   },
   maxPayout: {
     label: 'Max payout',
-    short: 'The most the claims can pay back, $1 each. It happens when the index ends at the far edge of the band for your side.',
+    short: 'The most the claims can pay back, $1 each. It happens when the price ends at the far edge of the band for your side.',
   },
   maxProfit: {
     label: 'Max profit',
     short: 'Best case: the full $1 per claim minus what you paid.',
   },
   breakEven: {
-    label: 'Break-even index',
-    short: 'The final index at which your claim pays back exactly what you paid. Better than that, you profit.',
+    label: 'Break-even price',
+    short: 'The final price at which your claim pays back exactly what you paid. Better than that, you profit.',
   },
   mintPair: {
     label: 'Mint pair',
@@ -130,7 +135,7 @@ export const GLOSSARY = {
   },
   inBand: {
     label: 'In band / out of band',
-    short: "Whether the latest index sits inside the market's band. Outside it, one side already pays the maximum.",
+    short: "Whether the latest price sits inside the market's band. Outside it, one side already pays the maximum.",
   },
   x402: {
     label: 'x402',
@@ -194,7 +199,7 @@ export const GLOSSARY = {
   },
   costMove: {
     label: 'Settlement move',
-    short: 'A hypothetical change in the index by expiry. Slide it to see how the payout changes.',
+    short: 'A hypothetical change in the price by expiry. Slide it to see how the payout changes.',
   },
   exposure: {
     label: 'Exposure',
@@ -224,7 +229,7 @@ export type GlossaryTerm = keyof typeof GLOSSARY;
 
 /** Order for the glossary panel: the terms people hit first come first. */
 export const GLOSSARY_ORDER: GlossaryTerm[] = [
-  'testnet', 'market', 'index', 'band', 'expiry', 'claim', 'long', 'short', 'pairRule', 'fairValue', 'quote', 'spread',
+  'testnet', 'market', 'price', 'index', 'band', 'expiry', 'claim', 'long', 'short', 'pairRule', 'fairValue', 'quote', 'spread',
   'collateral', 'leverage', 'maxLoss', 'maxPayout', 'maxProfit', 'breakEven', 'mintPair', 'redeem', 'settlement',
   'settlementDeadline', 'evidence', 'anchor', 'replay', 'live', 'inBand', 'x402', 'hedgeRun', 'decision', 'guardrail',
   'order', 'payments', 'proofChain', 'netBill', 'ledger', 'positions', 'activity', 'marketInfo', 'wallet', 'usdc',
