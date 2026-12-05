@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {MockClaimToken} from "./MockClaimToken.sol";
+import {IHederaTokenService} from "../../src/IHederaTokenService.sol";
 
 /// @dev Minimal mock of the HTS precompile, etched at address(0x167) in tests.
 /// Mint/burn act on the caller (the vault, standing in as treasury). A nonzero
@@ -11,6 +12,8 @@ contract MockHts {
     int64 public forcedCode;
     address public lastAssociatedAccount;
     address public lastAssociatedToken;
+    uint256 public creations;
+    uint256 public creationValue;
 
     function setForcedCode(int64 code) external {
         forcedCode = code;
@@ -38,6 +41,21 @@ contract MockHts {
         lastAssociatedAccount = account;
         lastAssociatedToken = token;
         return forcedCode == 0 ? int64(22) : forcedCode;
+    }
+
+    function createFungibleToken(IHederaTokenService.HederaToken memory token, int64 supply, int32 decimals)
+        external
+        payable
+        returns (int64 responseCode, address tokenAddress)
+    {
+        if (forcedCode != 0) return (forcedCode, address(0));
+        require(
+            token.treasury == msg.sender && token.tokenKeys.length == 1 && token.tokenKeys[0].keyType == 0x10
+                && token.tokenKeys[0].key.contractId == msg.sender && supply == 0 && decimals == 0
+        );
+        creations += 1;
+        creationValue += msg.value;
+        return (22, address(new MockClaimToken(token.name, token.symbol)));
     }
 
     function transferToken(address token, address sender, address recipient, int64 amount)

@@ -39,6 +39,8 @@ contract HedgentMarket is EIP712, ReentrancyGuard {
 
     int64 private constant HTS_SUCCESS = 22;
     int64 private constant HTS_ALREADY_ASSOCIATED = 194;
+    uint256 private constant HTS_KEY_SUPPLY = 0x10;
+    int64 private constant AUTO_RENEW_PERIOD = 7_776_000;
     uint256 private constant MICROS_PER_UNIT = 1_000_000;
 
     IHederaTokenService private constant HTS = IHederaTokenService(address(0x167));
@@ -104,6 +106,7 @@ contract HedgentMarket is EIP712, ReentrancyGuard {
     error InvalidObservationTime();
     error SettlementDeadlinePassed();
     error EmptyEvidenceHash();
+    error InvalidProvisionValue();
 
     constructor(
         address collateral_,
@@ -131,13 +134,66 @@ contract HedgentMarket is EIP712, ReentrancyGuard {
         upperE6 = upperE6_;
     }
 
-    /// @notice One-shot wiring of the externally provisioned claim tokens. Operational trust
-    /// requirement (documented in the README): both tokens must be zero-decimal native HTS
-    /// tokens with this vault as treasury, this contract as sole supply key, no admin key,
-    /// no custom fees. Treasury, supply key and metadata must be verified on testnet before
-    /// any funding; this function only checks what is checkable on chain.
+    /// @notice Legacy externally provisioned initialization. The tokens must be created
+    /// externally with this vault as treasury, this contract as sole supply key, zero
+    /// decimals/supply and no other keys or custom fees — verify all attributes on the
+    /// mirror before funding. For the demo path prefer `provisionClaims`, which creates
+    /// the tokens natively with exactly those attributes.
     function initializeClaims(address long_, address short_) external nonReentrant {
         if (msg.sender != provisioner) revert NotProvisioner();
+        _initializeClaims(long_, short_);
+    }
+
+    /// @notice Native provisioning: creates both claim tokens through HTS with this vault
+    /// as treasury, this contract as sole supply key, zero decimals and zero initial
+    /// supply, no admin/transfer keys and no custom fees. Payable: HTS token creation is
+    /// priced in HBAR; exactly half of a nonzero even value funds each creation.
+    function provisionClaims() external payable nonReentrant {
+        if (msg.sender != provisioner) revert NotProvisioner();
+        if (claimsInitialized) revert ClaimsAlreadyInitialized();
+        if (block.timestamp >= expiry) revert MarketExpired();
+        if (msg.value == 0 || msg.value % 2 != 0) revert InvalidProvisionValue();
+
+        uint256 perTokenValue = msg.value / 2;
+        address long_ = _createClaimToken("Hedgent LONG", "HGLONG", perTokenValue);
+        address short_ = _createClaimToken("Hedgent SHORT", "HGSHORT", perTokenValue);
+        _initializeClaims(long_, short_);
+    }
+
+    function _createClaimToken(string memory name, string memory symbol, uint256 value)
+        private
+        returns (address token)
+    {
+        IHederaTokenService.TokenKey[] memory keys = new IHederaTokenService.TokenKey[](1);
+        keys[0] = IHederaTokenService.TokenKey({
+            keyType: HTS_KEY_SUPPLY,
+            key: IHederaTokenService.KeyValue({
+                inheritAccountKey: false,
+                contractId: address(this),
+                ed25519: "",
+                ECDSA_secp256k1: "",
+                delegatableContractId: address(0)
+            })
+        });
+        IHederaTokenService.HederaToken memory token_ = IHederaTokenService.HederaToken({
+            name: name,
+            symbol: symbol,
+            treasury: address(this),
+            memo: "",
+            tokenSupplyType: false,
+            maxSupply: 0,
+            freezeDefault: false,
+            tokenKeys: keys,
+            expiry: IHederaTokenService.Expiry({
+                second: 0, autoRenewAccount: address(this), autoRenewPeriod: AUTO_RENEW_PERIOD
+            })
+        });
+        (int64 code, address tokenAddress) = HTS.createFungibleToken{value: value}(token_, 0, 0);
+        if (code != HTS_SUCCESS) revert HtsError(code);
+        return tokenAddress;
+    }
+
+    function _initializeClaims(address long_, address short_) private {
         if (claimsInitialized) revert ClaimsAlreadyInitialized();
         if (block.timestamp >= expiry) revert MarketExpired();
         if (

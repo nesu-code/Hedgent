@@ -10,6 +10,7 @@ import {MockHts} from "./mocks/MockHts.sol";
 interface Vm {
     function warp(uint256) external;
     function etch(address, bytes calldata) external;
+    function deal(address, uint256) external;
     function prank(address) external;
     function startPrank(address) external;
     function stopPrank() external;
@@ -58,13 +59,17 @@ contract HedgentMarketTest {
         require(!value);
     }
 
+    function assertEq(address actual, address expected) private pure {
+        require(actual == expected);
+    }
+
     function setUp() public {
         vm.warp(100);
         maker = vm.addr(makerKey);
 
         MockHts impl = new MockHts();
         vm.etch(HTS, address(impl).code);
-        hts = MockHts(HTS);
+        hts = MockHts(payable(HTS));
 
         usdc = new MockUSDC();
         longT = new MockClaimToken("Hedgent LONG", "HLONG");
@@ -74,6 +79,8 @@ contract HedgentMarketTest {
         market = new HedgentMarket(address(usdc), maker, publisher, EXPIRY, DEADLINE, LOWER, UPPER);
         vm.prank(provisioner);
         market.initializeClaims(address(longT), address(shortT));
+        vm.deal(provisioner, 2 ether);
+        vm.deal(taker, 2 ether);
     }
 
     function quoteFor(address t, uint256 maxUnits, uint256 price, uint256 nonce)
@@ -542,5 +549,53 @@ contract HedgentMarketTest {
         if (index > LOWER && index < UPPER) {
             assertEq(lm, ((index - LOWER) * 1e6) / (UPPER - LOWER));
         }
+    }
+
+    function freshMarket() internal returns (HedgentMarket) {
+        vm.prank(provisioner);
+        return new HedgentMarket(address(usdc), maker, publisher, EXPIRY, DEADLINE, LOWER, UPPER);
+    }
+
+    function test_provisionClaimsCreatesAndInitializes() public {
+        HedgentMarket fresh = freshMarket();
+        vm.prank(provisioner);
+        fresh.provisionClaims{value: 2 ether}();
+        assertTrue(fresh.claimsInitialized());
+        address longAddr = fresh.longToken();
+        address shortAddr = fresh.shortToken();
+        assertTrue(longAddr != address(0) && shortAddr != address(0));
+        assertTrue(longAddr != shortAddr);
+        assertTrue(longAddr != address(usdc) && shortAddr != address(usdc));
+        assertEq(MockClaimToken(longAddr).decimals(), uint256(0), "zero decimals long");
+        assertEq(MockClaimToken(shortAddr).totalSupply(), uint256(0), "zero supply short");
+        assertEq(hts.creations(), uint256(2), "two creations");
+        assertEq(hts.creationValue(), uint256(2 ether), "full value forwarded");
+        assertEq(hts.lastAssociatedAccount(), address(fresh));
+        assertEq(hts.lastAssociatedToken(), address(usdc));
+    }
+
+    function test_provisionClaimsRejectsOddOrZeroValue() public {
+        HedgentMarket fresh = freshMarket();
+        vm.prank(provisioner);
+        vm.expectRevert(HedgentMarket.InvalidProvisionValue.selector);
+        fresh.provisionClaims{value: 0}();
+        vm.prank(provisioner);
+        vm.expectRevert(HedgentMarket.InvalidProvisionValue.selector);
+        fresh.provisionClaims{value: 3 wei}();
+    }
+
+    function test_provisionClaimsOnlyProvisioner() public {
+        HedgentMarket fresh = freshMarket();
+        vm.prank(taker);
+        vm.expectRevert(HedgentMarket.NotProvisioner.selector);
+        fresh.provisionClaims{value: 2 ether}();
+    }
+
+    function test_provisionClaimsAfterExpiryReverts() public {
+        HedgentMarket fresh = freshMarket();
+        vm.warp(EXPIRY);
+        vm.prank(provisioner);
+        vm.expectRevert(HedgentMarket.MarketExpired.selector);
+        fresh.provisionClaims{value: 2 ether}();
     }
 }
