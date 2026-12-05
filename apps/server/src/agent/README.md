@@ -3,7 +3,8 @@
 Testnet hedge lifecycle. The commands below are the audited one-shot steps. The
 autonomous loop (`pnpm --filter @hedgent/server agent`) runs them on a schedule:
 per open market it fetches quotes, keeps a USDC allowance capped at one order,
-pays x402 inference, then runs `market hedge` and `market reconcile`. It adds no
+buys the current index snapshot over x402 (`buy-snapshot`), pays x402 inference, then runs `market hedge` and `market reconcile`. The decision is pinned to the purchased snapshot via
+`HEDGE_SNAPSHOT_EVIDENCE_HASH`, with the same freshness and anchor checks. It adds no
 new way to move funds, so every guard below still applies. Nothing retries a
 fill or a payment blindly, and nothing auto-sells.
 

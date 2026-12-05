@@ -13,7 +13,7 @@ SHORT. Every claim is fully collateralized in USDC: no leverage, no liquidation.
   1 LONG + 1 SHORT always redeem for exactly $1.
 - **Trading:** buy one side from the maker agent's signed quote, or mint a pair.
   Every trade is signed in your own wallet. The server never holds participant keys.
-- **Reference agent:** our hedger agent pays for x402 inference, has a model choose
+- **Reference agent:** our hedger agent pays for its own data (the index snapshot) and for inference over x402, has a model choose
   LONG/SHORT/HOLD, anchors the decision on HCS, and hedges inside hard caps. Its full
   proof chain is on `/console`.
 
@@ -167,9 +167,12 @@ each quote sets its own premium in micro-USDC per claim.
 - [x] publish observation in window → settle → reconcile-action CONFIRMED
 - [x] redeem → reconcile-action CONFIRMED → bill comparison on `/v1/proof/:seriesId`
 - [x] browser wallet: quote → approve → fill, mint pair, positions
-- [ ] external buyer snapshot purchase (x402 SDK independent buyer; the
-      private `pay:inference` CLI is inference-only and not usable for
-      snapshots — `signChallenge` in `src/payments/x402.ts` is the buyer seam)
+- [x] snapshot buyer exactly-once persistence, no second payment, and the
+      purchase shown in `/v1/proof/:seriesId` (mocked rail and fetch in
+      `test/snapshot-buyer.test.ts`, `test/proof-data-purchase.test.ts`)
+- [ ] live testnet snapshot purchase via `pnpm --filter @hedgent/server buy:snapshot <evidenceHash>`
+      and an agent cycle that buys before hedging: implemented, not yet run on testnet
+      (the buyer is the hedger account, so this is not an independent outside buyer)
 
 ## Documentation map
 
