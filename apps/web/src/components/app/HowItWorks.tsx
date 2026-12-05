@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Hint } from '../ui/Hint';
-import { openGlossary } from './Glossary';
+import { Link } from 'react-router-dom';
 
 const BANNER_KEY = 'hedgent.testnetBannerDismissed';
 
@@ -10,7 +10,7 @@ export default function HowItWorks() {
     <div className="how">
       <div className="how-head">
         <b>How this works</b>
-        <button type="button" className="t-btn sm" onClick={openGlossary}>Full glossary</button>
+        <Link className="t-btn sm" to="/docs">Read the docs</Link>
       </div>
       <ol className="how-steps">
         <li>
@@ -43,9 +43,9 @@ export function TestnetBanner() {
   return (
     <div className="gut">
       <div className="max testnet-bar" role="note">
-        <span><Hint term="testnet">Testnet: no real money.</Hint> Test tokens only.</span>
+        <span>Testnet: no real money. Test tokens only.</span>
         <span className="testnet-actions">
-          <button type="button" className="link" onClick={openGlossary}>Glossary</button>
+          <Link className="link" to="/docs">Docs</Link>
           <button type="button" className="testnet-x" aria-label="Dismiss testnet notice" onClick={dismiss}>×</button>
         </span>
       </div>

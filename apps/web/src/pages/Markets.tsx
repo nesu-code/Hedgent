@@ -87,7 +87,6 @@ function MarketsApp() {
       <main className="gut max page">
         <div className="mk-head">
           <h1>Markets</h1>
-          <p className="muted">Pick a market to see its price history. Each one tracks a real-world number and pays out at expiry.</p>
         </div>
 
         {markets.status === 'error' ? (

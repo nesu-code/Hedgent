@@ -1,12 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Market } from '../../lib/api';
-import { Hint } from '../ui/Hint';
-import GlossaryPanel, { openGlossary } from './Glossary';
 import AppGuides from './AppGuides';
 import { indexValue, marketTicker } from '../../lib/market';
 
 const TAB_ICONS = {
+  '/docs': <path d="M5 3h7l3 3v11H5zM8 9h4M8 12h4" />,
   '/markets': <path d="M4 5h12M4 10h12M4 15h12" />,
   '/app': <path d="M3 14l4-5 3 3 5-7M12 5h3v3" />,
   '/console': <><rect x="3" y="4" width="14" height="12" rx="2.5" /><path d="M6.5 8l2 2-2 2M10.5 12h3" /></>,
@@ -16,6 +15,7 @@ const NAV = [
   { href: '/markets', label: 'Markets' },
   { href: '/app', label: 'Trade' },
   { href: '/console', label: 'Console' },
+  { href: '/docs', label: 'Docs' },
 ] as const;
 
 /** One cell per listed market: ticker, index and its move from the 100 baseline. */
@@ -67,11 +67,10 @@ function HederaMark() {
 }
 
 /** Sticky app header: market marquee, brand, nav, network pill and a right-hand slot (wallet). */
-export default function AppShell({ active, markets, right }: { active: '/app' | '/console' | '/markets'; markets?: Market[]; right?: ReactNode }) {
+export default function AppShell({ active, markets, right }: { active: '/app' | '/console' | '/markets' | '/docs'; markets?: Market[]; right?: ReactNode }) {
   return (
     <>
       <AppGuides />
-      <GlossaryPanel />
       <header className="top">
         <Marquee markets={markets} />
         <div className="gut">
@@ -82,8 +81,7 @@ export default function AppShell({ active, markets, right }: { active: '/app' | 
               <a href="https://github.com/nesu-code/Hedgent/blob/main/docs/API.md" target="_blank" rel="noreferrer">API</a>
             </nav>
             <div className="top-right">
-              <span className="pill net"><HederaMark /><Hint term="testnet">Hedera testnet</Hint></span>
-              <button type="button" className="t-btn sm" onClick={openGlossary} aria-label="Open glossary">Glossary</button>
+              <span className="pill net"><HederaMark />Hedera testnet</span>
               {right}
             </div>
           </div>
