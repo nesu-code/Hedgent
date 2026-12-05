@@ -52,3 +52,16 @@ export function breakEvenIndex(m: Market, side: ClaimSide, price: number): numbe
 }
 
 export const usd = (v: number, digits = 2) => `$${v.toFixed(digits)}`;
+
+export type MarketSort = 'ending' | 'newest';
+
+/** Soonest expiry first for open markets; otherwise latest expiry first (ended markets list the most recent on top). */
+export function sortMarkets(markets: Market[], sort: MarketSort): Market[] {
+  return [...markets].sort((a, b) => (sort === 'ending' && a.status === 'open' && b.status === 'open' ? a.expiry - b.expiry : b.expiry - a.expiry));
+}
+
+/** Move of the index from the 100 baseline, in percent. */
+export function indexMove(m: Market): number | null {
+  const idx = indexValue(m);
+  return idx === null ? null : idx - 100;
+}

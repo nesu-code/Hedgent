@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/app/AppShell';
 import { TestnetBanner } from '../components/app/HowItWorks';
@@ -8,6 +8,7 @@ import MarketChart from '../components/trade/MarketChart';
 import MarketHeader from '../components/trade/MarketHeader';
 import OrderPanel from '../components/trade/OrderPanel';
 import WalletButton from '../components/trade/WalletButton';
+import { useNow, useRevision } from '../hooks/useClock';
 import { useResource } from '../hooks/useResource';
 import { useWallet } from '../hooks/useWallet';
 import type { IndexHistory, IndexPoint, Market, Positions, Trade } from '../lib/api';
@@ -18,23 +19,6 @@ const REFRESH_MS = 15_000;
 const NO_POINTS: IndexPoint[] = [];
 const NO_TRADES: Trade[] = [];
 
-function useNow(): number {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  useEffect(() => {
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
-    return () => clearInterval(t);
-  }, []);
-  return now;
-}
-
-function useRevision(ms: number): [number, () => void] {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setRevision((v) => v + 1), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return [revision, () => setRevision((v) => v + 1)];
-}
 
 /** Open markets first (soonest expiry), then the rest, newest first. */
 function ordered(markets: Market[]): Market[] {
