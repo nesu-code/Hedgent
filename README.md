@@ -20,9 +20,81 @@ SHORT. Every claim is fully collateralized in USDC: no leverage, no liquidation.
   LONG/SHORT/HOLD, anchors the decision on HCS, and hedges inside hard caps. Its full
   proof chain is on `/console`.
 
-**Status:** testnet only, with test USDC and test HBAR. Everything below has run end to end on
-Hedera testnet: market creation, maker quotes, wallet fills, mint, keeper settlement,
-redemption, and the AI hedger cycle. Rates in simulation markets are labeled synthetic.
+**Status:** testnet only, with test USDC and test HBAR. Rates in simulation markets are labeled
+synthetic. What is proven and what is not is listed under [Evidence](#evidence-on-hedera-testnet) and
+[Known limits](#known-limits).
+
+## Why it exists: runway risk for agents
+
+An agent that pays for its own compute has a hidden short position on compute prices: when GPU and
+token prices spike, its runway shrinks. Hedgent lets the agent close that position itself. The market
+engine is generic (an index, a band, an expiry, fully collateralized claims, HCS-anchored evidence);
+GPU-hours are the first index, HBAR/USD the second.
+
+LONG and SHORT claims are a call spread and a put spread that are paid in full up front, so nothing can
+be liquidated and the most you can lose is what you paid.
+
+## The agents
+
+| Agent | What it does autonomously | Code |
+|---|---|---|
+| **Hedger** | Loops over open markets: buys the index snapshot and pays inference over x402, reads trend, volatility, band position and quote edge, asks a model for LONG / SHORT / HOLD, sizes the order with deterministic integer math inside hard caps, anchors the decision on HCS, then fills | `apps/server/src/cli/agent.ts`, `agent/signals.ts`, `agent/decision.ts`, `agent/policy.ts` |
+| **Maker** | Signs fair-value-plus-spread EIP-712 quotes bound to the taker and limited by live inventory | `apps/server/src/market/quote-routes.ts` |
+| **Speculator** | Independent key, public API only; follows momentum or fades extremes, so it competes with the hedger on the same market | `apps/server/src/examples/agent-speculator.ts`, `agent/speculator.ts` |
+| **Keeper** | Streams the live index into open markets and settles after expiry | `apps/server/src/cli/keeper.ts` |
+
+How the hedger decides is written out in [`apps/server/src/agent/README.md`](apps/server/src/agent/README.md).
+
+## Hedera track: Smartest DeFi Agent
+
+| Requirement or extra point | Status |
+|---|---|
+| Agent decides and executes a DeFi action on Hedera | Yes: model-chosen side, on-chain fill (see Evidence) |
+| Reacts to live data | Yes: H100 composite from four providers, HBAR/USD from four sources |
+| Guardrails (spending limits, human approval) | Caps on order, budget, wallet and inventory are live-tested; human approval above `HEDGE_APPROVAL_ABOVE_MICROS` is implemented and unit-tested, not yet run on testnet |
+| Decision audit trail on HCS | Yes: every decision is anchored before any fill |
+| Multiple agents | Hedger, maker and speculator; the speculator loop is implemented, not yet run on testnet |
+| Pays for its own data via x402 | Inference payment is live-tested. The snapshot purchase is implemented and mock-tested, not yet run on testnet, and the buyer is our own hedger account |
+| On-chain agent identity | HCS-14-style registration (`agent:register`, `GET /v1/agents`); format not verified against the standard, see [`docs/AGENT_IDENTITY.md`](docs/AGENT_IDENTITY.md). No ERC-8004 |
+
+## Evidence on Hedera testnet
+
+`pnpm --filter @hedgent/server sim:e2e` ran the full lifecycle on testnet (run `sim-1796509017`, 375 s, PASS):
+
+- Market contract: [`0x2164…8FD4`](https://hashscan.io/testnet/contract/0x2164d008d3802335b89c398f5eeedab95e3f8fd4)
+- Hedger paid inference over x402, then the model chose LONG with the reason
+  "LONG priced at fair (edge 0), usable; index 13% of band leaves upside if costs rise; SHORT unavailable."
+- Fill: [`0xd3ad…8d1a`](https://hashscan.io/testnet/transaction/0xd3ad579d205d28858832f49d40fd056dd34c1ad864c197c9dfef6b656c2a8d1a), reconciled as `filled`
+- Settlement index anchored on HCS topic `0.0.11748945` (sequence 135); settle:
+  [`0x7f57…7407`](https://hashscan.io/testnet/transaction/0x7f57b6d4df8970297bfb28c2a775fc15c9e6756662e6a58953f1147c8e716407)
+- Payouts LONG 0.375 / SHORT 0.625 USDC; the participant redeemed exactly 1.375 USDC as expected;
+  the hedger and maker redeemed; the vault ended at 0.000000 USDC.
+
+## Known limits
+
+- **Testnet only, and the market is our own.** The maker, hedger, speculator and the x402 seller are all
+  run by us. There are no outside counterparties yet, so liquidity is not evidence of demand.
+- **Settlement is operator-published.** One publisher key calls `settle` with an HCS-anchored index; if
+  it misses the deadline the collateral stays locked. The next step is a quorum of publishers.
+- **Index quality.** H100 and HBAR/USD are public-feed composites. A real agent's bill follows its own
+  models and providers, so the hedge has basis risk. HBAR/USD only roughly proxies gas exposure.
+- **Simulation markets use synthetic rates** and are labeled so.
+- **Not yet run on testnet:** the autonomous loop (`pnpm agent`), `buy:snapshot`, human approval,
+  the speculator loop, `agent:register` and the HBAR/USD keeper path. They are implemented and covered by
+  unit tests with mocks.
+- **Databases created before the approval guardrail** need to be recreated to use it (the run-state
+  `CHECK` constraint changed).
+
+## How AI tools were used
+
+AI coding assistants (Claude Code) were used throughout this repository, including sub-agents working in
+separate git worktrees. They wrote or substantially drafted: the hedger's signals, decision prompt and
+autonomous loop (`agent/signals.ts`, `agent/decision.ts`, `cli/agent.ts`); the human-approval guardrail;
+the x402 snapshot buyer; the speculator agent; the agent identity module; the HBAR/USD feed; the
+trading-app and console restyle in `apps/web`; and parts of the docs. The implementation plan in
+`docs/plans` is the spec the first commits were built from. The team set the product direction, reviewed
+and merged the changes, and ran the testnet simulations with its own operator keys. Commit history shows
+the order of work. The model inside the hedger agent is a runtime component, not a development tool.
 
 ## Try it (3 minutes)
 
