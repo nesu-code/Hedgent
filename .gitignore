@@ -13,3 +13,5 @@ signatures/
 
 # sqlite in-memory test paths resolved as files before the config fix
 apps/server/:memory:*
+
+.claude/
