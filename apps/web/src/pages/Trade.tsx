@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AppShell from '../components/app/AppShell';
 import { TestnetBanner } from '../components/app/HowItWorks';
 import { ToastProvider } from '../components/app/Toasts';
@@ -50,7 +51,8 @@ function TradeApp() {
   const positions = useResource<Positions>(wallet.account ? `/v1/positions/${wallet.account}` : null, revision);
   const list = useMemo(() => ordered(markets.data?.markets ?? []), [markets.data]);
 
-  const [selected, setSelected] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState<string | null>(params.get('market'));
   const market = list.find((m) => m.address === selected) ?? list[0];
   const history = useResource<IndexHistory>(market ? `/v1/index/history/${encodeURIComponent(market.seriesId)}` : null, revision);
   const trades = useResource<{ trades: Trade[] }>(market ? `/v1/markets/${market.address}/trades` : null, revision);

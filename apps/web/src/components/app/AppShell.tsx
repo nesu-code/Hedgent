@@ -7,11 +7,13 @@ import AppGuides from './AppGuides';
 import { indexValue, marketTicker } from '../../lib/market';
 
 const TAB_ICONS = {
+  '/markets': <path d="M4 5h12M4 10h12M4 15h12" />,
   '/app': <path d="M3 14l4-5 3 3 5-7M12 5h3v3" />,
   '/console': <><rect x="3" y="4" width="14" height="12" rx="2.5" /><path d="M6.5 8l2 2-2 2M10.5 12h3" /></>,
 };
 
 const NAV = [
+  { href: '/markets', label: 'Markets' },
   { href: '/app', label: 'Trade' },
   { href: '/console', label: 'Console' },
 ] as const;
@@ -65,7 +67,7 @@ function HederaMark() {
 }
 
 /** Sticky app header: market marquee, brand, nav, network pill and a right-hand slot (wallet). */
-export default function AppShell({ active, markets, right }: { active: '/app' | '/console'; markets?: Market[]; right?: ReactNode }) {
+export default function AppShell({ active, markets, right }: { active: '/app' | '/console' | '/markets'; markets?: Market[]; right?: ReactNode }) {
   return (
     <>
       <AppGuides />
