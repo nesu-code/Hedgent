@@ -88,7 +88,7 @@
   .ag-line--l { left: var(--rail); }
   .ag-line--r { right: var(--rail); }
   .ag-side { position: fixed; z-index: 2; left: 18px; top: 140px; writing-mode: vertical-rl; transform: rotate(180deg); font: 400 11px/1 var(--mono); color: var(--fg2); pointer-events: none; }
-  .px .gut { margin-inline: var(--rail); padding-inline: 20px; }
+  .px .gut { padding-inline: calc(var(--rail) + 20px); }
   .top::before, .top::after { content: ""; position: absolute; z-index: 26; bottom: 0; width: 7px; height: 7px; pointer-events: none;
     background: linear-gradient(#fff, #fff) center / 100% 1px no-repeat, linear-gradient(#fff, #fff) center / 1px 100% no-repeat; }
   .top::before { left: var(--rail); transform: translate(-50%, 50%); }
