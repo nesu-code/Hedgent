@@ -25,6 +25,13 @@ export function resolveDbPath(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(REPO_ROOT, 'data', 'hedgent.sqlite');
 }
 
+/** Operator-declared exposure profile; a missing file means "not configured". */
+export function resolveExposuresPath(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.HEDGENT_EXPOSURES_FILE;
+  if (configured && configured.trim().length > 0) return path.resolve(configured);
+  return path.join(REPO_ROOT, 'data', 'exposures.json');
+}
+
 function isLoopbackHttp(url: URL): boolean {
   return (
     url.protocol === 'http:' &&
