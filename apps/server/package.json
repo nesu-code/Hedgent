@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "pay:inference": "tsx src/cli/pay-inference.ts",
+    "buy:snapshot": "tsx src/cli/buy-snapshot.ts",
     "publish:index": "tsx src/cli/publish-index.ts",
     "market": "tsx src/cli/market.ts",
     "quote": "tsx src/cli/quote.ts",
