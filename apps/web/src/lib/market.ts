@@ -1,0 +1,40 @@
+/** Display helpers shared by the trading UI. Pure functions of API data. */
+import type { ClaimSide, Market } from './api';
+import { longPayoutUsd } from './format';
+
+export const SPREAD = 0.02;
+
+export function marketName(m: Market): string {
+  return m.underlying?.kind === 'gpu' ? 'H100 GPU-hour' : 'AI cost index';
+}
+
+export function marketTicker(m: Market): string {
+  return m.underlying?.kind === 'gpu' ? 'H100' : 'AICOST';
+}
+
+export const indexValue = (m: Market) => (m.index ? Number(m.index.indexE6) / 1e6 : null);
+
+/** USD price of the underlying when the index is a single GPU price (index 100 = baseline). */
+export function underlyingUsd(m: Market): number | null {
+  const idx = indexValue(m);
+  if (idx === null || m.underlying?.kind !== 'gpu') return null;
+  return (Number(m.underlying.baselineGpuHourlyMicros) / 1e6) * (idx / 100);
+}
+
+/** Current value of one claim: settled payout, else fair value at the latest index. */
+export function claimPrice(m: Market, side: ClaimSide): number | null {
+  if (m.payouts) return Number(side === 'LONG' ? m.payouts.longMicros : m.payouts.shortMicros) / 1e6;
+  if (!m.index) return null;
+  const long = longPayoutUsd(m.index.indexE6, m.lowerE6, m.upperE6);
+  return side === 'LONG' ? long : 1 - long;
+}
+
+export const band = (m: Market) => ({ lower: Number(m.lowerE6) / 1e6, upper: Number(m.upperE6) / 1e6 });
+
+/** Index level at which a claim bought at `price` exactly breaks even at settlement. */
+export function breakEvenIndex(m: Market, side: ClaimSide, price: number): number {
+  const { lower, upper } = band(m);
+  return side === 'LONG' ? lower + price * (upper - lower) : upper - price * (upper - lower);
+}
+
+export const usd = (v: number, digits = 2) => `$${v.toFixed(digits)}`;

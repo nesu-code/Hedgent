@@ -140,6 +140,16 @@ export interface Market {
   index: { indexE6: string; observedAt: number; mode: string; evidenceHash: string } | null;
   fairMicros: { long: string; short: string } | null;
   payouts: { longMicros: string; shortMicros: string } | null;
+  underlying: {
+    kind: 'gpu' | 'ai-cost-blend';
+    mode: string;
+    llmPercent: number;
+    gpuSku: string;
+    gpuSource: string;
+    modelSku: string;
+    llmSource: string;
+    baselineGpuHourlyMicros: string;
+  } | null;
 }
 
 export type ClaimSide = 'LONG' | 'SHORT';

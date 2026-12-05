@@ -3,7 +3,7 @@ import { createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimes
 import type { IndexPoint, Market, Trade } from '../../lib/api';
 import { formatMicros, longPayoutUsd } from '../../lib/format';
 
-const COLORS = { long: '#e0653a', short: 'rgba(237,237,237,0.6)' };
+const COLORS = { long: '#3fcf8e', short: '#f2685b' };
 
 type Point = { time: UTCTimestamp; value: number };
 
