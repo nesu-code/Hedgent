@@ -1,59 +1,13 @@
 .term {
-  --line: #2e2e2e;
-  --line-soft: #262626;
-  --panel: rgba(255, 255, 255, 0.018);
-  width: min(100% - 2rem, 80rem);
-  margin-inline: auto;
-  min-height: 100dvh;
+  --line-soft: var(--line);
+  min-height: 0;
   padding-bottom: 4rem;
-  font-family: var(--sans);
-  color: var(--ink);
+  font-family: var(--font-sans);
+  color: var(--fg);
 }
-
-/* ── Top bar ─────────────────────────────────────────── */
-.term-topbar {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding-block: 0.9rem;
-  border-bottom: 1px dashed var(--dash);
-  font-family: var(--mono);
-}
-
-.term-logo {
-  font: 500 1.05rem/1 var(--sans);
-  letter-spacing: -0.02em;
-}
-
-.term-topbar-label {
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--meta);
-}
-
-.term-topbar-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-
-.term-badge {
-  padding: 0.3rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font: 500 0.68rem/1 var(--mono);
-  letter-spacing: 0.05em;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-
-.term-badge--net {
-  border-color: rgba(210, 88, 43, 0.5);
-  color: var(--accent-hi);
-}
+.term-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 4px 4px; }
+.term-bar h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.term-topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 /* ── Grid ────────────────────────────────────────────── */
 .term-grid {

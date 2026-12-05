@@ -1,11 +1,8 @@
 /* Trading app: perps-style layout. Long = green, short = red, brand orange for chrome. */
 .px {
-  --up: #3fcf8e;
-  --up-bg: rgba(63, 207, 142, 0.12);
-  --down: #f2685b;
-  --down-bg: rgba(242, 104, 91, 0.12);
-  --line: #2a2a2a;
-  --panel: #141414;
+  --up-bg: var(--up-soft);
+  --down-bg: var(--down-soft);
+  --panel: var(--s2);
   /* Size scale: every control uses one of three heights, three radii, five type sizes. */
   --h-sm: 32px;
   --h: 40px;
@@ -18,57 +15,13 @@
   --fs: 0.78rem;
   --fs-md: 0.88rem;
   --fs-lg: 1rem;
-  min-height: 100dvh;
-  font-family: var(--mono);
-  color: var(--ink);
-  background: var(--bg);
+  font-family: var(--font-sans);
 }
 
 .px-up { color: var(--up); }
 .px-down { color: var(--down); }
 .px-warn { color: #e0b45a; }
 
-/* ── Top bar ── */
-.px-top {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
-  padding: 0.65rem 1.25rem;
-  border-bottom: 1px solid var(--line);
-  background: rgba(15, 15, 15, 0.92);
-  backdrop-filter: blur(8px);
-}
-.px-logo { font: 600 1.05rem/1 var(--sans); letter-spacing: -0.02em; }
-.px-nav { display: flex; gap: 1.1rem; font-size: var(--fs); }
-.px-nav a { color: var(--nav); }
-.px-nav a.is-active, .px-nav a:hover { color: var(--ink); }
-.px-net {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--h-sm);
-  margin-left: auto;
-  padding: 0.3rem 0.6rem;
-  border: 1px solid rgba(210, 88, 43, 0.5);
-  border-radius: 999px;
-  font-size: var(--fs-sm);
-  color: var(--accent-hi);
-}
-.px-wallet {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-height: var(--h);
-  padding: 0 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--panel);
-  font-size: var(--fs);
-}
-.px-wallet-bal { color: var(--ink); }
-.px-wallet-addr { color: var(--meta); }
 .px-banner { margin: 0; padding: 0.6rem 1.25rem; background: var(--down-bg); color: var(--down); font-size: var(--fs-sm); }
 
 /* ── Layout ── */
@@ -298,12 +251,8 @@
 /* ── Responsive ── */
 @media (max-width: 960px) {
   .px-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "header" "chart" "order" "bottom"; }
-  .px-nav { display: none; }
 }
 @media (max-width: 560px) {
-  .px-top { gap: 0.75rem; padding: 0.6rem 0.85rem; }
-  .px-net { display: none; }
-  .px-top > :last-child { margin-left: auto; }
   .px-header { gap: 0.75rem; padding: 0.75rem 0.85rem; }
   .px-picker, .px-picker-btn { width: 100%; }
   .px-picker-menu { min-width: 0; right: 0; }

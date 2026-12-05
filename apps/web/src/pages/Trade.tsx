@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import AppShell from '../components/app/AppShell';
+import { ToastProvider } from '../components/app/Toasts';
 import BottomTabs from '../components/trade/BottomTabs';
 import MarketChart from '../components/trade/MarketChart';
 import MarketHeader from '../components/trade/MarketHeader';
@@ -39,7 +40,7 @@ function ordered(markets: Market[]): Market[] {
   return [...open, ...markets.filter((m) => m.status !== 'open')];
 }
 
-export default function Trade() {
+function TradeApp() {
   const wallet = useWallet();
   const now = useNow();
   const [revision, refresh] = useRevision(REFRESH_MS);
@@ -56,17 +57,8 @@ export default function Trade() {
 
   return (
     <div className="px">
-      <header className="px-top">
-        <Link to="/" className="px-logo">Hedgent</Link>
-        <nav className="px-nav" aria-label="App">
-          <Link to="/app" className="is-active">Trade</Link>
-          <Link to="/console">Agent proof</Link>
-          <a href="https://github.com/nesu-code/Hedgent/blob/main/docs/API.md" target="_blank" rel="noreferrer">API</a>
-        </nav>
-        <span className="px-net">Hedera testnet</span>
-        <WalletButton wallet={wallet} usdcMicros={positions.data?.usdcMicros} />
-      </header>
-      {wallet.error && <p role="alert" className="px-banner">{wallet.error}</p>}
+      <AppShell active="/app" markets={markets.data?.markets} right={<WalletButton wallet={wallet} usdcMicros={positions.data?.usdcMicros} />} />
+      {wallet.error && <p role="alert" className="banner gut">{wallet.error}</p>}
 
       {!market ? (
         <main className="px-empty px-loading">{markets.status === 'loading' ? 'Loading markets…' : markets.status === 'error' ? 'Could not reach the Hedgent API.' : 'No markets listed yet.'}</main>
@@ -90,4 +82,8 @@ export default function Trade() {
       )}
     </div>
   );
+}
+
+export default function Trade() {
+  return <ToastProvider><TradeApp /></ToastProvider>;
 }
