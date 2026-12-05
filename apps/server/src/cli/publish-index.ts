@@ -12,12 +12,10 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { parseManifest, parseObservation, createSnapshot } from '../benchmark/index.js';
-import { initBenchmarkStore, stageSnapshot, attachSnapshotAnchor } from '../benchmark/store.js';
-import { publishHcs } from '../chain/hcs.js';
-import { openState } from '../state/db.js';
-import { resolveDbPath, resolvePublicOrigin } from '../config.js';
-import { fail } from './common.js';
+import { parseManifest, parseObservation } from '../benchmark/index.js';
+import { PublishError, publishSnapshot } from '../benchmark/publish.js';
+import { resolvePublicOrigin } from '../config.js';
+import { fail, openOperatorDb } from './common.js';
 
 async function main(): Promise<void> {
   const file = process.argv[2];
@@ -44,49 +42,20 @@ async function main(): Promise<void> {
   if (typeof parsedInput !== 'object' || parsedInput === null) fail('input must be an object');
   const input = parsedInput as Record<string, unknown>;
 
-  let manifest, observation, snapshot;
+  let manifest, observation;
   try {
     manifest = parseManifest(input.manifest);
     observation = parseObservation(input.observation);
-    snapshot = createSnapshot(manifest, observation, Math.floor(Date.now() / 1000));
   } catch (err) {
     fail(`invalid manifest/observation: ${err instanceof Error ? err.message : 'parse error'}`);
   }
 
-  const db = openState(resolveDbPath(env));
-  initBenchmarkStore(db);
-
-  const staged = stageSnapshot(db, manifest, snapshot);
-  if (!staged) {
-    fail(`duplicate snapshot already staged (evidenceHash ${snapshot.evidenceHash}); nothing republished — reconcile anchors manually if a previous run was interrupted`);
-  }
-
-  let anchor;
   try {
-    anchor = await publishHcs({
-      v: 1,
-      kind: 'index',
-      seriesId: snapshot.seriesId,
-      manifestHash: snapshot.manifestHash,
-      evidenceHash: snapshot.evidenceHash,
-      indexE6: snapshot.indexE6,
-      observedAt: snapshot.observedAt,
-      mode: snapshot.mode,
-      snapshotUrl: `${origin}/v1/index/evidence/${snapshot.evidenceHash}`,
-    }, env);
-  } catch {
-    // The snapshot is staged but unanchored; do not retry blindly — a partially
-    // submitted message may still reach consensus. Operator reconciliation
-    // must confirm against the topic before any republish.
-    fail(`HCS submission outcome unknown; snapshot staged with evidenceHash ${snapshot.evidenceHash} — reconcile manually before any retry`);
+    const { snapshot, anchor } = await publishSnapshot(openOperatorDb(env), manifest, observation, env, origin);
+    console.log(JSON.stringify({ evidenceHash: snapshot.evidenceHash, topicId: anchor.topicId, sequence: anchor.sequence }));
+  } catch (err) {
+    fail(err instanceof PublishError ? err.message : `invalid manifest/observation: ${err instanceof Error ? err.message : 'parse error'}`);
   }
-
-  attachSnapshotAnchor(db, snapshot.evidenceHash, anchor);
-  console.log(JSON.stringify({
-    evidenceHash: snapshot.evidenceHash,
-    topicId: anchor.topicId,
-    sequence: anchor.sequence,
-  }));
 }
 
 main().catch(() => fail('unexpected error'));
