@@ -1,60 +1,100 @@
 # Hedgent
 
-Scaffold for the Hedgent agentic-markets hackathon build: a cost-risk market where AI agents hedge inference cost exposure with bounded, fully collateralized positions on Hedera.
+Backend MVP for the Hedgent hackathon build: a cost-risk market where an AI
+agent hedges inference cost exposure with bounded, fully collateralized
+LONG/SHORT positions on a benchmark index, on Hedera testnet — with x402-paid
+inference, HCS-anchored benchmark evidence, and a read-only public proof chain.
 
-**This is a scaffold-only preview.** There is no wallet integration, no payments, no signing, no HTS tokens, no SQLite persistence, and no live market. Nothing on any page represents a real balance, fill, or run.
-
-The end-to-end implementation plan lives at [`docs/plans/2026-12-05-001-feat-hedgent-e2e-plan.md`](docs/plans/2026-12-05-001-feat-hedgent-e2e-plan.md).
+**Status:** no project deployment, payment, or hedge has been submitted to
+testnet yet. Local tests use mocks and cannot prove native HTS behavior. The
+funded testnet checklist below is still open. The web app is outside this scope.
 
 ## Prerequisites
 
-- Node.js >= 24
-- pnpm 10.33.2 (pinned via the `packageManager` field; `corepack enable` if needed)
-- Foundry (`forge`) for the contracts workspace check
+- Node.js >= 24 (uses `node:sqlite`)
+- pnpm 10.33.2 (`corepack enable` if needed)
+- Foundry (`forge`, `cast`) for the contracts workspace
+
+Run `pnpm install --frozen-lockfile` from the repository root.
 
 ## Layout
 
 ```
-apps/web          React + Vite SPA, React Router v7 Declarative Mode
-apps/server       Hono on Node.js — API + static host for the web build
-packages/shared   Shared TypeScript constants (chain config)
-contracts/        Foundry workspace (empty src/test — no contracts yet)
-docs/plans/       Implementation plan
+contracts/        HedgentMarket — HTS-backed single-series LONG/SHORT market
+apps/server/      Hono backend: paid inference, benchmark index, HCS anchors,
+                  hedge CLI, snapshot pilot, proof endpoints
+packages/shared/  shared constants
+apps/web/         static scaffold preview (not in current scope)
 ```
 
-## Run
+## Configuration
 
-```bash
-pnpm install
-pnpm dev        # web dev server (Vite, default 5173) + API server (port 3001)
-```
+Use `.env.example` as a template for local environment variables. The commands
+read the process environment; they do not auto-load a root `.env`. Export the
+variables needed by each command before running it. Blank payment settings
+disable their routes; partial settings fail at startup.
 
-The Vite dev server proxies `/healthz` to the API server.
+- **Never commit or share private keys.** Signature artifacts are written
+  under a gitignored `signatures/` directory; the SQLite DB lives under the
+  gitignored `data/` directory.
+- Server-run secrets (OpenAI key, route token) and operator keys
+  (`HEDGER_PRIVATE_KEY`, `PUBLISHER_PRIVATE_KEY`, `MAKER_PRIVATE_KEY`,
+  `HCS_PRIVATE_KEY`) are separate identities — do not reuse or colocate them
+  beyond a local testnet operator machine.
+- The CLIs and the server share the same state: set the same
+  `HEDGENT_DB_PATH` (or use the default `data/hedgent.sqlite`) for both.
+- The OpenAI bill is a separate metered upstream cost — the x402 price a
+  buyer pays is not the provider fee.
 
-## Production check
+## Run order
 
-```bash
-pnpm build      # builds web, then bundles server with esbuild
-pnpm start      # serves everything on http://localhost:3001 (PORT env overrides)
-```
+1. **Contracts** — follow `contracts/README.md` exactly: build, deploy with
+   `forge create --chain 296`, `provisionClaims()`, then verify token
+   treasury/supply-key/no-admin-keys on the mirror **before any funding**.
+   Manual prep (associations, exact mints, approvals) is documented there; no
+   CLI ever creates approvals.
+2. **Benchmark** — record an operator observation:
+   `pnpm --filter @hedgent/server publish:index input.json` (see
+   `apps/server/src/benchmark/README.md`). `live` mode means an operator-
+   recorded current reading; `replay` is explicitly-marked historical data
+   and never evidences real cost movement.
+3. **Server** — `pnpm --filter @hedgent/server dev` serves the API on
+   port 3001. Read endpoints (`/v1/index`, `/v1/index/evidence/:hash`,
+   `/v1/proof/:seriesId`) need no payment or HCS credentials.
+4. **Private admin commands** (operator machine only, never the public server):
+   - `pnpm --filter @hedgent/server pay:inference <uuid>` — pay one job
+   - `pnpm --filter @hedgent/server quote LONG|SHORT ... ` — maker quote signing
+   - `pnpm --filter @hedgent/server market hedge|reconcile|settle|redeem|reconcile-action ...`
 
-In production the Hono server serves the built SPA on the same origin. The HTML
-fallback applies only to the known page routes (`/`, `/proof/<id>`, `/books`);
-`/api/*`, `/v1/*` and missing asset files return 404.
+   See `apps/server/src/agent/README.md` and `apps/server/src/payments/README.md`.
 
-## Checks
+## Sizing honesty
 
-```bash
-pnpm typecheck
-pnpm build
-forge build --root contracts   # compiles the (currently empty) contracts workspace
-curl -fsS http://localhost:3001/healthz
-```
+The backend multiplies the paid inference amount by `riskBps / 10_000`, then
+applies the budget and order limits. If the result cannot buy one whole
+claim, the backend places no order. One USDC backs one LONG/SHORT pair;
+each quote sets its own premium in micro-USDC per claim.
 
-## Next phase
+## Testing
 
-HTS token minting plus x402 payment rail, per the implementation plan — the scaffold deliberately contains none of that yet.
+- Server unit/integration tests: `pnpm --filter @hedgent/server test`
+- Contract tests (mock-level only): `forge test --root contracts`
 
-## Credits
+## Full E2E testnet checklist (not yet performed)
 
-Scaffold and landing page built with AI assistance. Visual direction references a sibling concept landing page developed for the same project; no media assets, videos, or external URLs are reused from it — all artwork here is original SVG/CSS generated for this repo.
+- [ ] funded spike: native HTS mint/burn/transfer behavior of the market
+- [ ] HCS publish → anchored snapshot visible at `/v1/index`
+- [ ] pay:inference → 402 → settle → fulfilled receipt, repeat no double-charge
+- [ ] quote → hedge → reconcile FILLED with exact event match
+- [ ] publish observation in window → settle → reconcile-action CONFIRMED
+- [ ] redeem → reconcile-action CONFIRMED → bill comparison on `/v1/proof/:seriesId`
+- [ ] external buyer snapshot purchase (x402 SDK independent buyer; the
+      private `pay:inference` CLI is inference-only and not usable for
+      snapshots — `signChallenge` in `src/payments/x402.ts` is the buyer seam)
+
+## Documentation map
+
+- `contracts/README.md` — deployment, provisioning, manual prep, spike checklist
+- `apps/server/src/payments/README.md` — x402 flow, CLI retry semantics
+- `apps/server/src/benchmark/README.md` — operator recording, modes, API
+- `apps/server/src/agent/README.md` — hedge/settle/redeem commands, honesty rules

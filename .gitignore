@@ -8,3 +8,5 @@ contracts/broadcast/
 !.env.example
 .DS_Store
 /data/
+signatures/
+*.payment-signature
