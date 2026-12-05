@@ -4,7 +4,8 @@
  */
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
-import { latestAnchoredSnapshot } from '../benchmark/store.js';
+import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
+import { llmPercentOf } from '../benchmark/index.js';
 import { readAction } from '../agent/store.js';
 import { contractLink } from '../chain/explorer.js';
 import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
@@ -30,6 +31,7 @@ function statusOf(m: MarketRecord, settled: boolean, now: number): MarketStatus 
 export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(Date.now() / 1000)) {
   const payouts = settledPayouts(db, m.seriesId);
   const latest = latestAnchoredSnapshot(db, m.seriesId);
+  const manifest = readManifest(db, m.seriesId);
   const [lower, upper] = [BigInt(m.lowerE6), BigInt(m.upperE6)];
   return {
     ...m,
@@ -47,6 +49,17 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
       short: fairMicros('SHORT', BigInt(latest.indexE6), lower, upper).toString(),
     },
     payouts,
+    // What the index measures, so traders know what they are pricing.
+    underlying: manifest && {
+      kind: llmPercentOf(manifest) === 0 ? 'gpu' : 'ai-cost-blend',
+      mode: manifest.mode,
+      llmPercent: llmPercentOf(manifest),
+      gpuSku: manifest.gpuSku,
+      gpuSource: manifest.gpuSource,
+      modelSku: manifest.modelSku,
+      llmSource: manifest.llmSource,
+      baselineGpuHourlyMicros: manifest.baselineGpuHourlyMicros,
+    },
   };
 }
 
