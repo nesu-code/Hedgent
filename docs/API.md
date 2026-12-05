@@ -20,17 +20,28 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
     the index. The keeper re-anchors the value on HCS whenever it changes. Each reading's per-provider
     prices are in the evidence (`gpuQuotes`).
   - **AI cost blend markets** weight LLM token prices at 60% and GPU-hour at 40%.
-  - **HBAR/USD markets** (v3 manifest, `underlying.kind: "hbar-usd"`) track the USD price of one HBAR,
-    the gas currency on Hedera: the median of Coinbase, Kraken, Binance (HBAR/USDT) and CoinGecko, with
-    at least 3 sources required and the same 10-minute stale reuse and 5-minute rolling median as H100.
-    Evidence names the leg honestly (`priceMicros`, `quotes`, `units: "micro-usd-per-hbar"`), never as GPU.
+  - **Spot markets** (v3 manifest, `underlying.kind` one of `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`,
+    `usdt-usd`) track the USD price of one unit of the asset: the median of Coinbase, Kraken, Binance
+    and CoinGecko, with at least 3 sources required and the same 10-minute stale reuse and 5-minute
+    rolling median as H100. All four sources list all five assets without a key, so the quorum is
+    3-of-4 for every kind. The registry is `apps/server/src/benchmark/underlyings.ts`; a new spot asset
+    is one entry there. Evidence names the leg honestly (`underlying`, `underlyingLabel`,
+    `priceMicros`, `quotes`, `units` such as `micro-usd-per-btc`), never as GPU.
     Cadence: the three exchange tickers move every few seconds and CoinGecko refreshes about every
     1-2 minutes, so the index can move within a short market. The Hedera mirror node exchange rate is
-    not used: it updates hourly and lags spot. Basis risk: HBAR/USD spot proxies an agent's gas exposure
-    only roughly. Fees are fixed in USD and paid in HBAR, so the HBAR cost of a transaction moves
-    inversely to HBAR/USD, and what an agent actually bears depends on how much HBAR it holds versus
-    how many fees it will pay. LONG gains if HBAR rises, so it hedges an agent that will need to buy
-    HBAR later; SHORT hedges an agent already holding HBAR for fees.
+    not used for HBAR: it updates hourly and lags spot.
+    Basis risk, by kind:
+    - All: exchange last-trade prices. Binance quotes USDT (USDT/USD uses its USDTUSD pair), treated as
+      USD, so USDT depeg risk is part of the basis for the others.
+    - `hbar-usd`: only roughly proxies an agent's gas exposure. Fees are fixed in USD and paid in HBAR,
+      so the HBAR cost of a transaction moves inversely to HBAR/USD, and what an agent bears depends
+      on how much HBAR it holds versus how many fees it will pay. LONG hedges an agent that will need to
+      buy HBAR later; SHORT hedges one already holding HBAR for fees.
+    - `paxg-usd`: PAXG/USD, tokenized gold, a proxy for the gold price. PAXG is a token backed by one
+      troy ounce of gold, not the gold spot or futures price; it can trade at a premium or discount and
+      keeps trading when gold markets are shut. Every surface says so, evidence included.
+    - `usdt-usd`: index 100 is the price at market open, not exactly $1, so it tracks de-pegging
+      relative to where the market opened. Dollar books can print wide spikes; the median damps them.
 - Each market has a band, for example 80–120. At settlement a LONG claim pays
   `(index − lower) / (upper − lower)` USDC, clamped to $0–$1. SHORT pays the rest.
   1 LONG + 1 SHORT always redeem for exactly $1.
@@ -54,8 +65,10 @@ Every listed market.
 ```
 
 Each market also carries `underlying`: for H100 and blend markets `kind` is `gpu` or `ai-cost-blend`
-with `gpuSku`/`llmPercent`; for HBAR/USD it is `{ kind: "hbar-usd", mode, priceSku, priceSource,
-priceUnits, baselinePriceMicros }`.
+with `gpuSku`/`llmPercent`; for spot kinds it is `{ kind, mode, priceSku, priceSource, priceUnits,
+baselinePriceMicros, label, paysMoreIf, basisRisk }`. `paysMoreIf` is plain language for the UI, e.g.
+`"BTC/USD rises"` (show it as "Pays more if BTC/USD rises"); `label` for gold is "PAXG/USD, tokenized
+gold, a proxy for the gold price".
 
 `status` is one of:
 - `open`: tradable.
@@ -152,6 +165,6 @@ function in `apps/server/src/agent/speculator.ts`.
 
 ```sh
 pnpm --filter @hedgent/server market:create --kind h100 --duration 300 --band 25 --pairs 5   # new H100 market
-pnpm --filter @hedgent/server market:create --kind hbar --duration 300 --band 25 --pairs 5   # new HBAR/USD market
+pnpm --filter @hedgent/server market:create --kind btc --duration 300 --pairs 5   # new spot market: btc, eth, hbar, gold (PAXG) or usdt-peg
 pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets
 ```
