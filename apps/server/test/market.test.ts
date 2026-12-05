@@ -105,7 +105,9 @@ test('an HBAR/USD market describes its underlying with price-leg names, not GPU 
   assert.deepEqual(body.underlying, {
     kind: 'hbar-usd', mode: 'live', priceSku: 'HBAR/USD spot median', priceSource: 'https://example.com/p',
     priceUnits: 'micro-usd-per-hbar', baselinePriceMicros: '49500',
+    label: 'HBAR/USD', paysMoreIf: 'HBAR/USD rises', basisRisk: body.underlying.basisRisk,
   });
+  assert.match(String(body.underlying.basisRisk), /USDT/);
 });
 
 const MAKER_KEY = `0x${'11'.repeat(32)}` as const;

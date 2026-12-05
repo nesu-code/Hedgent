@@ -5,7 +5,8 @@
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
-import { SPOT_UNDERLYINGS, llmPercentOf, type SpotUnderlying } from '../benchmark/index.js';
+import { llmPercentOf } from '../benchmark/index.js';
+import { UNDERLYINGS } from '../benchmark/underlyings.js';
 import { readAction } from '../agent/store.js';
 import { contractLink } from '../chain/explorer.js';
 import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
@@ -56,8 +57,12 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
         mode: manifest.mode,
         priceSku: manifest.gpuSku,
         priceSource: manifest.gpuSource,
-        priceUnits: SPOT_UNDERLYINGS[manifest.underlying as SpotUnderlying],
+        priceUnits: UNDERLYINGS[manifest.underlying!].units,
         baselinePriceMicros: manifest.baselineGpuHourlyMicros,
+        // Plain language for the UI, from the registry.
+        label: UNDERLYINGS[manifest.underlying!].label,
+        paysMoreIf: UNDERLYINGS[manifest.underlying!].paysMoreIf,
+        basisRisk: UNDERLYINGS[manifest.underlying!].basisRisk,
       }
       : {
         kind: llmPercentOf(manifest) === 0 ? 'gpu' : 'ai-cost-blend',
