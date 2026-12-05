@@ -11,6 +11,7 @@ import RunwayPanel from '../components/console/RunwayPanel';
 import SettlementCard from '../components/console/SettlementCard';
 import { useResource } from '../hooks/useResource';
 import type { Books, Evidence, IndexHistory, IndexPoint, IndexSnapshot, Market, Proof, Runway } from '../lib/api';
+import { priceOf } from '../lib/price';
 import './dashboard.css';
 
 const CLOCK_TICK_MS = 30_000;
@@ -43,6 +44,8 @@ export default function Dashboard() {
   const markets = useResource<{ markets: Market[] }>('/v1/markets', revision);
   const runway = useResource<Runway>('/v1/runway', revision);
   const manifest = index.data?.manifest ?? null;
+  const seriesMarket = markets.data?.markets.find((m) => m.seriesId === seriesId);
+  const price = seriesMarket ? priceOf(seriesMarket) : null;
 
   return (
     <div className="px">
@@ -66,9 +69,10 @@ export default function Dashboard() {
           evidence={evidence.data}
           history={history.data?.points ?? NO_POINTS}
           hcsTopicUrl={proof.data?.index.hcsTopicUrl ?? null}
+          price={price}
         />
         <div className="term-sidecol">
-          <MarketCard manifest={manifest} status={index.status} now={now} />
+          <MarketCard manifest={manifest} status={index.status} now={now} price={price} />
           <SettlementCard settlement={proof.data?.settlement} manifest={manifest} hasSeries={!!seriesId} now={now} />
           <PositionPreview seriesId={seriesId} />
         </div>
