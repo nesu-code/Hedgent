@@ -12,6 +12,9 @@
     "@fontsource/geist": "^5.2.0",
     "@fontsource/geist-mono": "^5.2.0",
     "@hedgent/shared": "workspace:*",
+    "framer-motion": "^15.0.1",
+    "gsap": "^3.15.1",
+    "lightweight-charts": "^5.3.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.9.0"
