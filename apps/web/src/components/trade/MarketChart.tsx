@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts';
+import { Hint } from '../ui/Hint';
 import type { IndexPoint, Market, Trade } from '../../lib/api';
 import { formatMicros, longPayoutUsd } from '../../lib/format';
 
@@ -83,10 +84,10 @@ export default function MarketChart({ market, history, trades, now, loading = fa
   return (
     <section className="t-frame" aria-label="Price chart">
       <div className="fh">
-        <h2>Fair value &amp; fills</h2>
+        <h2><Hint term="fairValue">Fair value</Hint> &amp; fills</h2>
         <div className="chart-legend num">
-          <span className="up"><i />LONG</span>
-          <span className="down"><i />SHORT</span>
+          <span className="up"><i /><Hint term="long">LONG</Hint></span>
+          <span className="down"><i /><Hint term="short">SHORT</Hint></span>
           <span className="dim">lines fair value · dots fills</span>
         </div>
       </div>
