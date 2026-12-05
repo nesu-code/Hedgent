@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { resolveDbPath } from '../config.js';
 import { initBenchmarkStore } from '../benchmark/store.js';
 import { initHedgeStore } from '../agent/store.js';
+import { initMarketStore } from '../market/store.js';
 import { openState } from '../state/db.js';
 
 // Prefix errors with the running CLI's file name, e.g. "market: …".
@@ -33,6 +34,7 @@ export function openOperatorDb(env: NodeJS.ProcessEnv): DatabaseSync {
   const db = openState(resolveDbPath(env));
   initBenchmarkStore(db);
   initHedgeStore(db);
+  initMarketStore(db);
   return db;
 }
 

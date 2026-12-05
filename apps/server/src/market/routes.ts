@@ -1,0 +1,62 @@
+/**
+ * Public market discovery. Everything here is read-only and served from the
+ * registry plus anchored benchmark data — no chain calls, no keys.
+ */
+import type { Hono } from 'hono';
+import type { DatabaseSync } from 'node:sqlite';
+import { latestAnchoredSnapshot } from '../benchmark/store.js';
+import { readAction } from '../agent/store.js';
+import { contractLink } from '../chain/explorer.js';
+import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
+import { fairMicros } from './pricing.js';
+import { listMarkets, readMarket, type MarketRecord } from './store.js';
+
+export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
+
+function settledPayouts(db: DatabaseSync, seriesId: string): { longMicros: string; shortMicros: string } | null {
+  const action = readAction(db, `settle:${seriesId}`);
+  if (action?.state !== 'CONFIRMED' || !action.resultJson) return null;
+  const result: unknown = JSON.parse(action.resultJson);
+  if (!isRecord(result) || typeof result.longMicros !== 'string' || typeof result.shortMicros !== 'string') return null;
+  return { longMicros: result.longMicros, shortMicros: result.shortMicros };
+}
+
+function statusOf(m: MarketRecord, settled: boolean, now: number): MarketStatus {
+  if (settled) return 'settled';
+  if (now < m.expiry) return 'open';
+  return now <= m.settlementDeadline ? 'settling' : 'unsettled';
+}
+
+export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(Date.now() / 1000)) {
+  const payouts = settledPayouts(db, m.seriesId);
+  const latest = latestAnchoredSnapshot(db, m.seriesId);
+  const [lower, upper] = [BigInt(m.lowerE6), BigInt(m.upperE6)];
+  return {
+    ...m,
+    status: statusOf(m, payouts !== null, now),
+    hashscanUrl: contractLink(m.address),
+    index: latest && {
+      indexE6: latest.indexE6,
+      observedAt: latest.observedAt,
+      mode: latest.mode,
+      evidenceHash: latest.evidenceHash,
+    },
+    // Payout per claim if the market settled at the latest anchored index.
+    fairMicros: latest && {
+      long: fairMicros('LONG', BigInt(latest.indexE6), lower, upper).toString(),
+      short: fairMicros('SHORT', BigInt(latest.indexE6), lower, upper).toString(),
+    },
+    payouts,
+  };
+}
+
+export function registerMarketRoutes(app: Hono, db: DatabaseSync): void {
+  app.get('/v1/markets', (c) => c.json({ markets: listMarkets(db).map((m) => marketView(db, m)) }));
+
+  app.get('/v1/markets/:address', (c) => {
+    const address = c.req.param('address');
+    if (!EVM_ADDRESS_RE.test(address)) return c.json({ error: 'invalid_market_address' }, 400);
+    const market = readMarket(db, address);
+    return market ? c.json(marketView(db, market)) : c.json({ error: 'market_not_found' }, 404);
+  });
+}
