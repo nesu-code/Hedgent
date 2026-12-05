@@ -1,7 +1,7 @@
 /* In-app design language (/app and /console). Colors, fonts, dashed hairlines and the
    guide grid come from the landing page tokens in ../styles.css (:root); only the
-   few derived surface tones and the LONG/SHORT pair live here. Layout follows
-   turbo.trade: sticky header with market marquee, frames, order panel, bottom tabs. */
+   few derived surface tones and the LONG/SHORT pair live here. Layout: sticky header
+   with market marquee, frames, order panel, bottom tabs. */
 .px {
   color-scheme: dark;
   /* derived from the landing background so they follow it */

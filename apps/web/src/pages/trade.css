@@ -1,4 +1,4 @@
-/* Trading app layout, after turbo.trade's perps page: market bar on top,
+/* Trading app layout: market bar on top,
    chart + tabs on the left, sticky order panel on the right. */
 .px { --h: 40px; --h-sm: 32px; --r-sm: 6px; --r: 8px; --fs-label: 0.64rem; --fs-sm: 0.8rem; --fs: 0.85rem; }
 .page { display: grid; gap: var(--space); }

@@ -491,7 +491,7 @@
 .trade-chart .term-chart-legend { flex-wrap: wrap; text-transform: none; letter-spacing: 0; }
 .trade-chart-host { width: 100%; height: 260px; }
 
-/* ── Turbo-style restyle of the console (tokens come from styles/app.css) ── */
+/* ── Console styling (tokens come from styles/app.css) ── */
 .term-card { padding: 0; border-radius: 0; background: var(--s1); border-color: var(--line); overflow: hidden; }
 .term-card > :not(.term-card-head) { margin-inline: 20px; }
 .term-card > :last-child { margin-bottom: 20px; }
