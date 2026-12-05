@@ -27,6 +27,52 @@ The vault uses `createFungibleToken`, `mintToken`, `burnToken`, `transferToken`,
 - Settlement happens once: publisher calls `settle(indexE6, observedAt, evidenceHash)` with `expiry <= observedAt <= block.timestamp <= settlementDeadline`. LONG payout per claim is 0 at or below the lower bound, `1e6` at or above the upper bound, linear in between; SHORT pays exactly the remainder — the two always sum to the collateral.
 - `redeem(side, units)` pulls claims back to the treasury via allowance, burns them through HTS, and pays `units * sideMicros`. A zero payout still burns the claims; only the collateral transfer is skipped.
 
+## HedgentMarketV2: permissionless market makers (new, unaudited, testnet only)
+
+`src/HedgentMarketV2.sol` is a separate contract; `HedgentMarket.sol` (v1) is unchanged, stays deployable
+and keeps its own tests. Already deployed v1 markets are not affected. Do not treat v2 as audited: it has
+only the Foundry suite below, a mock HTS, and no external review.
+
+What changes against v1:
+
+- **Any account can be a maker.** The constructor has no `maker`; `publisher` and the one-shot `provisioner` are
+  as in v1 (a single publisher stays on the roadmap).
+- **The quote names its maker.** `Quote(uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker)`,
+  EIP-712 domain name `HedgentMarket`, version `"2"`. The version bump and the extra field make every v1
+  signature invalid on v2, and the maker is inside the signed digest, so a signature cannot be re-labelled to
+  another maker.
+- **`fill` verifies** that the signature recovers to `q.maker` (ECDSA only; zero address and the vault itself are
+  rejected), consumes the nonce in `makerNonces[maker][nonce]` before any transfer, pays collateral from the
+  taker to `q.maker`, pulls claims from `q.maker` to the taker, and keeps the expiry, `validUntil`, price
+  (`1..1e6`), `units <= maxUnits` and `maxTotalMicros` checks. It rejects `msg.sender == q.maker`.
+- **`q.taker == address(0)` means anyone may fill** (still once: the nonce is spent by the first fill, at any size
+  up to `maxUnits`). A nonzero `q.taker` still binds the quote to that taker.
+- **`cancelQuote(nonce)`** burns the caller's own nonce, and only theirs. `QuoteCancelled` now carries the maker.
+- `TradeFilled` is unchanged, so indexers decode it with the v1 ABI.
+
+A maker is exposed only to what it signs and approves: it needs claims in its wallet and an allowance for the
+vault on the claim token. Anything short (balance or allowance) reverts the whole fill, including the nonce
+consumption. Operational notes: makers and takers must be associated with the claim tokens and USDC; the unsold
+side of a pair is directional risk for the maker.
+
+Deploy (constructor `collateral publisher expiry settlementDeadline lowerE6 upperE6`, no maker):
+
+```sh
+forge create --broadcast --rpc-url https://testnet.hashio.io/api --chain 296 \
+  --private-key $DEPLOYER_KEY src/HedgentMarketV2.sol:HedgentMarketV2 \
+  --constructor-args 0x0000000000000000000000000000000000068cda $PUBLISHER $EXPIRY $DEADLINE $LOWER_E6 $UPPER_E6
+```
+
+Then `provisionClaims()` and the mirror verification are identical to v1. The server path is
+`pnpm --filter @hedgent/server market:create --contract-version 2 ...`, which also records the version.
+
+`test/HedgentMarketV2.t.sol` repeats every v1 test against v2 (30 tests) and adds 14 maker tests:
+third-party fill, wildcard taker, bound taker, maker equals taker, wrong signer, signature re-labelled to another
+maker, per-maker nonce scope (the same number from two makers), cancel by one maker not blocking another,
+inventory shortfall and missing approval (atomic revert), expiry of quote and market, zero or vault maker,
+domain separation from v1, and a two-maker lifecycle that redeems to an empty vault. On the mock EVM a v2 `fill`
+costs about 139k gas against 138.7k for v1.
+
 ## Test limitations — read before trusting
 
 Tests run against a **mock HTS etched at `0x167`** plus a plain OpenZeppelin ERC20 standing in for test USDC. This proves how the market logic handles response codes, allowances and atomicity — it does **not** prove native HTS behavior on network: key enforcement, real precompile semantics, token association requirements, and mirror indexing are all absent.

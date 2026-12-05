@@ -20,6 +20,7 @@
     "keeper": "tsx src/cli/keeper.ts",
     "agent": "tsx src/cli/agent.ts",
     "agent:speculator": "tsx src/examples/agent-speculator.ts",
+    "agent:maker": "tsx src/examples/agent-maker.ts",
     "agent:register": "tsx src/cli/register-agent.ts"
   },
   "dependencies": {

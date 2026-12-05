@@ -60,7 +60,7 @@ Every listed market.
   "lowerE6": "80000000", "upperE6": "120000000",
   "index": { "indexE6": "100000000", "observedAt": 1796496249, "mode": "replay", "evidenceHash": "0x…" },
   "fairMicros": { "long": "500000", "short": "500000" },
-  "payouts": null, "hashscanUrl": "https://hashscan.io/testnet/contract/0x…"
+  "payouts": null, "version": 1, "hashscanUrl": "https://hashscan.io/testnet/contract/0x…"
 }] }
 ```
 
@@ -115,9 +115,64 @@ To fill, sign two transactions with your own wallet:
 1. `USDC.approve(market, totalMicros)`
 2. `market.fill((side, maxUnits, unitPriceMicros, validUntil, nonce, taker), signature, units, totalMicros)`, with `side` 0 = LONG, 1 = SHORT
 
+### Contract versions and the order book (v2, new, unaudited)
+
+Every market carries `version` in `GET /v1/markets`: `1` is the original contract with one fixed house
+maker; `2` (`HedgentMarketV2`) lets **any account** quote. A v2 quote adds a `maker` field to the signed
+EIP-712 struct (domain name `HedgentMarket`, version `"2"`), nonces are per maker, and `taker` may be
+`0x0000000000000000000000000000000000000000` so that anyone can fill it. v2 is new, unaudited and testnet
+only; v1 markets are untouched.
+
+`POST /v1/quotes` on a v2 market returns the **best price** for the requested side and size across the
+house quote and the book, and adds `source` (`"house"` or `"book"`) and `maker`. Fill against exactly that
+maker: for v2 the tuple is
+`(side, maxUnits, unitPriceMicros, validUntil, nonce, taker, maker)`, and use `quote.taker` as returned
+(`0x0` for an open book quote). Fill the `units` you asked for (a book quote may allow more), with
+`maxTotalMicros = totalMicros`.
+
+### `POST /v1/book/:market`
+A maker posts a signed sell quote. Body: `{ "quote": { "side", "maxUnits", "unitPriceMicros", "validUntil",
+"nonce", "taker", "maker", "signature" } }` (integers as decimal strings, `validUntil` unix seconds).
+
+Checked before it is stored (all fail closed):
+- v2 market only (`409 book_requires_v2_market` otherwise), market open;
+- the signature recovers to `maker` (local EIP-712 check; low-s and v of 27/28, as the contract requires),
+  `taker` is `0x0` or a specific account other than the maker, price within 1..1000000;
+- `validUntil` is in the future, at most 10 minutes ahead, and before market expiry;
+- on chain: the nonce is unused for that maker, and the maker holds **and has approved the market for** at
+  least `maxUnits` of that side's claims (`approve(market, units)` on the claim token);
+- per-maker rate limit (20 per minute, counted only for valid signatures), and caps on stored quotes (10 per
+  maker, 40 per market).
+
+`201 { "status": "posted", ... }`. Errors: `400 invalid_quote | quote_expired | validity_too_long |
+quote_outlives_market | signature_does_not_recover_to_maker`, `404 market_not_found`,
+`409 book_requires_v2_market | market_closed | nonce_already_consumed | insufficient_maker_inventory |
+quote_already_posted`, `429 rate_limited | maker_quote_cap | book_full`, `502 chain_unavailable`.
+The book is a convenience, not custody: the contract re-verifies everything at fill, and you can
+`cancelQuote(nonce)` on chain at any time.
+
+### `GET /v1/book/:market`
+Live quotes, cheapest first, re-checked against the chain (consumed nonces and drained inventory are
+dropped; a quote whose state cannot be verified is not listed). Cached for 5 seconds.
+
+```json
+{ "market": "0x…", "version": 2, "open": true,
+  "long":  [{ "side": "LONG", "maxUnits": "5", "unitPriceMicros": "510000", "validUntil": 1796496514,
+              "nonce": "1477…", "taker": "0x000…0", "maker": "0x…", "signature": "0x…",
+              "source": "book", "availableUnits": "5" }],
+  "short": [],
+  "house": { "maker": "0x…", "indicative": true,
+             "LONG":  { "fairMicros": "500000", "unitPriceMicros": "510000", "maxUnits": "10" },
+             "SHORT": { "fairMicros": "500000", "unitPriceMicros": "510000", "maxUnits": "10" } },
+  "asOf": 1796496400 }
+```
+
+`house` is indicative: the house signs per taker through `POST /v1/quotes`. It is `null` when the house maker
+is not configured.
+
 ### `GET /v1/markets/:address/trades`
 Every fill on a market, decoded from the contract's `TradeFilled` events on the Mirror Node:
-`{ "trades": [{ "timestamp", "side", "units", "unitPriceMicros", "totalMicros", "taker", "txHash", "hashscanUrl" }] }`.
+`{ "trades": [{ "timestamp", "side", "units", "unitPriceMicros", "totalMicros", "taker", "maker", "txHash", "hashscanUrl" }] }`.
 
 ### `GET /v1/positions/:address`
 USDC balance and claims across all markets. Before settlement the value is the mark at fair value

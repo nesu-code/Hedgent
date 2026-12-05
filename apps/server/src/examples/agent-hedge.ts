@@ -21,6 +21,10 @@ const ABI = parseAbi([
   'function approve(address spender, uint256 amount) returns (bool)',
   'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
 ]);
+// v2 markets (market.version === 2): the quote names its own maker, which the fill tuple must carry.
+const ABI_V2 = parseAbi([
+  'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
+]);
 
 const side = (process.argv[2] ?? 'LONG') as 'LONG' | 'SHORT';
 const units = Number(process.argv[3] ?? 1);
@@ -45,20 +49,17 @@ const res = await fetch(`${API}/v1/quotes`, {
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ market: market.address, side, units, taker: account.address }),
 });
-const { quote, totalMicros } = (await res.json()) as { quote: { maxUnits: string; unitPriceMicros: string; validUntil: number; nonce: string; signature: Hex }; totalMicros: string };
+const { quote, totalMicros } = (await res.json()) as { quote: { maxUnits: string; unitPriceMicros: string; validUntil: number; nonce: string; taker?: Address; maker?: Address; signature: Hex }; totalMicros: string };
 if (!res.ok) throw new Error(`quote rejected: ${JSON.stringify(quote)}`);
 console.log(`quote ${units} ${side} @ ${quote.unitPriceMicros} micro-USDC, total ${totalMicros}`);
 
 await send('approve USDC', { address: USDC, abi: ABI, functionName: 'approve', args: [market.address, BigInt(totalMicros)], account, chain: hederaTestnet });
-await send(`fill ${side}`, {
-  address: market.address,
-  abi: ABI,
-  functionName: 'fill',
-  args: [{
-    side: side === 'LONG' ? 0 : 1, maxUnits: BigInt(quote.maxUnits), unitPriceMicros: BigInt(quote.unitPriceMicros),
-    validUntil: BigInt(quote.validUntil), nonce: BigInt(quote.nonce), taker: account.address,
-  }, quote.signature, BigInt(units), BigInt(totalMicros)],
-  account,
-  chain: hederaTestnet,
-});
+// The tuple is exactly what the maker signed: taker may be 0x0 (open book quote) and v2 adds the maker.
+const terms = {
+  side: side === 'LONG' ? 0 : 1, maxUnits: BigInt(quote.maxUnits), unitPriceMicros: BigInt(quote.unitPriceMicros),
+  validUntil: BigInt(quote.validUntil), nonce: BigInt(quote.nonce), taker: quote.taker ?? account.address,
+};
+await send(`fill ${side}`, quote.maker
+  ? { address: market.address, abi: ABI_V2, functionName: 'fill', args: [{ ...terms, maker: quote.maker }, quote.signature, BigInt(units), BigInt(totalMicros)], account, chain: hederaTestnet }
+  : { address: market.address, abi: ABI, functionName: 'fill', args: [terms, quote.signature, BigInt(units), BigInt(totalMicros)], account, chain: hederaTestnet });
 console.log(`positions: ${JSON.stringify(await (await fetch(`${API}/v1/positions/${account.address}`)).json())}`);

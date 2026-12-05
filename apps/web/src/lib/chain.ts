@@ -24,5 +24,10 @@ export const MARKET_ABI = parseAbi([
   'function redeem(uint8 side, uint256 units)',
 ]);
 
+/** HedgentMarketV2 (market.version === 2): the fill tuple names the quote's maker, who is paid and delivers the claims. */
+export const MARKET_ABI_V2 = parseAbi([
+  'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
+]);
+
 export const txUrl = (hash: string) => `${HASHSCAN}/transaction/${hash}`;
 export const accountUrl = (address: string) => `${HASHSCAN}/account/${address}`;

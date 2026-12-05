@@ -6,6 +6,9 @@
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
  *
+ * Any command also takes --contract-version 1|2 (default 1). 2 deploys HedgentMarketV2, where any
+ * account may quote; the house maker key still seeds inventory and quotes as one maker among many.
+ *
  * The opening reading becomes the series baseline, so every market opens at
  * index 100.
  * - h100: GPU-only index on the live H100 SXM composite (median of four public
@@ -49,7 +52,10 @@ async function main(): Promise<void> {
   const seriesId = flag('series') ?? `${kind}-${Math.floor(Date.now() / 1000)}`;
   // Time after expiry in which the keeper must settle; longer markets deserve a longer safety margin.
   const settleWindowSeconds = intFlag('settle-window', duration >= 86_400 ? 86_400 : 1200);
-  const base = { seriesId, durationSeconds: duration, makerPairs: BigInt(intFlag('pairs', 5)), settleWindowSeconds };
+  // Default stays 1 (single house maker) until the owner flips it; 2 = permissionless makers.
+  const contractVersion = intFlag('contract-version', 1);
+  if (contractVersion !== 1 && contractVersion !== 2) fail('--contract-version must be 1 or 2');
+  const base = { seriesId, durationSeconds: duration, makerPairs: BigInt(intFlag('pairs', 5)), settleWindowSeconds, contractVersion: contractVersion as 1 | 2 };
 
   let spec: CreateMarketInput;
   if (kind === 'h100') {
@@ -116,7 +122,7 @@ async function main(): Promise<void> {
     spec,
     (step, detail) => console.error(`market-create: ${step} ${detail === undefined ? '' : JSON.stringify(detail)}`),
   );
-  console.log(JSON.stringify({ address: market.address, seriesId: market.seriesId, expiry: market.expiry, settlementDeadline: market.settlementDeadline }));
+  console.log(JSON.stringify({ address: market.address, seriesId: market.seriesId, expiry: market.expiry, settlementDeadline: market.settlementDeadline, version: market.version }));
 }
 
 main().catch((err) => fail(err instanceof Error ? err.message : 'unexpected error'));

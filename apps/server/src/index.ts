@@ -18,7 +18,8 @@ import { registerRunwayRoutes } from './agent/runway.js';
 import { initMarketStore } from './market/store.js';
 import { registerMarketRoutes } from './market/routes.js';
 import { initQuoteStore, registerQuoteRoutes, resolveQuoteConfig } from './market/quote-routes.js';
-import { chainInventory } from './market/inventory.js';
+import { chainInventory, chainNonceUsed } from './market/inventory.js';
+import { initBookStore, registerBookRoutes, resolveBookConfig } from './market/book.js';
 import { chainBalance, registerPositionRoutes } from './market/positions.js';
 import { registerTradeRoutes } from './market/trades.js';
 import { registerAgentRoutes } from './agent/identity-routes.js';
@@ -43,6 +44,7 @@ initBenchmarkStore(stateDb);
 initHedgeStore(stateDb);
 initMarketStore(stateDb);
 initQuoteStore(stateDb);
+initBookStore(stateDb);
 initIdentityStore(stateDb);
 registerInferenceRoutes(app, inferenceConfig ? stateDb : null, inferenceConfig);
 const advisorConfig = resolveAdvisorConfig(process.env);
@@ -54,7 +56,13 @@ registerProofRoutes(app, stateDb);
 registerRunwayRoutes(app, stateDb);
 registerAgentRoutes(app, stateDb);
 registerMarketRoutes(app, stateDb);
-registerQuoteRoutes(app, stateDb, quoteConfig, chainInventory);
+registerQuoteRoutes(app, stateDb, quoteConfig, chainInventory, undefined, chainNonceUsed);
+registerBookRoutes(app, stateDb, {
+  config: resolveBookConfig(process.env),
+  house: quoteConfig,
+  readInventory: chainInventory,
+  readNonceUsed: chainNonceUsed,
+});
 registerPositionRoutes(app, stateDb, chainBalance);
 registerTradeRoutes(app, stateDb);
 app.get('/v1/*', (c) => c.json({ error: 'Not found' }, 404));
