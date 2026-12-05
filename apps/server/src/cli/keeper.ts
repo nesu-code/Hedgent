@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { readH100 } from '../benchmark/gpu-feed.js';
+import { createH100Feed } from '../benchmark/gpu-feed.js';
 import type { BenchmarkManifest, IndexObservation } from '../benchmark/index.js';
 import { PublishError, publishSnapshot } from '../benchmark/publish.js';
 import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
@@ -38,8 +38,12 @@ type Rates = Pick<IndexObservation, 'inputRateMicros' | 'outputRateMicros' | 'gp
 
 const isGpuOnly = (m: BenchmarkManifest) => m.v === 2 && m.llmPercent === 0;
 
+// One stateful feed per keeper process: failed sources reuse their last good
+// price for 10 minutes and the published value is a 5-minute rolling median.
+const readFeed = createH100Feed();
+
 async function liveH100(): Promise<Rates> {
-  const gpu = await readH100();
+  const gpu = await readFeed();
   return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: gpu.gpuHourlyMicros, sourceObservedAt: gpu.observedAt, gpuQuotes: gpu.quotes };
 }
 

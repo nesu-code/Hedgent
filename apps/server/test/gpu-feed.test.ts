@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRunpod, parseShadeform, parseVast, parseVerda, readH100 } from '../src/benchmark/gpu-feed.js';
+import { createH100Feed, parseRunpod, parseShadeform, parseVast, parseVerda, readH100 } from '../src/benchmark/gpu-feed.js';
 import { computeIndexE6, createSnapshot, parseManifest } from '../src/benchmark/index.js';
 
 test('source parsers reduce each provider to one per-GPU hourly price', () => {
@@ -58,4 +58,34 @@ test('a v2 GPU-only series indexes purely on the GPU price and records each sour
   assert.deepEqual(canon.observation.gpuQuotes, [{ source: 'vast', micros: '3250500' }]);
   assert.throws(() => parseManifest({ ...GPU_MANIFEST, llmPercent: 101 }), /llmPercent/);
   assert.throws(() => parseManifest({ ...GPU_MANIFEST, v: 1 }), /unexpected keys/);
+});
+
+test('streaming feed reuses a failed source briefly and publishes a rolling median', async () => {
+  let t = 1_000;
+  let failing: string[] = [];
+  let vast = 3.8;
+  const fetcher = (async (url: RequestInfo | URL) => {
+    const host = new URL(String(url)).host;
+    if (failing.includes(host)) return new Response('down', { status: 503 });
+    const bodies: Record<string, unknown> = {
+      'console.vast.ai': { offers: [{ dph_total: vast, num_gpus: 1 }] },
+      'api.runpod.io': { data: { gpuTypes: [{ communityPrice: 2.69 }] } },
+      'api.datacrunch.io': [{ gpu: { description: '1x H100 SXM5 80GB' }, spot_price: 2.78 }],
+      'api.shadeform.ai': { instance_types: [{ configuration: { gpu_type: 'H100', num_gpus: 1 }, hourly_price: 313 }] },
+    };
+    return new Response(JSON.stringify(bodies[host]));
+  }) as typeof fetch;
+  const read = createH100Feed({ fetcher, clock: () => t, sourceTtlSeconds: 600, windowSeconds: 300 });
+
+  assert.equal((await read()).gpuHourlyMicros, '2955000');
+  failing = ['console.vast.ai']; t += 60;
+  const cached = await read();
+  assert.ok(cached.quotes.some((q) => q.source === 'vast:cached'));
+  assert.equal(cached.gpuHourlyMicros, '2955000'); // no swing from one failed API
+  failing = []; vast = 2.0; t += 60;
+  assert.equal((await read()).gpuHourlyMicros, '2955000'); // one low print is outvoted by the window
+  t += 400; // window rolls past the old readings
+  assert.equal((await read()).gpuHourlyMicros, '2735000');
+  failing = ['console.vast.ai', 'api.runpod.io']; t += 700; // cached values expired
+  await assert.rejects(() => read(), /usable/);
 });

@@ -113,3 +113,53 @@ export async function readH100(fetcher: typeof fetch = fetch): Promise<GpuReadin
   const composite = median(quotes.map((q) => Number(q.micros)));
   return { gpuHourlyMicros: BigInt(Math.round(composite)).toString(), quotes, failures, observedAt: Math.floor(Date.now() / 1000) };
 }
+
+export interface H100FeedOptions {
+  /** How long a source's last good price may stand in when it fails. */
+  sourceTtlSeconds?: number;
+  /** Rolling window of composite readings whose median is published. */
+  windowSeconds?: number;
+  fetcher?: typeof fetch;
+  clock?: () => number;
+}
+
+/**
+ * Stateful H100 feed for streaming: a failed source reuses its last good price
+ * for up to `sourceTtlSeconds` (tagged `<source>:cached` in the evidence), and
+ * the published value is the median of composites seen over `windowSeconds`.
+ * This keeps one flaky API or one rented-out cheap offer from swinging the index.
+ */
+export function createH100Feed(opts: H100FeedOptions = {}) {
+  const ttl = opts.sourceTtlSeconds ?? 600;
+  const window = opts.windowSeconds ?? 300;
+  const clock = opts.clock ?? (() => Math.floor(Date.now() / 1000));
+  const fetcher = opts.fetcher ?? fetch;
+  const lastGood = new Map<string, { micros: string; at: number }>();
+  const history: { at: number; micros: number }[] = [];
+
+  return async function read(): Promise<GpuReading> {
+    const now = clock();
+    const sources = Object.keys(GPU_SOURCES) as GpuSource[];
+    const results = await Promise.allSettled(sources.map(async (s) => PARSERS[s](await fetchSource(s, fetcher))));
+    const quotes: GpuQuote[] = [];
+    const failures: string[] = [];
+    results.forEach((r, i) => {
+      const source = sources[i];
+      if (r.status === 'fulfilled') {
+        const micros = toMicros(r.value).toString();
+        lastGood.set(source, { micros, at: now });
+        quotes.push({ source, micros });
+        return;
+      }
+      failures.push(`${source}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+      const cached = lastGood.get(source);
+      if (cached && now - cached.at <= ttl) quotes.push({ source: `${source}:cached`, micros: cached.micros });
+    });
+    if (quotes.length < MIN_SOURCES) throw new Error(`only ${quotes.length} of ${sources.length} GPU sources usable: ${failures.join('; ')}`);
+
+    history.push({ at: now, micros: median(quotes.map((q) => Number(q.micros))) });
+    while (history.length && now - history[0].at > window) history.shift();
+    const smoothed = median(history.map((h) => h.micros));
+    return { gpuHourlyMicros: BigInt(Math.round(smoothed)).toString(), quotes, failures, observedAt: now };
+  };
+}
