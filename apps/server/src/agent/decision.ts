@@ -5,7 +5,9 @@
  * public text; it never influences sizing or execution.
  *
  * Any invalid/unavailable provider result is a rejection to the caller —
- * never silently treated as HOLD.
+ * never silently treated as HOLD. Provider/parse failures are retried a fixed
+ * number of times: the call is a pure read with no chain or HCS side effects,
+ * and one failure would otherwise burn a one-shot paid job.
  */
 import type { Side } from './policy.js';
 import { isRecord, requestLlm, type LlmConfig } from '../llm/gateway.js';
@@ -78,12 +80,22 @@ const OPENAI_DECISION_FORMAT = {
   },
 };
 
+export const DECISION_ATTEMPTS = 3;
+
 export async function decideSide(
   input: DecisionInput,
   model: string,
   llm: LlmConfig,
   fetcher: typeof fetch = fetch
 ): Promise<DecisionResult> {
-  const { text } = await requestLlm(llm, model, promptFor(input), 200, fetcher, OPENAI_DECISION_FORMAT);
-  return strictDecision(JSON.parse(text));
+  let lastError: unknown;
+  for (let attempt = 0; attempt < DECISION_ATTEMPTS; attempt++) {
+    try {
+      const { text } = await requestLlm(llm, model, promptFor(input), 200, fetcher, OPENAI_DECISION_FORMAT);
+      return strictDecision(JSON.parse(text));
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveLlmConfig, type LlmConfig } from '../src/llm/gateway.js';
 import { runFixedInference } from '../src/inference/fixed.js';
-import { decideSide } from '../src/agent/decision.js';
+import { DECISION_ATTEMPTS, decideSide } from '../src/agent/decision.js';
 import { resolveInferenceConfig } from '../src/config.js';
 
 const HEURIST: LlmConfig = { provider: 'heurist', apiKey: 'test-heurist-key' };
@@ -276,4 +276,25 @@ test('LLM_MAX_OUTPUT_TOKENS override applies to inference and decisions', async 
       `rejects ${bad}`
     );
   }
+});
+
+test('decision retries a truncated reply, then returns the first valid decision', async () => {
+  const replies = [
+    { choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '{"side":"LO' } }] },
+    { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"LONG","reason":"costs rising"}' } }] },
+  ];
+  let calls = 0;
+  const fetcher = (async () => new Response(JSON.stringify(replies[calls++]), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })) as typeof fetch;
+  const result = await decideSide(decisionInput, 'm', HEURIST, fetcher);
+  assert.deepEqual(result, { side: 'LONG', reason: 'costs rising' });
+  assert.equal(calls, 2);
+});
+
+test('decision gives up after a fixed number of attempts and surfaces the last error', async () => {
+  const bad = fakeFetcher(heuristBody({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"MAYBE","reason":"x"}' } }] }));
+  await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, bad.fetcher), /side/);
+  assert.equal(bad.calls.length, DECISION_ATTEMPTS);
 });
