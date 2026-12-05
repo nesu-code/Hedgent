@@ -18,6 +18,7 @@ import { registerMarketRoutes } from './market/routes.js';
 import { initQuoteStore, registerQuoteRoutes, resolveQuoteConfig } from './market/quote-routes.js';
 import { chainInventory } from './market/inventory.js';
 import { chainBalance, registerPositionRoutes } from './market/positions.js';
+import { registerTradeRoutes } from './market/trades.js';
 
 // Resolves to apps/web/dist in both dev (src/) and built (dist/) layouts,
 // because esbuild output sits at apps/server/dist/index.js, one level from src/index.ts.
@@ -45,6 +46,7 @@ registerProofRoutes(app, stateDb);
 registerMarketRoutes(app, stateDb);
 registerQuoteRoutes(app, stateDb, resolveQuoteConfig(process.env), chainInventory);
 registerPositionRoutes(app, stateDb, chainBalance);
+registerTradeRoutes(app, stateDb);
 app.get('/v1/*', (c) => c.json({ error: 'Not found' }, 404));
 app.get('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
