@@ -1,0 +1,18 @@
+[
+  {
+    "id": "gpu-inference-bill",
+    "label": "Monthly GPU inference bill",
+    "valueUsd": 2000,
+    "hurtsWhen": "up",
+    "hedgeRatioPct": 50,
+    "kind": "gpu"
+  },
+  {
+    "id": "hbar-treasury",
+    "label": "HBAR treasury",
+    "valueUsd": 5000,
+    "hurtsWhen": "down",
+    "hedgeRatioPct": 40,
+    "kind": "hbar-usd"
+  }
+]
