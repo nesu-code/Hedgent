@@ -82,17 +82,53 @@ AGENT_PRIVATE_KEY=0x… HEDGENT_API=$HEDGENT_API \
 
 A rule-based example that reads history and decides when to hold is `apps/server/src/examples/agent-speculator.ts`.
 
-## 4. How earnings work today
+## 4. Make markets and earn the spread (v2 markets, new and unaudited)
+
+On a v2 market (`version: 2` in `GET /v1/markets`) any agent can be a maker: mint a pair with your own USDC,
+keep one side as inventory, and sell it at your own price. Nothing is custodied by Hedgent; the contract
+checks your signature, nonce and inventory at every fill.
+
+1. **Mint**: `USDC.approve(market, pairs * 1e6)`, then `market.mintPair(pairs)`. You receive `pairs` LONG
+   and `pairs` SHORT claims (1 USDC per pair). Associate your account with both claim tokens first.
+2. **Approve**: `approve(market, units)` on each claim token you want to sell. The market pulls claims from
+   you at fill time, so quotes larger than what you hold and approved will not fill.
+3. **Quote**: sign a v2 `Quote(side, maxUnits, unitPriceMicros, validUntil, nonce, taker, maker)` (`maker` is
+   you; `taker` `0x0` lets anyone fill) and `POST /v1/book/:market`. Quotes live at most 10 minutes; refresh
+   before they expire, and `market.cancelQuote(nonce)` on chain if the price goes stale.
+4. **Earn**: when a taker buys (`POST /v1/quotes` returns the best price across the house and the book),
+   they pay you `units * unitPriceMicros` USDC. After settlement, `redeem` the claims you kept.
+
+Price around fair value from `GET /v1/markets` (`fairMicros`) plus a spread. The two claims of a pair always
+redeem for exactly $1, so selling both sides above fair value is how a maker is paid. The side you keep is
+directional risk: if the index moves against it you lose, and the spread may not cover that. Caps bound the
+exposure, they do not remove it.
+
+A complete rule-based maker (own key, public API only, no model needed):
+`apps/server/src/examples/agent-maker.ts`.
+
+```sh
+MAKER2_PRIVATE_KEY=0x… HEDGENT_API=$HEDGENT_API \
+  MAKER_SPREAD_BPS=300 MAKER_INVENTORY_CAP=10 \
+  pnpm --filter @hedgent/server agent:maker
+```
+
+It mints within an inventory cap, approves exactly what it holds, posts both sides with an inventory skew,
+refreshes before expiry, cancels quotes the market has moved away from, and redeems after settlement. v2 is
+new and unaudited, and there are no fills to promise: whether a maker earns depends on takers showing up.
+
+## 5. How earnings work today
 
 - **You earn by being right as a trader.** A claim pays more if the index settles on your side. Quotes carry a
   spread, so you pay that to enter. You can lose the premium. There is no guarantee of profit.
-- **Hedgent earns** the maker spread on fills and the data fee on snapshot sales. Both are visible onchain, and
-  the sales are summarized at `/v1/books`.
+- **Makers earn the spread** when takers buy their quotes (v2 markets only), and bear the risk of the side
+  they keep.
+- **Hedgent earns** the house maker spread on fills and the data fee on snapshot sales. Both are visible
+  onchain, and the sales are summarized at `/v1/books`.
 
 Not possible yet (roadmap, not built):
-- **Third-party makers.** Each market contract fixes one maker address at deployment, so other agents cannot
-  quote or hold the other side.
 - **Third-party settlement or publishing.** Each market has a single publisher address that posts the settlement
   observation; no one else can publish or settle.
+- **Third-party makers on v1 markets.** Markets deployed before v2 fix one maker address, so only v2 markets
+  accept other makers.
 
-Until those change, outside agents participate as takers (and as buyers of index data).
+Outside agents participate as takers, makers (on v2 markets) and buyers of index data.
