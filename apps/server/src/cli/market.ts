@@ -2,6 +2,8 @@
  * Private operator CLI for the executable hedge lifecycle:
  *
  *   tsx src/cli/market.ts hedge <seriesId> <jobId> <quotes.json>
+ *   tsx src/cli/market.ts approve <jobId>   (human approval of a large order)
+ *   tsx src/cli/market.ts deny <jobId>
  *   tsx src/cli/market.ts reconcile <jobId>
  *   tsx src/cli/market.ts settle <seriesId> <evidenceHash>
  *   tsx src/cli/market.ts redeem <jobId>
@@ -46,6 +48,10 @@ import {
   readRun,
   recordDecision,
   recordRejection,
+  recordPendingApproval,
+  approveRun,
+  denyRun,
+  reserveApprovedRun,
   reserveRun,
   recordSubmission,
   recordFilled,
@@ -114,6 +120,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   const budgetMicros = positiveIntEnv(env, 'HEDGE_BUDGET_MICROS');
   const maxOrderMicros = positiveIntEnv(env, 'HEDGE_MAX_ORDER_MICROS');
   const maxOrderUnits = positiveIntEnv(env, 'HEDGE_MAX_ORDER_UNITS');
+  const approvalAboveMicros = env.HEDGE_APPROVAL_ABOVE_MICROS ? positiveIntEnv(env, 'HEDGE_APPROVAL_ABOVE_MICROS') : null;
   const hedgerKey = parsePrivateKey(env, 'HEDGER_PRIVATE_KEY');
   const payerAccountId = requiredEnv(env, 'INFERENCE_PAYER_ID');
   const llm = resolveLlmConfig(env);
@@ -124,6 +131,16 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   const marketAddress = parseMarketAddress(env);
 
   const db = openOperatorDb(env);
+  // A parked order is resumed only after `market approve`; until then re-running is a no-op.
+  const existing = readRun(db, jobId);
+  if (existing?.state === 'PENDING_APPROVAL') {
+    console.log(JSON.stringify({ jobId, outcome: 'pending_approval' }));
+    return;
+  }
+  const approved = existing?.state === 'APPROVED' ? existing : null;
+  if (approved && (approved.seriesId !== seriesId || approved.marketAddress !== marketAddress.toLowerCase())) {
+    fail('approved run belongs to a different series or market');
+  }
   const client = publicClient();
   await requireTestnet(client);
 
@@ -204,7 +221,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   const longAvailable = sizable('LONG');
   const shortAvailable = sizable('SHORT');
 
-  const claimed = claimHedgeRun(db, {
+  const claimed = approved !== null || claimHedgeRun(db, {
     paymentTx: payment.txId,
     jobId,
     seriesId,
@@ -222,7 +239,10 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   };
 
   let decision: DecisionResult;
-  try {
+  if (approved) {
+    // Same decided side as approved; the model is never re-asked.
+    decision = { side: approved.side as 'LONG' | 'SHORT', reason: approved.reason ?? '' };
+  } else try {
     decision = await decideSide(
       {
         mode: manifest.mode,
@@ -277,8 +297,42 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     const units = sizeFor(candidate!, committedSpendMicros(db, seriesId));
     if (units <= 0n) return { units, reserved: false };
     const total = units * unitPrice;
-    return { units, reserved: reserveRun(db, jobId, { units, totalMicros: total, quoteNonce: candidate!.quote.nonce.toString() }) };
+    const quoteNonce = candidate!.quote.nonce.toString();
+    if (approved) {
+      // Exactly what the human approved on the same evidence, or nothing.
+      if (approved.evidenceHash !== snapshot.evidenceHash || units !== approved.units || total !== approved.totalMicros || quoteNonce !== approved.quoteNonce) {
+        return { units, reserved: false, changed: true };
+      }
+      return { units, reserved: reserveApprovedRun(db, jobId) };
+    }
+    if (approvalAboveMicros !== null && total > approvalAboveMicros) return { units, reserved: false, needsApproval: true };
+    return { units, reserved: reserveRun(db, jobId, { units, totalMicros: total, quoteNonce }) };
   });
+  if ('needsApproval' in reservation) {
+    let pendingAnchor;
+    try {
+      pendingAnchor = await publishHcs(
+        {
+          v: 1, kind: 'decision', seriesId, jobId, paymentTx: payment.txId,
+          evidenceHash: snapshot.evidenceHash, side, reason: decision!.reason, units: reservation.units.toString(), outcome: 'pending_approval',
+        },
+        env
+      );
+    } catch {
+      reject('HCS pending-approval anchor failed; nothing filled', decision!);
+    }
+    recordPendingApproval(db, jobId, {
+      side,
+      reason: decision!.reason,
+      units: reservation.units,
+      totalMicros: reservation.units * unitPrice,
+      quoteNonce: candidate!.quote.nonce.toString(),
+      anchorJson: JSON.stringify(pendingAnchor!),
+    });
+    console.log(JSON.stringify({ jobId, outcome: 'pending_approval', side, units: reservation.units.toString(), totalMicros: (reservation.units * unitPrice).toString() }));
+    return;
+  }
+  if ('changed' in reservation) reject('quote or sizing changed since approval; refusing to fill a different order', decision!);
   if (!reservation.reserved || reservation.units <= 0n) reject('size is zero or reservation lost to concurrency', decision!);
   const units = reservation.units;
   const totalMicros = units * unitPrice;
@@ -341,6 +395,16 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     recordSubmission(db, jobId, hash, nonce)
   );
   console.log(JSON.stringify({ jobId, outcome: 'submitted', txHash, units: units.toString(), totalMicros: totalMicros.toString() }));
+}
+
+function cmdApproval(action: 'approve' | 'deny', jobId: string): void {
+  const db = openOperatorDb(process.env);
+  try {
+    const outcome = action === 'approve' ? approveRun(db, jobId) : denyRun(db, jobId);
+    console.log(JSON.stringify({ jobId, outcome }));
+  } catch {
+    fail(`job is not awaiting approval; cannot ${action}`);
+  }
 }
 
 async function cmdReconcile(jobId: string): Promise<void> {
@@ -630,6 +694,10 @@ async function main(): Promise<void> {
     case 'hedge':
       if (args.length !== 3) fail('usage: market hedge <seriesId> <jobId> <quotes.json>');
       return cmdHedge(args[0], args[1], args[2]);
+    case 'approve':
+    case 'deny':
+      if (args.length !== 1) fail(`usage: market ${command} <jobId>`);
+      return cmdApproval(command, args[0]);
     case 'reconcile':
       if (args.length !== 1) fail('usage: market reconcile <jobId>');
       return cmdReconcile(args[0]);
@@ -643,7 +711,7 @@ async function main(): Promise<void> {
       if (args.length !== 1) fail('usage: market reconcile-action <actionKey>');
       return cmdReconcileAction(args[0]);
     default:
-      fail('usage: market <hedge|reconcile|settle|redeem|reconcile-action> ...');
+      fail('usage: market <hedge|approve|deny|reconcile|settle|redeem|reconcile-action> ...');
   }
 }
 
