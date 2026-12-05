@@ -57,7 +57,7 @@ function TradeApp() {
 
   return (
     <div className="px">
-      <AppShell active="/app" markets={markets.data?.markets} right={<WalletButton wallet={wallet} usdcMicros={positions.data?.usdcMicros} />} />
+      <AppShell active="/app" markets={markets.data?.markets} right={<WalletButton wallet={wallet} usdcMicros={positions.data?.usdcMicros} loading={positions.status === 'loading'} />} />
       {wallet.error && <p role="alert" className="banner gut">{wallet.error}</p>}
 
       {!market ? (
