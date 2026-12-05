@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Market } from '../../lib/api';
+import AppGuides from './AppGuides';
 import { indexValue, marketTicker } from '../../lib/market';
 
 const TAB_ICONS = {
@@ -56,6 +57,7 @@ export function useDismiss<T extends HTMLElement>(open: boolean, close: () => vo
 export default function AppShell({ active, markets, right }: { active: '/app' | '/console'; markets?: Market[]; right?: ReactNode }) {
   return (
     <>
+      <AppGuides />
       <header className="top">
         <Marquee markets={markets} />
         <div className="gut">
