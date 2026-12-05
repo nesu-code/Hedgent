@@ -4,8 +4,8 @@
  *
  *   tsx src/cli/keeper.ts [--once] [--interval 30] [--feed 60]
  *
- * GPU-only (H100) series: while open, the live H100 composite is re-anchored
- * whenever it changes (checked every --feed seconds, heartbeat every 5 min),
+ * Live-feed series (H100 GPU-only, HBAR/USD v3): while open, the live composite
+ * is re-anchored whenever it changes (checked every --feed seconds, heartbeat every 5 min),
  * and settlement uses a fresh live reading.
  *
  * Other series settle on READING_FILE (JSON {inputRateMicros, outputRateMicros,
@@ -20,6 +20,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createH100Feed } from '../benchmark/gpu-feed.js';
+import { createHbarFeed } from '../benchmark/hbar-feed.js';
 import type { BenchmarkManifest, IndexObservation } from '../benchmark/index.js';
 import { PublishError, publishSnapshot } from '../benchmark/publish.js';
 import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
@@ -37,15 +38,25 @@ const FEED_HEARTBEAT_SECONDS = 300;
 type Rates = Pick<IndexObservation, 'inputRateMicros' | 'outputRateMicros' | 'gpuHourlyMicros' | 'sourceObservedAt' | 'gpuQuotes'>;
 
 const isGpuOnly = (m: BenchmarkManifest) => m.v === 2 && m.llmPercent === 0;
+const isLiveFeed = (m: BenchmarkManifest) => isGpuOnly(m) || m.v === 3;
 
 // One stateful feed per keeper process: failed sources reuse their last good
 // price for 10 minutes and the published value is a 5-minute rolling median.
 const readFeed = createH100Feed();
+const readHbarFeed = createHbarFeed();
 
 async function liveH100(): Promise<Rates> {
   const gpu = await readFeed();
   return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: gpu.gpuHourlyMicros, sourceObservedAt: gpu.observedAt, gpuQuotes: gpu.quotes };
 }
+
+/** HBAR/USD rides in the v3 manifest's price leg (gpuHourlyMicros); the LLM leg is unused. */
+async function liveHbar(): Promise<Rates> {
+  const hbar = await readHbarFeed();
+  return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: hbar.hbarUsdMicros, sourceObservedAt: hbar.observedAt, gpuQuotes: hbar.quotes };
+}
+
+const liveRates = (m: BenchmarkManifest) => (m.v === 3 ? liveHbar() : liveH100());
 
 async function publishRates(db: DatabaseSync, manifest: BenchmarkManifest, rates: Rates, origin: string) {
   const observedAt = nowSeconds();
@@ -57,15 +68,15 @@ async function publishRates(db: DatabaseSync, manifest: BenchmarkManifest, rates
   return snapshot;
 }
 
-/** Re-anchor the live H100 price of an open GPU market when it moved (or on heartbeat). */
+/** Re-anchor the live price of an open live-feed (H100 or HBAR) market when it moved (or on heartbeat). */
 async function refreshFeed(db: DatabaseSync, market: MarketRecord, origin: string, feedSeconds: number): Promise<void> {
   const now = nowSeconds();
   if (now >= market.expiry) return;
   const manifest = readManifest(db, market.seriesId);
-  if (!manifest || !isGpuOnly(manifest)) return;
+  if (!manifest || !isLiveFeed(manifest)) return;
   const latest = latestAnchoredSnapshot(db, market.seriesId);
   if (latest && now - latest.observedAt < feedSeconds) return;
-  const rates = await liveH100();
+  const rates = await liveRates(manifest);
   const last = latest && carriedForward(db, market.seriesId);
   if (last && last.gpuHourlyMicros === rates.gpuHourlyMicros && now - latest.observedAt < FEED_HEARTBEAT_SECONDS) return;
   const snapshot = await publishRates(db, manifest, rates, origin);
@@ -96,7 +107,8 @@ function carriedForward(db: DatabaseSync, seriesId: string): Rates | null {
   return {
     inputRateMicros: String(o.inputRateMicros),
     outputRateMicros: String(o.outputRateMicros),
-    gpuHourlyMicros: String(o.gpuHourlyMicros),
+    // v3 evidence names the price leg `priceMicros`.
+    gpuHourlyMicros: String(o.gpuHourlyMicros ?? o.priceMicros),
     sourceObservedAt: Number(o.sourceObservedAt),
   };
 }
@@ -134,8 +146,8 @@ async function settleIfDue(db: DatabaseSync, market: MarketRecord, origin: strin
     if (now > market.expiry + manifest.observationWindowSeconds) {
       return log('MISSED observation window; settle needs an in-window reading', { seriesId: market.seriesId });
     }
-    const rates = isGpuOnly(manifest)
-      ? await liveH100()
+    const rates = isLiveFeed(manifest)
+      ? await liveRates(manifest)
       : process.env.READING_FILE ? readingFromFile(process.env.READING_FILE) : carriedForward(db, market.seriesId);
     if (!rates) return log('skip: no reading for settlement', { seriesId: market.seriesId });
     try {
