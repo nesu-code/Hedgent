@@ -8,6 +8,7 @@ import {
   computePositionPayoff,
   type PositionSide,
 } from '../../lib/payoff';
+import { Hint } from '../ui/Hint';
 import { Card } from './primitives';
 
 /** Sizing preview only: execution uses maker-signed quotes, never this form. */
@@ -31,11 +32,12 @@ export default function PositionPreview({ seriesId }: { seriesId: string | undef
   };
 
   return (
-    <Card id="term-ticket-h" title="Position preview" className="term-card--ticket" aside={<span className="term-dim">$1.00 / pair</span>}>
+    <Card id="term-ticket-h" title={<Hint term="positionPreview">Position preview</Hint>} className="term-card--ticket" aside={<span className="term-dim"><Hint term="pairRule">$1.00 / pair</Hint></span>}>
       <div className="term-side" role="group" aria-label="Position side">
-        <SideButton side="long" active={side} onPick={setSide} label="LONG" hint="Cost shield" />
-        <SideButton side="short" active={side} onPick={setSide} label="SHORT" hint="Cost bear" />
+        <SideButton side="long" active={side} onPick={setSide} label="LONG" hint="Wins if costs rise" />
+        <SideButton side="short" active={side} onPick={setSide} label="SHORT" hint="Wins if costs fall" />
       </div>
+      <p className="term-note"><Hint term="long">What is LONG?</Hint> · <Hint term="short">What is SHORT?</Hint></p>
 
       <label className="term-field">
         <span>Size (USDC)</span>
@@ -43,7 +45,7 @@ export default function PositionPreview({ seriesId }: { seriesId: string | undef
       </label>
 
       <label className="term-field" htmlFor="term-delta">
-        <span>Settlement move <output className="term-delta">{delta > 0 ? `+${delta}` : delta}%</output></span>
+        <span><Hint term="costMove">Settlement move</Hint> <output className="term-delta">{delta > 0 ? `+${delta}` : delta}%</output></span>
         <input
           id="term-delta"
           className="term-slider"
@@ -62,10 +64,10 @@ export default function PositionPreview({ seriesId }: { seriesId: string | undef
       <dl className="term-est">
         <div><dt>Est. {side.toUpperCase()} payout</dt><dd className="term-est-hi">{payout(mine)}</dd></div>
         <div><dt>Other side</dt><dd>{payout(MICROS_PER_UNIT - mine)}</dd></div>
-        <div><dt>Leverage</dt><dd>None</dd></div>
+        <div><dt><Hint term="leverage">Leverage</Hint></dt><dd>None</dd></div>
       </dl>
 
-      <p className="term-note">Sizing preview only — execution uses maker-signed quotes via the operator CLI.</p>
+      <p className="term-note">Calculator only: nothing is bought here. Real purchases use signed quotes through the operator CLI.</p>
       <button type="button" className="term-btn term-btn--primary" onClick={copy}>
         {copied ? 'Copied' : 'Copy hedge CLI command'}
       </button>

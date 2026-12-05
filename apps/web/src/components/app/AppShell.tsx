@@ -1,6 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Market } from '../../lib/api';
+import { Hint } from '../ui/Hint';
+import GlossaryPanel, { openGlossary } from './Glossary';
 import AppGuides from './AppGuides';
 import { indexValue, marketTicker } from '../../lib/market';
 
@@ -67,6 +69,7 @@ export default function AppShell({ active, markets, right }: { active: '/app' | 
   return (
     <>
       <AppGuides />
+      <GlossaryPanel />
       <header className="top">
         <Marquee markets={markets} />
         <div className="gut">
@@ -77,7 +80,8 @@ export default function AppShell({ active, markets, right }: { active: '/app' | 
               <a href="https://github.com/nesu-code/Hedgent/blob/main/docs/API.md" target="_blank" rel="noreferrer">API</a>
             </nav>
             <div className="top-right">
-              <span className="pill net"><HederaMark />Hedera testnet</span>
+              <span className="pill net"><HederaMark /><Hint term="testnet">Hedera testnet</Hint></span>
+              <button type="button" className="t-btn sm" onClick={openGlossary} aria-label="Open glossary">Glossary</button>
               {right}
             </div>
           </div>

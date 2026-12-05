@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Hint } from '../components/ui/Hint';
 import AppShell from '../components/app/AppShell';
+import { TestnetBanner } from '../components/app/HowItWorks';
 import HedgeRunsCard from '../components/console/HedgeRunsCard';
 import IndexCard from '../components/console/IndexCard';
 import LedgerCard from '../components/console/LedgerCard';
@@ -43,14 +45,16 @@ export default function Dashboard() {
   return (
     <div className="px">
       <AppShell active="/console" markets={markets.data?.markets} />
+      <TestnetBanner />
       <main className="term gut max">
       <div className="term-bar">
         <h1>Agent proof console</h1>
         <div className="term-topbar-right">
-          {seriesId && <span className="chip acc">{seriesId} · {index.data?.mode === 'live' ? 'LIVE' : 'REPLAY'}</span>}
+          {seriesId && <span className="chip acc">{seriesId} · <Hint term={index.data?.mode === 'live' ? 'live' : 'replay'}>{index.data?.mode === 'live' ? 'LIVE' : 'REPLAY'}</Hint></span>}
           <button type="button" className="t-btn sm" onClick={() => setRevision((v) => v + 1)}>Refresh</button>
         </div>
       </div>
+      <p className="term-note">What the AI agent paid for, decided and bought, each with a link to its record on Hedera so you can check it.</p>
 
       <div className="term-grid">
         <IndexCard

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import type { Wallet } from '../../hooks/useWallet';
 import { accountUrl } from '../../lib/chain';
 import { formatMicros, shortId } from '../../lib/format';
+import { Hint, InfoTip } from '../ui/Hint';
 import { useDismiss } from '../app/AppShell';
 
 export default function WalletButton({ wallet, usdcMicros, loading = false }: { wallet: Wallet; usdcMicros: string | undefined; loading?: boolean }) {
@@ -23,8 +24,9 @@ export default function WalletButton({ wallet, usdcMicros, loading = false }: { 
   const bal = usdcMicros ? formatMicros(usdcMicros).replace(/(\.\d{2})\d+$/, '$1') : loading ? null : '0.00';
   return (
     <div className="wallet" ref={ref}>
-      <span className="bal num">{bal ?? <span className="skel" style={{ width: 48 }} aria-label="Loading" />} USDC</span>
+      <span className="bal num">{bal ?? <span className="skel" style={{ width: 48 }} aria-label="Loading" />} <Hint term="usdc">USDC</Hint></span>
       <button type="button" className="addr num" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>{shortId(wallet.account)}</button>
+      <InfoTip term="wallet" />
       {menu && (
         <div className="t-menu">
           <button type="button" onClick={() => { void navigator.clipboard?.writeText(wallet.account ?? '').catch(() => {}); close(); }}>Copy address</button>

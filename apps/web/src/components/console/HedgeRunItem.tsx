@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import type { HedgeRun } from '../../lib/api';
 import { formatMicros, shortId } from '../../lib/format';
+import { Hint } from '../ui/Hint';
 import { ExtLink as Ext, StateChip, sideClass } from './primitives';
 
-function Step({ label, done, children }: { label: string; done: boolean; children: ReactNode }) {
+function Step({ label, done, children }: { label: ReactNode; done: boolean; children: ReactNode }) {
   return (
     <li className={`term-step${done ? ' is-done' : ''}`}>
       <span className="term-step-label">{label}</span>
@@ -37,7 +38,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
       </summary>
 
       <ol className="term-chain">
-        <Step label="01 / Metered payment" done={!!run.payment}>
+        <Step label={<>01 / <Hint term="x402">Pay per request</Hint></>} done={!!run.payment}>
           {run.payment ? (
             <>
               <span>${paid} USDC · {run.payment.inputTokens ?? '?'} in / {run.payment.outputTokens ?? '?'} out tokens</span>
@@ -46,7 +47,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
           ) : <span className="term-dim">No payment receipt</span>}
         </Step>
 
-        <Step label="02 / Model decision" done={!!run.decision}>
+        <Step label={<>02 / Model <Hint term="decision">decision</Hint></>} done={!!run.decision}>
           {run.decision ? (
             <>
               <span className={sideClass(run.decision.side)}>{run.decision.side}</span>
@@ -60,7 +61,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
           ) : <span className="term-dim">{run.guardReason ?? 'No decision recorded'}</span>}
         </Step>
 
-        <Step label="03 / Fill" done={!!run.fill}>
+        <Step label={<>03 / <Hint term="order">Purchase</Hint></>} done={!!run.fill}>
           {run.fill ? (
             <>
               <span>{run.fill.units} units · ${entry} premium</span>
@@ -77,7 +78,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
           ) : <span className="term-dim">No fill</span>}
         </Step>
 
-        <Step label="04 / Redemption" done={!!run.redemption}>
+        <Step label={<>04 / <Hint term="redeem">Redemption</Hint></>} done={!!run.redemption}>
           {run.redemption ? (
             <>
               <span>${payout} payout{run.redemption.units ? ` · ${run.redemption.units} units` : ''}</span>
@@ -86,7 +87,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
           ) : <span className="term-dim">Not redeemed</span>}
         </Step>
 
-        <Step label="05 / Net bill" done={!!run.billComparisonMicros}>
+        <Step label={<>05 / <Hint term="netBill">Net cost</Hint></>} done={!!run.billComparisonMicros}>
           {run.billComparisonMicros ? (
             <>
               <span className="term-mono">${billNet}</span>

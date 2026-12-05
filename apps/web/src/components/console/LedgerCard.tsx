@@ -1,6 +1,7 @@
 import type { BookEntry, Books } from '../../lib/api';
 import { formatMicros } from '../../lib/format';
 import type { ResourceStatus } from '../../hooks/useResource';
+import { Hint } from '../ui/Hint';
 import { Card, CardState, ExtLink } from './primitives';
 
 export default function LedgerCard({ books, status }: { books: Books | undefined; status: ResourceStatus }) {
@@ -9,24 +10,24 @@ export default function LedgerCard({ books, status }: { books: Books | undefined
   return (
     <Card
       id="term-books-h"
-      title="Service ledger"
+      title={<Hint term="ledger">Service ledger</Hint>}
       className="term-card--runs"
       aside={books && <span className="term-dim">{books.scope} · {books.qualification}</span>}
     >
       {books ? (
         <>
           <dl className="term-books">
-            <div><dt>Snapshot revenue</dt><dd>{formatMicros(books.revenueMicros)} <span>USDC</span></dd></div>
-            <div><dt>Inference expense</dt><dd>{formatMicros(books.expenseMicros)} <span>USDC</span></dd></div>
+            <div><dt>Earned from index sales</dt><dd>{formatMicros(books.revenueMicros)} <span>USDC</span></dd></div>
+            <div><dt>Spent on AI calls</dt><dd>{formatMicros(books.expenseMicros)} <span>USDC</span></dd></div>
             <div><dt>Net</dt><dd className={net !== null && net >= 0n ? 'term-long' : 'term-short'}>
               {net !== null ? formatMicros(net) : '—'} <span>USDC</span>
             </dd></div>
             <div><dt>Seller</dt><dd className="term-mono">{books.sellerAccountId}</dd></div>
           </dl>
           <div className="term-ledger-cols">
-            <LedgerList title="Revenue" entries={books.revenue} empty="No snapshot sales yet." detail={(e) => `from ${e.payerAccountId}`} />
+            <LedgerList title="Earned" entries={books.revenue} empty="No snapshot sales yet." detail={(e) => `from ${e.payerAccountId}`} />
             <LedgerList
-              title="Inference spend"
+              title="AI spend"
               entries={books.expenses}
               empty="No paid inputs yet."
               detail={(e) => `${e.inputTokens ?? '?'}/${e.outputTokens ?? '?'} tok → ${e.payeeAccountId}`}

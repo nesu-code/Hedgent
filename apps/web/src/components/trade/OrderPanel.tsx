@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Address, Hash } from 'viem';
 import { useTx } from '../../hooks/useTx';
 import { publicClient, type Wallet } from '../../hooks/useWallet';
@@ -6,6 +6,7 @@ import { requestQuote, type ClaimSide, type Market, type Positions } from '../..
 import { ERC20_ABI, FAUCETS, MARKET_ABI, txUrl, USDC } from '../../lib/chain';
 import { band, breakEvenIndex, claimPrice, SPREAD, usd } from '../../lib/market';
 import { useToast } from '../app/Toasts';
+import { Hint, InfoTip } from '../ui/Hint';
 import BandPayoff from './BandPayoff';
 import TxStatus from './TxStatus';
 
@@ -14,7 +15,7 @@ type Position = Positions['positions'][number];
 const SIDE_INDEX: Record<ClaimSide, number> = { LONG: 0, SHORT: 1 };
 const PRESETS = [1, 5, 10];
 
-function Row({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Row({ label, value, tone }: { label: ReactNode; value: string; tone?: string }) {
   return (
     <div>
       <span>{label}</span>
@@ -115,7 +116,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
 
   const unitsInput = (
     <div className="field">
-      <div className="field-top"><label htmlFor="px-units">Size (claims)</label><span className="num">max 10</span></div>
+      <div className="field-top"><label htmlFor="px-units">Size (<Hint term="claim">claims</Hint>)</label><span className="num">max 10</span></div>
       <div className="inp">
         <button type="button" className="step" aria-label="Decrease size" onClick={() => setUnits((u) => Math.max(1, u - 1))}>−</button>
         <input id="px-units" type="number" min={1} max={10} inputMode="numeric" value={units} style={{ textAlign: 'center' }}
@@ -136,7 +137,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
     return <button type="button" className={`cta ${extraClass}`} disabled={!ready || tx.busy || disabled} onClick={onClick}>{tx.busy ? 'Confirm in wallet…' : label}</button>;
   };
 
-  const safety = <p className="note">Fully collateralized: every claim is backed $1 in the market contract. No leverage, no liquidation, the most you can lose is what you pay.</p>;
+  const safety = <p className="note"><Hint term="collateral">Fully collateralized</Hint>: every claim is backed $1 in the market contract. No leverage, no liquidation, the most you can lose is what you pay.</p>;
 
   return (
     <aside className="t-frame order" aria-label="Order">
@@ -146,6 +147,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
             <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} disabled={!m.enabled} onClick={() => setMode(m.id)}>{m.label}</button>
           ))}
         </div>
+        <InfoTip term={mode === 'mint' ? 'mintPair' : mode === 'redeem' ? 'redeem' : 'quote'} />
       </div>
       <div className="form">
         {mode === 'trade' && open && (
@@ -158,19 +160,21 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
                 Short <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
               </button>
             </div>
-            <p className="hint">{side === 'LONG' ? 'Pays more as the index rises. Hedges a rising compute bill.' : 'Pays more as the index falls. Bets on cheaper compute.'}</p>
+            <p className="hint">{side === 'LONG' ? 'Pays more as the index rises. Hedges a rising compute bill.' : 'Pays more as the index falls. Bets on cheaper compute.'}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
             {unitsInput}
             <div className="levels">
-              <div className="lvl floor"><span>Max loss</span><b className="num">{usd(cost)}</b><em>paid up front</em></div>
-              <div className="lvl cap"><span>Max payout</span><b className="num">{usd(units)}</b><em>index {side === 'LONG' ? `≥ ${upper}` : `≤ ${lower}`}</em></div>
+              <div className="lvl floor"><span><Hint term="maxLoss">Max loss</Hint></span><b className="num">{usd(cost)}</b><em>paid up front</em></div>
+              <div className="lvl cap"><span><Hint term="maxPayout">Max payout</Hint></span><b className="num">{usd(units)}</b><em>index {side === 'LONG' ? `≥ ${upper}` : `≤ ${lower}`}</em></div>
             </div>
             <div className="t-payoff"><BandPayoff market={market} side={side} price={estPrice} /></div>
+            <p className="hint">Payout per claim at <Hint term="expiry">expiry</Hint>. Orange dashed line: current <Hint term="index">index</Hint>. Dot: <Hint term="breakEven">break-even</Hint>.</p>
             <div className="rows">
-              <Row label="Est. price / claim" value={usd(estPrice, 3)} />
-              <Row label="You pay (collateral)" value={usd(cost)} />
-              <Row label="Max profit" value={usd(units - cost)} tone={side === 'LONG' ? 'up' : 'down'} />
-              <Row label="Break-even index" value={breakEvenIndex(market, side, estPrice).toFixed(2)} />
-              <Row label="Leverage · Liquidation" value="None · Never" />
+              <Row label={<Hint term="quote">Est. price / claim</Hint>} value={usd(estPrice, 3)} />
+              <Row label={<Hint term="spread">Spread</Hint>} value={`~${SPREAD * 100}% over fair value`} />
+              <Row label={<>You pay (<Hint term="collateral">collateral</Hint>)</>} value={usd(cost)} />
+              <Row label={<Hint term="maxProfit">Max profit</Hint>} value={usd(units - cost)} tone={side === 'LONG' ? 'up' : 'down'} />
+              <Row label={<Hint term="breakEven">Break-even index</Hint>} value={breakEvenIndex(market, side, estPrice).toFixed(2)} />
+              <Row label={<Hint term="leverage">Leverage · Liquidation</Hint>} value="None · Never" />
             </div>
             {cta(`${side === 'LONG' ? 'Buy Long' : 'Buy Short'} · ${usd(cost)}`, () => void buy(), side === 'LONG' ? 'long' : 'short', cost > balance && !!wallet.account)}
             {wallet.account && cost > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
@@ -180,7 +184,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
 
         {mode === 'mint' && open && (
           <>
-            <p className="hint">Lock $1 per pair, get 1 LONG + 1 SHORT. A pair always redeems for exactly $1, so you can sell one side and keep the other.</p>
+            <p className="hint">Lock $1 per pair, get 1 LONG + 1 SHORT. A pair always redeems for exactly $1, so you can sell one side and keep the other.<InfoTip term="pairRule" /></p>
             {unitsInput}
             <div className="rows">
               <Row label="You pay" value={usd(units)} />
@@ -197,9 +201,9 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
           : (
             <>
               <div className="rows">
-                <Row label="LONG held" value={position.longUnits} tone="up" />
-                <Row label="SHORT held" value={position.shortUnits} tone="down" />
-                <Row label="Redeemable" value={position.valueMicros ? usd(Number(position.valueMicros) / 1e6) : '—'} />
+                <Row label={<><Hint term="long">LONG</Hint> held</>} value={position.longUnits} tone="up" />
+                <Row label={<><Hint term="short">SHORT</Hint> held</>} value={position.shortUnits} tone="down" />
+                <Row label={<Hint term="redeem">Redeemable</Hint>} value={position.valueMicros ? usd(Number(position.valueMicros) / 1e6) : '—'} />
               </div>
               {position.longUnits !== '0' && cta(`Redeem ${position.longUnits} LONG`, () => void redeem('LONG'), 'long')}
               {position.shortUnits !== '0' && cta(`Redeem ${position.shortUnits} SHORT`, () => void redeem('SHORT'), 'short')}
