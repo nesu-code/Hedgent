@@ -2,6 +2,7 @@
  * Operator CLI: create and list a tradable market.
  *
  *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
+ *   tsx src/cli/market-create.ts --kind hbar [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
  *
@@ -9,6 +10,8 @@
  * index 100.
  * - h100: GPU-only index on the live H100 SXM composite (median of four public
  *   provider APIs). The keeper republishes it while the market is open.
+ * - hbar: HBAR/USD spot, the gas-cost exposure of an agent that holds HBAR for
+ *   fees (a rough proxy; see docs/API.md). Median of four public exchange APIs.
  * - llm: the classic 60/40 blend. Defaults are the TokenRouter z-ai/glm-5.3-flash
  *   effective price recorded on 2026-12-06; there is no live GPU feed for this
  *   kind, so its GPU leg is held at baseline and labeled as such.
@@ -16,6 +19,7 @@
 import type { Hex } from 'viem';
 import { resolvePublicOrigin } from '../config.js';
 import { readH100 } from '../benchmark/gpu-feed.js';
+import { readHbar } from '../benchmark/hbar-feed.js';
 import { bandAround, createMarket, type CreateMarketInput } from '../market/create.js';
 import { fail, openOperatorDb, requiredEnv } from './common.js';
 
@@ -38,7 +42,7 @@ async function main(): Promise<void> {
   const duration = intFlag('duration', 300);
   if (duration < 120) fail('--duration must be at least 120 seconds (deploy + inventory take ~1 minute)');
   const kind = flag('kind') ?? 'h100';
-  if (kind !== 'h100' && kind !== 'llm') fail('--kind must be h100 or llm');
+  if (kind !== 'h100' && kind !== 'hbar' && kind !== 'llm') fail('--kind must be h100, hbar or llm');
   const seriesId = flag('series') ?? `${kind}-${Math.floor(Date.now() / 1000)}`;
   // Time after expiry in which the keeper must settle; longer markets deserve a longer safety margin.
   const settleWindowSeconds = intFlag('settle-window', duration >= 86_400 ? 86_400 : 1200);
@@ -59,6 +63,23 @@ async function main(): Promise<void> {
         llmSource: 'https://github.com/nesu-code/Hedgent',
         gpuSku: 'H100 SXM per GPU-hour: 5-min rolling median of Vast.ai, RunPod, Verda, Shadeform',
         gpuSource: 'https://console.vast.ai/',
+      },
+    };
+  } else if (kind === 'hbar') {
+    const hbar = await readHbar();
+    console.error(`market-create: HBAR/USD composite ${hbar.hbarUsdMicros} micro-USD from ${hbar.quotes.map((q) => q.source).join(', ')}`);
+    spec = {
+      ...base,
+      ...bandAround(intFlag('band', 25)),
+      underlying: 'hbar-usd',
+      // The v3 price leg rides in gpuHourlyMicros; the LLM leg is unused.
+      reading: { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: hbar.hbarUsdMicros, sourceObservedAt: hbar.observedAt, gpuQuotes: hbar.quotes },
+      labels: {
+        mode: 'live',
+        modelSku: 'unused (single-asset index)',
+        llmSource: 'https://github.com/nesu-code/Hedgent',
+        gpuSku: 'HBAR/USD spot per HBAR: 5-min rolling median of Coinbase, Kraken, Binance, CoinGecko',
+        gpuSource: 'https://api.coinbase.com/v2/prices/HBAR-USD/spot',
       },
     };
   } else {

@@ -87,6 +87,27 @@ test('a confirmed settle action marks the market settled with its payouts', asyn
   assert.deepEqual(body.payouts, { longMicros: '375000', shortMicros: '625000' });
 });
 
+test('an HBAR/USD market describes its underlying with price-leg names, not GPU ones', async () => {
+  const { db, app } = setup();
+  registerMarket(db, MARKET);
+  const now = Math.floor(Date.now() / 1000);
+  const manifest = parseManifest({
+    v: 3, underlying: 'hbar-usd', seriesId: MARKET.seriesId, mode: 'live', modelSku: 'unused', llmSource: 'https://example.com/l',
+    gpuSku: 'HBAR/USD spot median', gpuSource: 'https://example.com/p', inputTokens: 1000, outputTokens: 500,
+    baselineInputRateMicros: '1', baselineOutputRateMicros: '1', baselineGpuHourlyMicros: '49500', expiry: MARKET.expiry,
+    observationWindowSeconds: 600, maxAgeSeconds: 1800, lowerE6: MARKET.lowerE6, upperE6: MARKET.upperE6,
+  });
+  const snap = createSnapshot(manifest, { observedAt: now, sourceObservedAt: now, inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: '49500' }, now);
+  stageSnapshot(db, manifest, snap);
+  attachSnapshotAnchor(db, snap.evidenceHash, { topicId: '0.0.1', sequence: '1', transactionId: '0.0.1-1-1' });
+
+  const body = (await (await app.request(`/v1/markets/${MARKET.address}`)).json()) as { underlying: Record<string, unknown> };
+  assert.deepEqual(body.underlying, {
+    kind: 'hbar-usd', mode: 'live', priceSku: 'HBAR/USD spot median', priceSource: 'https://example.com/p',
+    priceUnits: 'micro-usd-per-hbar', baselinePriceMicros: '49500',
+  });
+});
+
 const MAKER_KEY = `0x${'11'.repeat(32)}` as const;
 const MAKER = privateKeyToAccount(MAKER_KEY).address;
 const TAKER = '0x266516B3C34232081E22DF2De51e2d235598c9A7';

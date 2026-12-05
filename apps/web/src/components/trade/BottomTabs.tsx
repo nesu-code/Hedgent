@@ -76,7 +76,7 @@ export default function BottomTabs({ market, markets, positions, trades, connect
       {tab === 'info' && (
         <dl className="px-info">
           <div><dt>Market</dt><dd>{marketName(market)} <span className="term-dim">({market.seriesId})</span></dd></div>
-          <div><dt>Underlying</dt><dd>{market.underlying ? (market.underlying.kind === 'gpu' ? market.underlying.gpuSku : `${market.underlying.llmPercent}% ${market.underlying.modelSku} + ${100 - market.underlying.llmPercent}% ${market.underlying.gpuSku}`) : '—'}</dd></div>
+          <div><dt>Underlying</dt><dd>{market.underlying ? (market.underlying.kind === 'hbar-usd' ? market.underlying.priceSku : market.underlying.kind === 'gpu' ? market.underlying.gpuSku : `${market.underlying.llmPercent}% ${market.underlying.modelSku} + ${100 - market.underlying.llmPercent}% ${market.underlying.gpuSku}`) : '—'}</dd></div>
           <div><dt>Payout</dt><dd>LONG pays $0 at index ≤ {lower}, $1 at ≥ {upper}, linear between. SHORT pays the rest.</dd></div>
           <div><dt>Expiry</dt><dd>{formatUtc(market.expiry)} {market.status === 'open' && <span className="term-dim">({formatDuration(market.expiry - now)})</span>}</dd></div>
           <div><dt>Settlement deadline</dt><dd>{formatUtc(market.settlementDeadline)}</dd></div>

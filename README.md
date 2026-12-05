@@ -5,9 +5,12 @@ wallet: a person in the browser, or an AI agent with its own key. If your
 LLM or GPU bill can spike, buy LONG. If you expect compute to get cheaper, buy
 SHORT. Every claim is fully collateralized in USDC: no leverage, no liquidation.
 
-- **Markets:** two kinds, each opening at index 100 and published to Hedera Consensus Service.
+- **Markets:** three kinds, each opening at index 100 and published to Hedera Consensus Service.
   - **H100 GPU price:** the live H100 SXM rental price, the median of Vast.ai, RunPod, Verda and
     Shadeform with a 3-of-4 quorum. It is re-anchored whenever it moves, so prices change through the day.
+  - **HBAR/USD:** the price of the gas token, the median of Coinbase, Kraken, Binance and CoinGecko
+    (3-of-4 quorum). It shows the market engine is not compute-only. HBAR/USD only roughly proxies an
+    agent's gas exposure, since fees are fixed in USD and the exposure depends on how much HBAR it holds.
   - **AI cost blend:** LLM token price (60%) plus GPU-hour (40%). This one moves rarely.
 - **Claims:** at expiry a LONG pays $0–$1 along the market's band, and SHORT pays the rest.
   1 LONG + 1 SHORT always redeem for exactly $1.
@@ -39,8 +42,8 @@ pnpm install --frozen-lockfile
 set -a && . ./.env && set +a                     # commands do not auto-load .env
 pnpm --filter @hedgent/server dev                # API on :3001 (MAKER_PRIVATE_KEY enables quotes)
 pnpm --filter @hedgent/web dev                   # app on :5173 → /app, /console
-pnpm --filter @hedgent/server market:create --kind h100 --duration 300   # open a 5-minute H100 market
-pnpm --filter @hedgent/server keeper             # stream the H100 feed + settle markets after expiry
+pnpm --filter @hedgent/server market:create --kind h100 --duration 300   # open a 5-minute H100 market (or --kind hbar)
+pnpm --filter @hedgent/server keeper             # stream the H100/HBAR feeds + settle markets after expiry
 pnpm --filter @hedgent/server sim:e2e            # full lifecycle on testnet in ~5 min
 ```
 

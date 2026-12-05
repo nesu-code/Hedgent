@@ -20,6 +20,17 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
     the index. The keeper re-anchors the value on HCS whenever it changes. Each reading's per-provider
     prices are in the evidence (`gpuQuotes`).
   - **AI cost blend markets** weight LLM token prices at 60% and GPU-hour at 40%.
+  - **HBAR/USD markets** (v3 manifest, `underlying.kind: "hbar-usd"`) track the USD price of one HBAR,
+    the gas currency on Hedera: the median of Coinbase, Kraken, Binance (HBAR/USDT) and CoinGecko, with
+    at least 3 sources required and the same 10-minute stale reuse and 5-minute rolling median as H100.
+    Evidence names the leg honestly (`priceMicros`, `quotes`, `units: "micro-usd-per-hbar"`), never as GPU.
+    Cadence: the three exchange tickers move every few seconds and CoinGecko refreshes about every
+    1-2 minutes, so the index can move within a short market. The Hedera mirror node exchange rate is
+    not used: it updates hourly and lags spot. Basis risk: HBAR/USD spot proxies an agent's gas exposure
+    only roughly. Fees are fixed in USD and paid in HBAR, so the HBAR cost of a transaction moves
+    inversely to HBAR/USD, and what an agent actually bears depends on how much HBAR it holds versus
+    how many fees it will pay. LONG gains if HBAR rises, so it hedges an agent that will need to buy
+    HBAR later; SHORT hedges an agent already holding HBAR for fees.
 - Each market has a band, for example 80–120. At settlement a LONG claim pays
   `(index − lower) / (upper − lower)` USDC, clamped to $0–$1. SHORT pays the rest.
   1 LONG + 1 SHORT always redeem for exactly $1.
@@ -41,6 +52,10 @@ Every listed market.
   "payouts": null, "hashscanUrl": "https://hashscan.io/testnet/contract/0x…"
 }] }
 ```
+
+Each market also carries `underlying`: for H100 and blend markets `kind` is `gpu` or `ai-cost-blend`
+with `gpuSku`/`llmPercent`; for HBAR/USD it is `{ kind: "hbar-usd", mode, priceSku, priceSource,
+priceUnits, baselinePriceMicros }`.
 
 `status` is one of:
 - `open`: tradable.
@@ -137,5 +152,6 @@ function in `apps/server/src/agent/speculator.ts`.
 
 ```sh
 pnpm --filter @hedgent/server market:create --kind h100 --duration 300 --band 25 --pairs 5   # new H100 market
+pnpm --filter @hedgent/server market:create --kind hbar --duration 300 --band 25 --pairs 5   # new HBAR/USD market
 pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets
 ```

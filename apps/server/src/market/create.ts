@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { parseAbi, parseEther, type Address, type Hex } from 'viem';
-import { parseManifest, type BenchmarkManifest, type GpuQuote } from '../benchmark/index.js';
+import { parseManifest, type BenchmarkManifest, type GpuQuote, type SpotUnderlying } from '../benchmark/index.js';
 import { publishSnapshot } from '../benchmark/publish.js';
 import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HASHIO_RPC_URL, HEDGENT_MARKET_ABI } from '../chain/market.js';
 import { chainNow, rpc, signer, write } from '../chain/rpc.js';
@@ -47,6 +47,8 @@ export interface CreateMarketInput {
   makerPairs: bigint;
   /** LLM weight of the index (v2 manifest); 0 = GPU-only. Omit for the classic 60/40 blend. */
   llmPercent?: number;
+  /** Single-asset spot index (v3 manifest); the price leg rides in `reading.gpuHourlyMicros`. */
+  underlying?: SpotUnderlying;
   settleWindowSeconds?: number;
   /** HTS creation is priced in HBAR; unused value is refunded to the publisher. */
   provisionHbar?: string;
@@ -99,7 +101,8 @@ export async function createMarket(
   ]);
 
   const manifest = parseManifest({
-    ...(input.llmPercent === undefined ? { v: 1 } : { v: 2, llmPercent: input.llmPercent }),
+    ...(input.underlying ? { v: 3, underlying: input.underlying }
+      : input.llmPercent === undefined ? { v: 1 } : { v: 2, llmPercent: input.llmPercent }),
     seriesId: input.seriesId,
     ...input.labels,
     inputTokens: 1000,

@@ -55,7 +55,7 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
 
           <IndexChart points={history} lowerE6={index.manifest?.lowerE6} upperE6={index.manifest?.upperE6} />
 
-          {canon && (
+          {canon?.weights && (
             <div className="term-legs">
               <Leg
                 head={`LLM leg · ${canon.weights.llmPercent}%`}

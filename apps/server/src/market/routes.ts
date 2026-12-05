@@ -5,7 +5,7 @@
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
-import { llmPercentOf } from '../benchmark/index.js';
+import { SPOT_UNDERLYINGS, llmPercentOf, type SpotUnderlying } from '../benchmark/index.js';
 import { readAction } from '../agent/store.js';
 import { contractLink } from '../chain/explorer.js';
 import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
@@ -50,16 +50,25 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
     },
     payouts,
     // What the index measures, so traders know what they are pricing.
-    underlying: manifest && {
-      kind: llmPercentOf(manifest) === 0 ? 'gpu' : 'ai-cost-blend',
-      mode: manifest.mode,
-      llmPercent: llmPercentOf(manifest),
-      gpuSku: manifest.gpuSku,
-      gpuSource: manifest.gpuSource,
-      modelSku: manifest.modelSku,
-      llmSource: manifest.llmSource,
-      baselineGpuHourlyMicros: manifest.baselineGpuHourlyMicros,
-    },
+    underlying: manifest && (manifest.v === 3
+      ? {
+        kind: manifest.underlying,
+        mode: manifest.mode,
+        priceSku: manifest.gpuSku,
+        priceSource: manifest.gpuSource,
+        priceUnits: SPOT_UNDERLYINGS[manifest.underlying as SpotUnderlying],
+        baselinePriceMicros: manifest.baselineGpuHourlyMicros,
+      }
+      : {
+        kind: llmPercentOf(manifest) === 0 ? 'gpu' : 'ai-cost-blend',
+        mode: manifest.mode,
+        llmPercent: llmPercentOf(manifest),
+        gpuSku: manifest.gpuSku,
+        gpuSource: manifest.gpuSource,
+        modelSku: manifest.modelSku,
+        llmSource: manifest.llmSource,
+        baselineGpuHourlyMicros: manifest.baselineGpuHourlyMicros,
+      }),
   };
 }
 
