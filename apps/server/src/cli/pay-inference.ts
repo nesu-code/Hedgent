@@ -15,9 +15,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveDbPath, resolvePublicOrigin } from '../config.js';
 import { exactUsdcTerms, readSignedPayment, signChallenge } from '../payments/x402.js';
+import { ACCOUNT_ID_RE, UUID_RE } from '../lib/guards.js';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const ACCOUNT_ID_RE = /^0\.0\.[1-9]\d*$/;
 const DEADLINE_MS = 60_000;
 
 function fail(message: string): never {

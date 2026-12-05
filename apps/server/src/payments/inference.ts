@@ -30,9 +30,9 @@ import {
 } from './x402.js';
 import { runFixedInference } from '../inference/fixed.js';
 import { defaultRail, type PaymentRail } from './rail.js';
+import { UUID_RE } from '../lib/guards.js';
 
 // Lowercase-only canonical UUIDs: uppercase input is rejected, not normalized.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RETRY_AFTER_SECONDS = '5';
 
 function tokenEquals(presented: string, expected: string): boolean {

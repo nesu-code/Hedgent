@@ -1,13 +1,12 @@
 import path from 'node:path';
 import { resolveLlmConfig, type LlmConfig } from './llm/gateway.js';
 import { fileURLToPath } from 'node:url';
+import { ACCOUNT_ID_RE } from './lib/guards.js';
 
 // src/config.ts and the bundled dist/index.js sit at the same depth
 // (apps/server/src/ and apps/server/dist/), so one resolution serves both.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(here, '../../..');
-
-const ACCOUNT_ID_RE = /^0\.0\.[1-9]\d*$/;
 
 export interface InferenceConfig {
   routeToken: string;

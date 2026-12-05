@@ -3,7 +3,8 @@
  * usage-only return. Usage must carry exact numeric fields — absent or zero
  * usage fails the job rather than minting unverifiable metering.
  */
-import { isRecord, requestLlm, type LlmConfig } from '../llm/gateway.js';
+import { requestLlm, type LlmConfig } from '../llm/gateway.js';
+import { isRecord } from '../lib/guards.js';
 
 export interface InferenceUsage {
   inputTokens: number;

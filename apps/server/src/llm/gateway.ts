@@ -3,6 +3,7 @@
  * arbitrary base URL, no redirects, each provider billed only with its own
  * key. Usage passes through unvalidated — metering callers enforce numerics.
  */
+import { isRecord } from '../lib/guards.js';
 export type LlmConfig = {
   provider: 'openai' | 'heurist' | 'tokenrouter';
   apiKey: string;
@@ -30,10 +31,6 @@ export function resolveLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfi
     throw new Error('LLM_MAX_OUTPUT_TOKENS must be a positive safe integer');
   }
   return { provider, apiKey, maxOutputTokens };
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 const DEADLINE_MS = 30_000;

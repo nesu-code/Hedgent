@@ -19,6 +19,7 @@ import {
   readMarketConfig,
   requireTestnet,
 } from '../chain/market.js';
+import { EVM_ADDRESS_RE, INT64_MAX } from '../lib/guards.js';
 
 function fail(message: string): never {
   console.error(`quote: ${message}`);
@@ -26,8 +27,6 @@ function fail(message: string): never {
 }
 
 const INT_RE = /^(0|[1-9]\d*)$/;
-const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
-const INT64_MAX = 9_223_372_036_854_775_807n;
 
 const QUOTE_TYPES = {
   Quote: [
@@ -54,7 +53,7 @@ async function main(): Promise<void> {
   ] as const) {
     if (!INT_RE.test(raw)) fail(`${name} must be a canonical integer`);
   }
-  if (!EVM_RE.test(takerRaw)) fail('taker must be an EVM address');
+  if (!EVM_ADDRESS_RE.test(takerRaw)) fail('taker must be an EVM address');
 
   const maxUnits = BigInt(maxUnitsRaw);
   if (maxUnits <= 0n || maxUnits > INT64_MAX) fail('maxUnits out of range');

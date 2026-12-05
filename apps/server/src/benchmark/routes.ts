@@ -7,9 +7,7 @@
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { latestAnchoredSnapshot, listAnchoredSnapshots, readManifest, readSnapshot } from './store.js';
-
-const HEX32_RE = /^0x[0-9a-f]{64}$/;
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+import { HEX32_RE, SLUG_RE } from '../lib/guards.js';
 
 export function registerBenchmarkRoutes(app: Hono, db: DatabaseSync): void {
   app.get('/v1/index', (c) => {

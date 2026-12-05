@@ -21,6 +21,7 @@
  * configuration and are never presented as live data.
  */
 import { keccak256, stringToHex } from 'viem';
+import { SLUG_RE, isRecord } from '../lib/guards.js';
 
 export type BenchmarkMode = 'live' | 'replay';
 
@@ -64,14 +65,9 @@ export interface BenchmarkSnapshot {
   canonicalSnapshot: string;
 }
 
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const INT_RE = /^(0|[1-9]\d{0,17})$/; // canonical non-negative integer, <= 18 digits
 const POSITIVE_INT_RE = /^[1-9]\d{0,17}$/;
 const MAX_WINDOW_SECONDS = 86_400;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function expectKeys(value: Record<string, unknown>, keys: readonly string[]): void {
   const unknown = Object.keys(value).filter((k) => !keys.includes(k));

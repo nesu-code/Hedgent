@@ -19,6 +19,7 @@ import {
 } from 'viem';
 import { hederaTestnet } from 'viem/chains';
 import { privateKeyToAccount } from 'viem/accounts';
+import { EVM_ADDRESS_RE, HEX32_RE, INT64_MAX, isRecord } from '../lib/guards.js';
 
 export const HEDERA_TESTNET_CHAIN_ID = 296;
 export const HASHIO_RPC_URL = 'https://testnet.hashio.io/api';
@@ -65,9 +66,6 @@ export async function requireTestnet(client: { getChainId(): Promise<number> }):
     throw new Error(`wrong chain: expected ${HEDERA_TESTNET_CHAIN_ID}, got ${chainId}`);
   }
 }
-
-const HEX32_RE = /^0x[0-9a-f]{64}$/;
-const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 export function parseMarketAddress(env: NodeJS.ProcessEnv): Address {
   const value = env.HEDGENT_MARKET_ADDRESS ?? '';
@@ -190,11 +188,6 @@ export interface SignedQuote {
 const INT_STRING_RE = /^(0|[1-9]\d*)$/;
 const SIGNATURE_RE = /^0x[0-9a-f]{130}$/;
 const UINT256_MAX = (1n << 256n) - 1n;
-const INT64_MAX = 9_223_372_036_854_775_807n;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function parseBigintField(value: unknown, name: string): bigint {
   if (typeof value !== 'string' || !INT_STRING_RE.test(value)) {

@@ -10,7 +10,8 @@
  * and one failure would otherwise burn a one-shot paid job.
  */
 import type { Side } from './policy.js';
-import { isRecord, requestLlm, type LlmConfig } from '../llm/gateway.js';
+import { requestLlm, type LlmConfig } from '../llm/gateway.js';
+import { isRecord } from '../lib/guards.js';
 
 export interface DecisionInput {
   mode: 'live' | 'replay';

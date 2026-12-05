@@ -9,8 +9,8 @@ import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { latestAnchoredSnapshot } from '../benchmark/store.js';
 import { listRuns, listActions } from './store.js';
+import { SLUG_RE, isRecord } from '../lib/guards.js';
 
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const HASHSCAN = 'https://hashscan.io/testnet';
 
 function txLink(txId: string | null): string | null {
@@ -27,10 +27,6 @@ function evmTxLink(hash: string | null): string | null {
 function topicLink(topicId: string | null): string | null {
   if (topicId === null || !/^0\.0\.\d+$/.test(topicId)) return null;
   return `${HASHSCAN}/topic/${topicId}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function registerProofRoutes(app: Hono, db: DatabaseSync): void {

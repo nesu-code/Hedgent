@@ -10,6 +10,7 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { inWriteTransaction } from '../state/db.js';
+import { isRecord } from '../lib/guards.js';
 
 export type HedgeRunState = 'DECIDING' | 'HOLD' | 'REJECTED' | 'RESERVED' | 'SUBMITTED' | 'FILLED' | 'REVERTED';
 
@@ -89,10 +90,6 @@ export function initHedgeStore(db: DatabaseSync): void {
       created_at INTEGER NOT NULL
     ) STRICT;
   `);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function toBigintOrNull(value: unknown): bigint | null {

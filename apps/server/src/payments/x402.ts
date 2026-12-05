@@ -12,6 +12,7 @@ import { Transaction, TransferTransaction } from '@hiero-ledger/sdk';
 import { ExactHederaScheme } from '@x402/hedera/exact/client';
 import { createClientHederaSigner, PrivateKey } from '@x402/hedera';
 import { normalizeHederaTransactionId } from './hedera-settlement.js';
+import { ACCOUNT_ID_RE, isRecord } from '../lib/guards.js';
 
 export const X402_VERSION = 2;
 export const HEDERA_TESTNET = 'hedera:testnet';
@@ -24,7 +25,6 @@ const FACILITATOR_DEADLINE_MS = 10_000;
 
 const RESOURCE_DESCRIPTION = 'Hedgent paid resource';
 const RESOURCE_MIME_TYPE = 'application/json';
-const ACCOUNT_ID_RE = /^0\.0\.[1-9]\d*$/;
 
 export function exactUsdcTerms(payTo: string, amountMicros: bigint): PaymentRequirements {
   if (!ACCOUNT_ID_RE.test(payTo)) throw new TypeError('payTo must be a canonical 0.0.<id> account');
@@ -74,10 +74,6 @@ export function challengeHeaders(resourceUrl: string, terms: PaymentRequirements
     'payment-required': encodeHeader(required),
     'cache-control': 'no-store',
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Deep equality against the canonical server terms: every field must match, no extras. */

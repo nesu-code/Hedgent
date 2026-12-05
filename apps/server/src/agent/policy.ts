@@ -3,9 +3,8 @@
  * place a hedge size is ever computed, so caps can be audited independently
  * of any model output.
  */
+import { INT64_MAX } from '../lib/guards.js';
 export type Side = 'LONG' | 'SHORT' | 'HOLD';
-
-const INT64_MAX = 9_223_372_036_854_775_807n;
 
 function requireNonNegative(value: bigint, name: string): void {
   if (value < 0n) throw new TypeError(`${name} must not be negative`);

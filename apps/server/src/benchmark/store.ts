@@ -17,6 +17,7 @@ import {
   type BenchmarkSnapshot,
 } from './index.js';
 import type { TopicAnchor } from '../chain/hcs.js';
+import { isRecord } from '../lib/guards.js';
 
 export function initBenchmarkStore(db: DatabaseSync): void {
   db.exec(`
@@ -34,10 +35,6 @@ export function initBenchmarkStore(db: DatabaseSync): void {
       UNIQUE(series_id, observed_at)
     ) STRICT;
   `);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function parseStoredSnapshot(value: unknown): BenchmarkSnapshot {

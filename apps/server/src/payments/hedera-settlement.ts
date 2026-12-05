@@ -4,6 +4,7 @@
  * Confirms the payment only — not fulfillment, x402 provenance, or uniqueness
  * against a job; the caller must bind and deduplicate against a trusted quote/job.
  */
+import { ACCOUNT_ID_RE, isRecord } from '../lib/guards.js';
 
 export interface ExpectedHederaPayment {
   payerAccountId: string;
@@ -20,7 +21,6 @@ const MIRROR_BASE = 'https://testnet.mirrornode.hedera.com/api/v1/transactions/'
 const USDC_TOKEN_ID = '0.0.429274';
 const FETCH_TIMEOUT_MS = 5_000;
 
-const ACCOUNT_ID_RE = /^0\.0\.[1-9]\d*$/;
 // SDK form carries integer nanoseconds (left-padded below), not a decimal fraction.
 const SDK_TXID_RE = /^(0\.0\.[1-9]\d*)@(\d+)\.(\d{1,9})$/;
 const DASH_TXID_RE = /^(0\.0\.[1-9]\d*)-(\d+)-(\d{9})$/;
@@ -50,10 +50,6 @@ function validateExpected(expected: ExpectedHederaPayment): void {
   if (expected.amountMicros > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new TypeError('amountMicros exceeds the safe integer range of Mirror Node JSON numbers');
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 // Exact signed match on one entry: right asset, not an approval, right account,
