@@ -3,12 +3,20 @@
  * arbitrary base URL, no redirects, each provider billed only with its own
  * key. Usage passes through unvalidated — metering callers enforce numerics.
  */
-export type LlmConfig = { provider: 'openai' | 'heurist'; apiKey: string };
+export type LlmConfig = { provider: 'openai' | 'heurist' | 'tokenrouter'; apiKey: string };
+
+const PROVIDERS = {
+  openai: { key: 'OPENAI_API_KEY', url: 'https://api.openai.com/v1/responses' },
+  heurist: { key: 'HEURIST_API_TOKEN', url: 'https://llm-gateway.heurist.xyz/v1/chat/completions' },
+  tokenrouter: { key: 'TOKENROUTER_API_KEY', url: 'https://api.tokenrouter.com/v1/chat/completions' },
+} as const;
 
 export function resolveLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   const provider = env.LLM_PROVIDER?.trim() || 'openai';
-  if (provider !== 'openai' && provider !== 'heurist') throw new Error('LLM_PROVIDER must be openai or heurist');
-  const keyName = provider === 'heurist' ? 'HEURIST_API_TOKEN' : 'OPENAI_API_KEY';
+  if (provider !== 'openai' && provider !== 'heurist' && provider !== 'tokenrouter') {
+    throw new Error('LLM_PROVIDER must be openai, heurist, or tokenrouter');
+  }
+  const keyName = PROVIDERS[provider].key;
   const apiKey = env[keyName]?.trim();
   if (!apiKey) throw new Error(`${keyName} is required for the selected LLM provider`);
   return { provider, apiKey };
@@ -18,8 +26,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const OPENAI_URL = 'https://api.openai.com/v1/responses';
-const HEURIST_URL = 'https://llm-gateway.heurist.xyz/v1/chat/completions';
 const DEADLINE_MS = 30_000;
 
 /**
@@ -35,11 +41,11 @@ export async function requestLlm(
   fetcher: typeof fetch = fetch,
   openaiText?: object
 ): Promise<{ text: string; usage: unknown }> {
-  const payload =
-    llm.provider === 'heurist'
-      ? { model, messages: [{ role: 'user', content: input }], max_tokens: maxTokens, stream: false }
-      : { model, input, max_output_tokens: maxTokens, store: false, ...(openaiText ? { text: openaiText } : {}) };
-  const url = llm.provider === 'heurist' ? HEURIST_URL : OPENAI_URL;
+  const chat = llm.provider !== 'openai';
+  const payload = chat
+    ? { model, messages: [{ role: 'user', content: input }], max_tokens: maxTokens, stream: false }
+    : { model, input, max_output_tokens: maxTokens, store: false, ...(openaiText ? { text: openaiText } : {}) };
+  const url = PROVIDERS[llm.provider].url;
 
   const response = await fetcher(url, {
     method: 'POST',
@@ -52,7 +58,7 @@ export async function requestLlm(
   const body: unknown = await response.json();
   if (!isRecord(body)) throw new Error('llm provider malformed response');
 
-  if (llm.provider === 'heurist') {
+  if (chat) {
     if (!Array.isArray(body.choices)) throw new Error('llm provider malformed choices');
     const first = body.choices[0];
     if (!isRecord(first)) throw new Error('llm provider malformed choice');
@@ -61,8 +67,11 @@ export async function requestLlm(
     if (first.message.role !== 'assistant') throw new Error('llm response role invalid');
     // Fail closed on refusals or tool-call payloads even when finish is stop.
     if (first.message.refusal) throw new Error('llm output refused');
-    if (first.message.tool_calls !== null && first.message.tool_calls !== undefined) {
-      throw new Error('llm output non-text');
+    const toolCalls = first.message.tool_calls;
+    if (toolCalls !== null && toolCalls !== undefined) {
+      // Empty arrays are normal for plain-text answers on some chat APIs;
+      // anything else is non-text output and fails closed.
+      if (!Array.isArray(toolCalls) || toolCalls.length > 0) throw new Error('llm output non-text');
     }
     const content = first.message.content;
     if (typeof content !== 'string' || content.trim().length === 0) {

@@ -165,7 +165,7 @@ test('resolveLlmConfig: exact env, own key only, no cross fallback, unsupported 
   );
   assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'heurist', OPENAI_API_KEY: 'k1' }), /HEURIST_API_TOKEN/);
   assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'openai', HEURIST_API_TOKEN: 'k2' }), /OPENAI_API_KEY/);
-  assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'anthropic', OPENAI_API_KEY: 'k1' }), /openai or heurist/);
+  assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'anthropic', OPENAI_API_KEY: 'k1' }), /openai, heurist, or tokenrouter/);
 });
 
 test('inference config stays disabled with only LLM settings present', () => {
@@ -175,4 +175,56 @@ test('inference config stays disabled with only LLM settings present', () => {
     HEURIST_API_TOKEN: 'h',
   };
   assert.equal(resolveInferenceConfig(env), null, 'provider keys alone never activate the payment route');
+});
+
+const TOKENROUTER: LlmConfig = { provider: 'tokenrouter', apiKey: 'test-tokenrouter-key' };
+const TR_MODEL = 'deepseek/deepseek-v4.1-flash-1017-free';
+
+test('tokenrouter config: own key only, no cross fallback', () => {
+  assert.deepEqual(
+    resolveLlmConfig({ LLM_PROVIDER: 'tokenrouter', TOKENROUTER_API_KEY: 'k3', OPENAI_API_KEY: 'k1', HEURIST_API_TOKEN: 'k2' }),
+    { provider: 'tokenrouter', apiKey: 'k3' }
+  );
+  assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'tokenrouter', OPENAI_API_KEY: 'k1' }), /TOKENROUTER_API_KEY/);
+  assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'openai', TOKENROUTER_API_KEY: 'k3' }), /OPENAI_API_KEY/);
+});
+
+test('tokenrouter inference: exact model/url/auth, usage maps, empty tool_calls tolerated', async () => {
+  const { fetcher, calls } = fakeFetcher({
+    choices: [
+      {
+        finish_reason: 'stop',
+        message: { role: 'assistant', content: 'Track costs to price fixed services.', tool_calls: [] },
+      },
+    ],
+    usage: { prompt_tokens: 24, completion_tokens: 11, total_tokens: 35 },
+  });
+  const usage = await runFixedInference(TR_MODEL, TOKENROUTER, fetcher);
+  assert.deepEqual(usage, { inputTokens: 24, outputTokens: 11 });
+  assert.equal(calls[0].url, 'https://api.tokenrouter.com/v1/chat/completions');
+  assert.equal(calls[0].authorization, 'Bearer test-tokenrouter-key');
+  assert.equal(calls[0].body.model, TR_MODEL, 'exact requested model, never substituted');
+  assert.equal(calls[0].body.stream, false);
+  assert.ok(!('text' in calls[0].body) && !('response_format' in calls[0].body) && !('tools' in calls[0].body));
+
+  const missingUsage = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } }],
+  });
+  await assert.rejects(() => runFixedInference(TR_MODEL, TOKENROUTER, missingUsage.fetcher), /usage/);
+
+  const nonemptyCalls = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'ok', tool_calls: [{ id: 'c1' }] } }],
+    usage: { prompt_tokens: 5, completion_tokens: 3 },
+  });
+  await assert.rejects(() => runFixedInference(TR_MODEL, TOKENROUTER, nonemptyCalls.fetcher), /non-text/);
+});
+
+test('tokenrouter decision: strict JSON from chat shape, no openai format sent', async () => {
+  const { fetcher, calls } = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"SHORT","reason":"costs falling"}' } }],
+  });
+  const result = await decideSide(decisionInput, TR_MODEL, TOKENROUTER, fetcher);
+  assert.deepEqual(result, { side: 'SHORT', reason: 'costs falling' });
+  assert.equal(calls[0].body.model, TR_MODEL);
+  assert.ok(!('text' in calls[0].body), 'no openai structured format on chat providers');
 });

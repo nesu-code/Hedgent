@@ -59,9 +59,9 @@ The x402 per-job price is what the buyer pays this service — it is not the
 upstream provider's separate fee. Spend is booked only when the payment is
 confirmed on chain; provider failures never mint usage or refunds.
 
-The provider is selected by `LLM_PROVIDER` (`openai` default, `heurist` for
-the Heurist gateway) and billed only with its own key (`OPENAI_API_KEY` /
-`HEURIST_API_TOKEN`). Paid fulfillment requires real nonzero completion-token
+The provider is selected by `LLM_PROVIDER` (`openai` default, `heurist`, or
+`tokenrouter`) and billed only with its own key (`OPENAI_API_KEY` /
+`HEURIST_API_TOKEN` / `TOKENROUTER_API_KEY`). Paid fulfillment requires real nonzero completion-token
 usage in the provider response; a response without verifiable usage fails the
 job rather than fabricating metering. No live paid API call has been made
 from this repo — the first real provider check is a separate operator step

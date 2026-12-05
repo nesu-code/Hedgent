@@ -13,7 +13,7 @@ no automatic seller, agent loop, or retry anywhere.
 | `HEDGE_RISK_BPS` | 1..10000 — share of the paid inference bill exposed |
 | `HEDGE_BUDGET_MICROS` | total series budget cap |
 | `HEDGE_MAX_ORDER_MICROS` / `HEDGE_MAX_ORDER_UNITS` | per-order caps |
-| `DECISION_MODEL` + provider key | decision seam (side selection); provider per `LLM_PROVIDER`, key `OPENAI_API_KEY` or `HEURIST_API_TOKEN` |
+| `DECISION_MODEL` + provider key | decision seam (side selection); provider per `LLM_PROVIDER` (`openai`/`heurist`/`tokenrouter`), key `OPENAI_API_KEY`/`HEURIST_API_TOKEN`/`TOKENROUTER_API_KEY` |
 | HCS env (`HCS_ACCOUNT_ID`/`HCS_PRIVATE_KEY`/`HCS_TOPIC_ID`) | decision anchoring; required before any fill |
 | `MAKER_PRIVATE_KEY` | quote signing only (`quote` CLI); must match contract `maker` — never used to move funds |
 

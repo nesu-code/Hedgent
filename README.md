@@ -45,6 +45,25 @@ disable their routes; partial settings fail at startup.
   `HEDGENT_DB_PATH` (or use the default `data/hedgent.sqlite`) for both.
 - The x402 price is what the buyer pays Hedgent. The LLM provider bills the operator separately.
 
+### TokenRouter
+
+Recommended provider for the current smoke test. Base API
+`https://api.tokenrouter.com/v1`; the requested model is
+[`deepseek/deepseek-v4.1-flash-1017-free`](https://www.tokenrouter.com/models/deepseek/deepseek-v4.1-flash-1017-free/).
+Store and export locally — never in versioned files:
+
+```
+LLM_PROVIDER=tokenrouter
+TOKENROUTER_API_KEY=
+INFERENCE_MODEL=deepseek/deepseek-v4.1-flash-1017-free
+DECISION_MODEL=deepseek/deepseek-v4.1-flash-1017-free
+```
+
+The free upstream is separate from Hedgent's x402 payments, can be capacity
+limited, and has not been live-tested from this repo — never describe it as
+upstream spend. The exact requested model ID is always sent; there is no
+fallback or substitution.
+
 ### Heurist
 
 The default LLM provider is OpenAI. To use the Heurist gateway

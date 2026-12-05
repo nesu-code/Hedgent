@@ -20,8 +20,8 @@ export async function runFixedInference(
 ): Promise<InferenceUsage> {
   const { usage } = await requestLlm(llm, model, FIXED_PROMPT, MAX_OUTPUT_TOKENS, fetcher);
   if (!isRecord(usage)) throw new Error('inference provider usage missing');
-  const inputTokens = llm.provider === 'heurist' ? usage.prompt_tokens : usage.input_tokens;
-  const outputTokens = llm.provider === 'heurist' ? usage.completion_tokens : usage.output_tokens;
+  const inputTokens = llm.provider === 'openai' ? usage.input_tokens : usage.prompt_tokens;
+  const outputTokens = llm.provider === 'openai' ? usage.output_tokens : usage.completion_tokens;
   if (
     typeof inputTokens !== 'number' ||
     typeof outputTokens !== 'number' ||
