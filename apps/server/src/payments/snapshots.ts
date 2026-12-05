@@ -19,10 +19,10 @@ import { readManifest, readSnapshot } from '../benchmark/store.js';
 import type { SnapshotSalesConfig } from '../config.js';
 import { challengeHeaders, exactUsdcTerms, settlementHeaders } from './x402.js';
 import { defaultRail, type PaymentRail } from './rail.js';
+import { txLink } from '../chain/explorer.js';
 
 const HASH_RE = /^0x[0-9a-f]{64}$/;
 const RETRY_AFTER_SECONDS = '5';
-const HASHSCAN_TX = 'https://hashscan.io/testnet/transaction/';
 
 function matchesStored(row: PaymentRow, transactionId: string, config: SnapshotSalesConfig): boolean {
   return (
@@ -187,7 +187,7 @@ export function registerSnapshotRoutes(
       revenueMicros += amount;
       return {
         transactionId: String(row.tx_id),
-        hashscanUrl: `${HASHSCAN_TX}${String(row.tx_id)}`,
+        hashscanUrl: txLink(String(row.tx_id)),
         payerAccountId: String(row.payer),
         payeeAccountId: seller,
         amountMicros: amount.toString(),
@@ -201,7 +201,7 @@ export function registerSnapshotRoutes(
       expenseMicros += amount;
       return {
         transactionId: String(row.tx_id),
-        hashscanUrl: `${HASHSCAN_TX}${String(row.tx_id)}`,
+        hashscanUrl: txLink(String(row.tx_id)),
         payerAccountId: seller,
         payeeAccountId: String(row.payee),
         amountMicros: amount.toString(),

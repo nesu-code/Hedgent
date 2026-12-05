@@ -5,6 +5,7 @@
  * against a job; the caller must bind and deduplicate against a trusted quote/job.
  */
 import { ACCOUNT_ID_RE, isRecord } from '../lib/guards.js';
+import { MIRROR_API } from '../chain/explorer.js';
 
 export interface ExpectedHederaPayment {
   payerAccountId: string;
@@ -17,7 +18,6 @@ export interface ConfirmedHederaPayment extends ExpectedHederaPayment {
   consensusTimestamp: string;
 }
 
-const MIRROR_BASE = 'https://testnet.mirrornode.hedera.com/api/v1/transactions/';
 const USDC_TOKEN_ID = '0.0.429274';
 const FETCH_TIMEOUT_MS = 5_000;
 
@@ -70,7 +70,7 @@ export async function confirmHederaPayment(
   const normalized = normalizeHederaTransactionId(transactionId);
   validateExpected(expected);
 
-  const url = `${MIRROR_BASE}${encodeURIComponent(normalized)}?nonce=0&scheduled=false`;
+  const url = `${MIRROR_API}/transactions/${encodeURIComponent(normalized)}?nonce=0&scheduled=false`;
   const response = await fetcher(url, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     redirect: 'error',

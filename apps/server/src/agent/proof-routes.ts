@@ -10,24 +10,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { latestAnchoredSnapshot } from '../benchmark/store.js';
 import { listRuns, listActions } from './store.js';
 import { SLUG_RE, isRecord } from '../lib/guards.js';
-
-const HASHSCAN = 'https://hashscan.io/testnet';
-
-function txLink(txId: string | null): string | null {
-  // Hedera-native tx ids only (0.0.x-seconds-nanos); never caller-controlled.
-  if (txId === null || !/^0\.0\.\d+-\d+-\d+$/.test(txId)) return null;
-  return `${HASHSCAN}/transaction/${txId}`;
-}
-
-function evmTxLink(hash: string | null): string | null {
-  if (hash === null || !/^0x[0-9a-f]{64}$/.test(hash)) return null;
-  return `${HASHSCAN}/transaction/${hash}`;
-}
-
-function topicLink(topicId: string | null): string | null {
-  if (topicId === null || !/^0\.0\.\d+$/.test(topicId)) return null;
-  return `${HASHSCAN}/topic/${topicId}`;
-}
+import { topicLink, txLink } from '../chain/explorer.js';
 
 export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
   app.get('/v1/proof/:seriesId', (c) => {
@@ -68,7 +51,7 @@ export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
           if (isRecord(parsed)) {
             redemption = {
               transactionHash: redeem.txHash,
-              hashscanUrl: evmTxLink(redeem.txHash),
+              hashscanUrl: txLink(redeem.txHash),
               side: typeof parsed.side === 'number' ? parsed.side : null,
               units: typeof parsed.units === 'string' ? parsed.units : null,
               payoutMicros: typeof parsed.payoutMicros === 'string' ? parsed.payoutMicros : null,
@@ -122,7 +105,7 @@ export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
           run.state === 'FILLED' && run.txHash !== null
             ? {
                 transactionHash: run.txHash,
-                hashscanUrl: evmTxLink(run.txHash),
+                hashscanUrl: txLink(run.txHash),
                 units: run.units === null ? null : run.units.toString(),
                 totalMicros: run.totalMicros === null ? null : run.totalMicros.toString(),
                 filledAt: run.filledAt,
@@ -132,7 +115,7 @@ export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
             : null,
         submission:
           (run.state === 'SUBMITTED' || run.state === 'REVERTED') && run.txHash !== null
-            ? { state: run.state, transactionHash: run.txHash, hashscanUrl: evmTxLink(run.txHash) }
+            ? { state: run.state, transactionHash: run.txHash, hashscanUrl: txLink(run.txHash) }
             : null,
         redemption,
         billComparisonMicros,
@@ -158,7 +141,7 @@ export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
         ? {
             state: settleAction.state,
             transactionHash: settleAction.txHash,
-            hashscanUrl: evmTxLink(settleAction.txHash),
+            hashscanUrl: txLink(settleAction.txHash),
             result: settleAction.resultJson ? (JSON.parse(settleAction.resultJson) as unknown) : null,
           }
         : null,

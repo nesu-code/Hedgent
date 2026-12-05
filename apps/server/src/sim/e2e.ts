@@ -32,6 +32,7 @@ import {
   HEDGENT_MARKET_ABI,
 } from '../chain/market.js';
 import { createSnapshot, parseManifest, type BenchmarkManifest } from '../benchmark/index.js';
+import { contractLink } from '../chain/explorer.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.resolve(here, '../..');
@@ -374,7 +375,7 @@ async function main() {
     const vault = await bal(USDC, market);
     const summary = {
       runId, market, seriesId, api,
-      hashscan: `https://hashscan.io/testnet/contract/${market}`,
+      hashscan: contractLink(market),
       settlementIndexE6: settleIdx.indexE6,
       payouts: { LONG: usdc(longPay), SHORT: usdc(shortPay) },
       participant: { address: userAddr, redeemed: usdc(userGot) },
