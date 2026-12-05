@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import type { Market } from '../../lib/api';
 import { formatUtc } from '../../lib/format';
 import { marketBlurb } from '../../lib/glossary';
-import { indexValue, marketTicker, usd } from '../../lib/market';
+import { marketTicker, usd } from '../../lib/market';
+import { fmtCurrent } from '../../lib/price';
 import { STATUS } from '../trade/MarketHeader';
 
 /** Ended markets. Rows open the detail page by click or Enter/Space; below 720px they stack as cards. */
@@ -17,10 +18,9 @@ export default function SettledTable({ markets }: { markets: Market[] }) {
   return (
     <div className="t-frame mk-table-wrap">
       <table className="tbl mk-table">
-        <thead><tr><th>Market</th><th>Ended</th><th>Final index</th><th>Paid out (LONG / SHORT)</th><th>Contract</th></tr></thead>
+        <thead><tr><th>Market</th><th>Ended</th><th>Final price</th><th>Paid out (LONG / SHORT)</th><th>Contract</th></tr></thead>
         <tbody>
           {markets.map((m) => {
-            const idx = indexValue(m);
             const s = STATUS[m.status];
             return (
               <tr key={m.address} tabIndex={0} aria-label={`${marketTicker(m)} ${m.seriesId}, open details`} onClick={() => open(m)} onKeyDown={(e) => onKey(e, m)}>
@@ -29,7 +29,7 @@ export default function SettledTable({ markets }: { markets: Market[] }) {
                   <div className="mk-blurb muted">{marketBlurb(m.underlying)}</div>
                 </td>
                 <td data-label="Ended" className="num">{formatUtc(m.expiry)}</td>
-                <td data-label="Final index" className="num">{idx === null ? '—' : idx.toFixed(2)}</td>
+                <td data-label="Final price" className="num">{fmtCurrent(m)}</td>
                 <td data-label="Paid out" className="num">
                   <span>{m.payouts ? <><span className="up">{usd(Number(m.payouts.longMicros) / 1e6, 3)}</span> / <span className="down">{usd(Number(m.payouts.shortMicros) / 1e6, 3)}</span></> : '—'}</span>
                 </td>

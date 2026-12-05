@@ -10,7 +10,8 @@ import { useResource } from '../hooks/useResource';
 import type { IndexHistory, IndexPoint, Market, Trade } from '../lib/api';
 import { formatDuration, formatUtc, shortId } from '../lib/format';
 import { marketBlurb } from '../lib/glossary';
-import { band, claimPrice, indexValue, marketName, marketTicker, usd } from '../lib/market';
+import { claimPrice, marketName, marketTicker, usd } from '../lib/market';
+import { fmtBand, fmtCurrent, payoutSentence, priceOf } from '../lib/price';
 
 const REFRESH_MS = 15_000;
 const NO_POINTS: IndexPoint[] = [];
@@ -51,10 +52,10 @@ function Fills({ trades, loading }: { trades: Trade[]; loading: boolean }) {
 function Detail({ market: m, now, revision }: { market: Market; now: number; revision: number }) {
   const history = useResource<IndexHistory>(`/v1/index/history/${encodeURIComponent(m.seriesId)}`, revision);
   const trades = useResource<{ trades: Trade[] }>(`/v1/markets/${m.address}/trades`, revision);
-  const idx = indexValue(m);
   const status = STATUS[m.status];
   const open = m.status === 'open';
-  const { lower, upper } = band(m);
+  const price = priceOf(m);
+  const ends = fmtBand(m);
   const long = claimPrice(m, 'LONG');
   const short = claimPrice(m, 'SHORT');
   return (
@@ -71,13 +72,19 @@ function Detail({ market: m, now, revision }: { market: Market; now: number; rev
           </div>
         </div>
         <dl className="mk-stats">
-          <div><dt><Hint term="index">{open ? 'Index' : 'Final index'}</Hint></dt><dd className="mk-big num">{idx === null ? '—' : idx.toFixed(2)} <MoveChip market={m} /></dd></div>
-          <div><dt><Hint term="band">Payout range</Hint></dt><dd className="num">{lower} – {upper}</dd></div>
+          <div><dt><Hint term={price ? 'price' : 'index'}>{open ? (price ? 'Price' : 'Index') : (price ? 'Final price' : 'Final index')}</Hint></dt><dd className="mk-big num">{fmtCurrent(m)} <MoveChip market={m} /></dd></div>
+          <div><dt><Hint term="band">Payout range</Hint></dt><dd className="num">{ends.lower} – {ends.upper}</dd></div>
           <div><dt><Hint term="expiry">{open ? 'Ends in' : 'Ended'}</Hint></dt><dd className="num">{open ? formatDuration(m.expiry - now) : formatUtc(m.expiry)}</dd></div>
           <div><dt><Hint term="fairValue">{m.payouts ? 'Payout' : 'Fair'}</Hint> LONG / SHORT</dt><dd className="num">{long === null || short === null ? '—' : `${usd(long, 3)} / ${usd(short, 3)}`}</dd></div>
           {m.payouts && <div><dt>Paid out</dt><dd className="num">LONG {usd(Number(m.payouts.longMicros) / 1e6, 3)} · SHORT {usd(Number(m.payouts.shortMicros) / 1e6, 3)}</dd></div>}
         </dl>
         <BandGauge market={m} />
+        {open && (
+          <div className="mk-payouts">
+            <p className="muted">{payoutSentence(m, 'LONG')}</p>
+            <p className="muted">{payoutSentence(m, 'SHORT')}</p>
+          </div>
+        )}
       </div>
       <MarketChart market={m} history={history.data?.points ?? NO_POINTS} trades={trades.data?.trades ?? NO_TRADES} now={now} loading={history.status === 'loading'} />
       <Fills trades={trades.data?.trades ?? NO_TRADES} loading={trades.status === 'loading'} />

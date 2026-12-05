@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { Market } from '../../lib/api';
 import AppGuides from './AppGuides';
 import { indexValue, marketTicker } from '../../lib/market';
+import { fmtCurrent, priceMove } from '../../lib/price';
 
 const TAB_ICONS = {
   '/docs': <path d="M5 3h7l3 3v11H5zM8 9h4M8 12h4" />,
@@ -18,23 +19,22 @@ const NAV = [
   { href: '/docs', label: 'Docs' },
 ] as const;
 
-/** One cell per listed market: ticker, index and its move from the 100 baseline. */
+/** One cell per listed market: ticker, price (index when a market has none) and its move since open. */
 function Marquee({ markets }: { markets: Market[] | undefined }) {
   const items = (markets ?? []).filter((m) => indexValue(m) !== null);
   if (!items.length) return <div className="marquee" aria-hidden="true" />;
   const row = (dup: boolean) => items.map((m) => {
-    const idx = indexValue(m) as number;
-    const ch = idx - 100;
+    const ch = priceMove(m) ?? 0;
     return (
       <div className="mq" key={`${dup ? 'b' : 'a'}${m.address}`} aria-hidden={dup || undefined}>
         <span className="sym">{marketTicker(m)}</span>
-        <span className="num">{idx.toFixed(2)}</span>
+        <span className="num">{fmtCurrent(m)}</span>
         <span className={`num ${ch < 0 ? 'down' : 'up'}`}>{ch >= 0 ? '+' : ''}{ch.toFixed(2)}%</span>
       </div>
     );
   });
   return (
-    <div className="marquee" aria-label="Market indexes">
+    <div className="marquee" aria-label="Market prices">
       <div className="marquee-track">{row(false)}{row(true)}</div>
     </div>
   );
