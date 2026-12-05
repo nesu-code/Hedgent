@@ -20,6 +20,7 @@ export interface Trade {
   unitPriceMicros: string;
   totalMicros: string;
   taker: string;
+  maker: string;
   txHash: string;
   hashscanUrl: string | null;
 }
@@ -37,7 +38,7 @@ export async function readTrades(market: string, fetcher: typeof fetch = fetch):
       try {
         const event = decodeEventLog({ abi: HEDGENT_MARKET_ABI, topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex });
         if (event.eventName !== 'TradeFilled') continue;
-        const { side, units, totalMicros, taker } = event.args;
+        const { side, units, totalMicros, taker, maker } = event.args;
         trades.push({
           timestamp: Math.floor(Number(log.timestamp)),
           side: side === 0 ? 'LONG' : 'SHORT',
@@ -45,6 +46,7 @@ export async function readTrades(market: string, fetcher: typeof fetch = fetch):
           unitPriceMicros: (totalMicros / units).toString(),
           totalMicros: totalMicros.toString(),
           taker,
+          maker,
           txHash: String(log.transaction_hash),
           hashscanUrl: txLink(String(log.transaction_hash)),
         });

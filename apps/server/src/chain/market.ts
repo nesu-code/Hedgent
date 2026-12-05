@@ -14,6 +14,7 @@ import {
   parseAbi,
   recoverAddress,
   keccak256,
+  encodeFunctionData,
   type Address,
   type Hex,
 } from 'viem';
@@ -47,6 +48,35 @@ export const HEDGENT_MARKET_ABI = parseAbi([
   'event Settled(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash, uint256 longMicros, uint256 shortMicros)',
   'event Redeemed(address indexed account, uint8 side, uint256 units, uint256 payoutMicros)',
 ]);
+
+/** HedgentMarketV2: permissionless makers. The quote struct carries `maker`, nonces are per maker,
+ * and there is no single `maker()`. TradeFilled is byte-identical to v1, so events decode with either ABI. */
+export const HEDGENT_MARKET_V2_ABI = parseAbi([
+  'function collateral() view returns (address)',
+  'function publisher() view returns (address)',
+  'function expiry() view returns (uint64)',
+  'function settlementDeadline() view returns (uint64)',
+  'function lowerE6() view returns (uint256)',
+  'function upperE6() view returns (uint256)',
+  'function claimsInitialized() view returns (bool)',
+  'function longToken() view returns (address)',
+  'function shortToken() view returns (address)',
+  'function makerNonces(address maker, uint256 nonce) view returns (bool)',
+  'function settled() view returns (bool)',
+  'function mintPair(uint256 units)',
+  'function cancelQuote(uint256 nonce)',
+  'function hashQuote((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker) q) view returns (bytes32)',
+  'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
+  'function settle(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash)',
+  'function redeem(uint8 side, uint256 units)',
+  'function payouts() view returns (uint256 longPayoutMicros, uint256 shortPayoutMicros)',
+  'event TradeFilled(address indexed taker, address indexed maker, uint256 indexed nonce, uint8 side, uint256 units, uint256 totalMicros)',
+  'event Settled(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash, uint256 longMicros, uint256 shortMicros)',
+  'event Redeemed(address indexed account, uint8 side, uint256 units, uint256 payoutMicros)',
+]);
+
+export type MarketVersion = 1 | 2;
+export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 
 export const ERC20_ABI = parseAbi([
   'function balanceOf(address account) view returns (uint256)',
@@ -86,16 +116,22 @@ export interface OnchainMarketConfig {
   longToken: Address;
   shortToken: Address;
   settled: boolean;
+  /** Contract version. v2 has no single maker: `maker` is the zero address and each quote names its own. */
+  version: MarketVersion;
 }
 
 export async function readMarketConfig(
   client: ReturnType<typeof publicClient>,
-  market: Address
+  market: Address,
+  version: MarketVersion = 1
 ): Promise<OnchainMarketConfig> {
+  // The shared view functions have identical signatures in both versions.
   const [collateral, maker, publisher, expiry, settlementDeadline, lowerE6, upperE6, claimsInitialized, settled] =
     await Promise.all([
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'collateral' }),
-      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'maker' }),
+      version === 2
+        ? Promise.resolve(ZERO_ADDRESS)
+        : client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'maker' }),
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'publisher' }),
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'expiry' }),
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'settlementDeadline' }),
@@ -124,6 +160,7 @@ export async function readMarketConfig(
     longToken,
     shortToken,
     settled,
+    version,
   };
 }
 
@@ -183,6 +220,8 @@ export interface SignedQuote {
   validUntil: number;
   nonce: bigint;
   taker: Address;
+  /** v2 only: the account whose signature and inventory back this quote. */
+  maker?: Address;
   signature: Hex;
 }
 
@@ -198,15 +237,17 @@ function parseBigintField(value: unknown, name: string): bigint {
 }
 
 const QUOTE_KEYS = ['side', 'maxUnits', 'unitPriceMicros', 'validUntil', 'nonce', 'taker', 'signature'] as const;
+const QUOTE_KEYS_V2 = ['side', 'maxUnits', 'unitPriceMicros', 'validUntil', 'nonce', 'taker', 'maker', 'signature'] as const;
 
-export function parseQuotes(value: unknown): SignedQuote[] {
+export function parseQuotes(value: unknown, version: MarketVersion = 1): SignedQuote[] {
+  const allowed: readonly string[] = version === 2 ? QUOTE_KEYS_V2 : QUOTE_KEYS;
   if (!Array.isArray(value)) throw new TypeError('quotes file must be a JSON array');
   if (value.length < 1 || value.length > 2) throw new TypeError('exactly 1 or 2 quotes required');
   const quotes = value.map((entry, index): SignedQuote => {
     if (!isRecord(entry)) throw new TypeError(`quote ${index} must be an object`);
     const keys = Object.keys(entry);
-    const extra = keys.filter((k) => !(QUOTE_KEYS as readonly string[]).includes(k));
-    if (extra.length > 0 || keys.length !== QUOTE_KEYS.length) {
+    const extra = keys.filter((k) => !allowed.includes(k));
+    if (extra.length > 0 || keys.length !== allowed.length) {
       throw new TypeError(`quote ${index} must contain exactly the signed quote fields`);
     }
     if (entry.side !== 'LONG' && entry.side !== 'SHORT') throw new TypeError(`quote ${index} side invalid`);
@@ -224,6 +265,9 @@ export function parseQuotes(value: unknown): SignedQuote[] {
     if (typeof entry.taker !== 'string' || !EVM_ADDRESS_RE.test(entry.taker)) {
       throw new TypeError(`quote ${index} taker must be an EVM address`);
     }
+    if (version === 2 && (typeof entry.maker !== 'string' || !EVM_ADDRESS_RE.test(entry.maker))) {
+      throw new TypeError(`quote ${index} maker must be an EVM address`);
+    }
     if (typeof entry.signature !== 'string' || !SIGNATURE_RE.test(entry.signature)) {
       throw new TypeError(`quote ${index} signature must be 65-byte lowercase hex`);
     }
@@ -234,6 +278,7 @@ export function parseQuotes(value: unknown): SignedQuote[] {
       validUntil: entry.validUntil,
       nonce,
       taker: entry.taker as Address,
+      ...(version === 2 ? { maker: entry.maker as Address } : {}),
       signature: entry.signature as Hex,
     };
   });
@@ -250,9 +295,43 @@ export interface VerifiedQuote {
   takerCollateral: bigint; // min(hedger balance, hedger allowance) of collateral
 }
 
+type QuoteTupleV2 = ReturnType<typeof quoteTuple> & { maker: Address };
+
+/** The EIP-712 struct exactly as the given contract version hashes and fills it. */
+export function quoteTuple(quote: SignedQuote, version: MarketVersion) {
+  const base = {
+    side: quote.side === 'LONG' ? 0 : 1,
+    maxUnits: quote.maxUnits,
+    unitPriceMicros: quote.unitPriceMicros,
+    validUntil: BigInt(quote.validUntil),
+    nonce: quote.nonce,
+    taker: quote.taker,
+  };
+  if (version === 1) return base;
+  if (!quote.maker) throw new Error('v2 quote requires a maker');
+  return { ...base, maker: quote.maker };
+}
+
+/** Calldata for `fill` on the right contract version. */
+export function encodeFill(version: MarketVersion, quote: SignedQuote, units: bigint, maxTotalMicros: bigint): Hex {
+  if (version === 2) {
+    return encodeFunctionData({
+      abi: HEDGENT_MARKET_V2_ABI,
+      functionName: 'fill',
+      args: [quoteTuple(quote, 2) as QuoteTupleV2, quote.signature, units, maxTotalMicros],
+    });
+  }
+  return encodeFunctionData({
+    abi: HEDGENT_MARKET_ABI,
+    functionName: 'fill',
+    args: [quoteTuple(quote, 1), quote.signature, units, maxTotalMicros],
+  });
+}
+
 /** Fully verify one signed quote against the live chain state: exact contract
  * hash, recovered maker signature, taker binding, nonce unused, deadline, and
- * both-sided inventory (no approvals are ever created here). */
+ * both-sided inventory (no approvals are ever created here). v1 quotes must
+ * recover to the contract's single maker; v2 quotes to the maker they name. */
 export async function verifyQuote(
   client: ReturnType<typeof publicClient>,
   market: Address,
@@ -263,42 +342,44 @@ export async function verifyQuote(
 ): Promise<VerifiedQuote> {
   if (config.settled) throw new Error('market already settled');
   if (now >= Number(config.expiry)) throw new Error('market expired');
-  if (quote.taker.toLowerCase() !== hedger.toLowerCase()) {
+  const v2 = config.version === 2;
+  const wildcard = v2 && quote.taker.toLowerCase() === ZERO_ADDRESS;
+  if (!wildcard && quote.taker.toLowerCase() !== hedger.toLowerCase()) {
     throw new Error(`quote taker is not the configured hedger`);
   }
   if (quote.validUntil <= now) throw new Error('quote expired');
 
-  const tuple = {
-    side: quote.side === 'LONG' ? 0 : 1,
-    maxUnits: quote.maxUnits,
-    unitPriceMicros: quote.unitPriceMicros,
-    validUntil: BigInt(quote.validUntil),
-    nonce: quote.nonce,
-    taker: quote.taker,
-  };
-  const digest = await client.readContract({
-    address: market,
-    abi: HEDGENT_MARKET_ABI,
-    functionName: 'hashQuote',
-    args: [tuple],
-  });
+  const maker = v2 ? quote.maker : config.maker;
+  if (!maker || maker.toLowerCase() === ZERO_ADDRESS) throw new Error('quote maker missing');
+  if (maker.toLowerCase() === hedger.toLowerCase()) throw new Error('quote maker is the taker');
+
+  const digest = v2
+    ? await client.readContract({
+        address: market,
+        abi: HEDGENT_MARKET_V2_ABI,
+        functionName: 'hashQuote',
+        args: [quoteTuple(quote, 2) as QuoteTupleV2],
+      })
+    : await client.readContract({
+        address: market,
+        abi: HEDGENT_MARKET_ABI,
+        functionName: 'hashQuote',
+        args: [quoteTuple(quote, 1)],
+      });
   const recovered = await recoverAddress({ hash: digest, signature: quote.signature });
-  if (recovered.toLowerCase() !== config.maker.toLowerCase()) {
-    throw new Error('quote signature does not recover to the contract maker');
+  if (recovered.toLowerCase() !== maker.toLowerCase()) {
+    throw new Error('quote signature does not recover to the quote maker');
   }
 
-  const nonceUsed = await client.readContract({
-    address: market,
-    abi: HEDGENT_MARKET_ABI,
-    functionName: 'makerNonces',
-    args: [quote.nonce],
-  });
+  const nonceUsed = v2
+    ? await client.readContract({ address: market, abi: HEDGENT_MARKET_V2_ABI, functionName: 'makerNonces', args: [maker, quote.nonce] })
+    : await client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'makerNonces', args: [quote.nonce] });
   if (nonceUsed) throw new Error('quote nonce already consumed or cancelled');
 
   const claimToken = quote.side === 'LONG' ? config.longToken : config.shortToken;
   const [makerBalance, makerAllowance, takerBalance, takerAllowance] = await Promise.all([
-    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'balanceOf', args: [config.maker] }),
-    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'allowance', args: [config.maker, market] }),
+    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'balanceOf', args: [maker] }),
+    client.readContract({ address: claimToken, abi: ERC20_ABI, functionName: 'allowance', args: [maker, market] }),
     client.readContract({ address: config.collateral, abi: ERC20_ABI, functionName: 'balanceOf', args: [hedger] }),
     client.readContract({ address: config.collateral, abi: ERC20_ABI, functionName: 'allowance', args: [hedger, market] }),
   ]);

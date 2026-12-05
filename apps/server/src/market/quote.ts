@@ -1,19 +1,30 @@
-/** EIP-712 maker quotes, exactly as HedgentMarket.hashQuote verifies them. */
+/** EIP-712 maker quotes, exactly as HedgentMarket / HedgentMarketV2 hashQuote verify them. */
 import type { Address, Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { HEDERA_TESTNET_CHAIN_ID } from '../chain/market.js';
+import { HEDERA_TESTNET_CHAIN_ID, type MarketVersion } from '../chain/market.js';
 import type { ClaimSide } from './pricing.js';
 
-const QUOTE_TYPES = {
-  Quote: [
-    { name: 'side', type: 'uint8' },
-    { name: 'maxUnits', type: 'uint256' },
-    { name: 'unitPriceMicros', type: 'uint256' },
-    { name: 'validUntil', type: 'uint64' },
-    { name: 'nonce', type: 'uint256' },
-    { name: 'taker', type: 'address' },
-  ],
-} as const;
+const V1_FIELDS = [
+  { name: 'side', type: 'uint8' },
+  { name: 'maxUnits', type: 'uint256' },
+  { name: 'unitPriceMicros', type: 'uint256' },
+  { name: 'validUntil', type: 'uint64' },
+  { name: 'nonce', type: 'uint256' },
+  { name: 'taker', type: 'address' },
+] as const;
+
+const QUOTE_TYPES = { Quote: V1_FIELDS } as const;
+/** v2 appends `maker`: the signer is named inside the signed struct. */
+export const QUOTE_TYPES_V2 = { Quote: [...V1_FIELDS, { name: 'maker', type: 'address' }] } as const;
+
+export function quoteDomain(market: Address, version: MarketVersion) {
+  return {
+    name: 'HedgentMarket',
+    version: version === 2 ? '2' : '1',
+    chainId: HEDERA_TESTNET_CHAIN_ID,
+    verifyingContract: market,
+  } as const;
+}
 
 export interface QuoteTerms {
   side: ClaimSide;
@@ -21,7 +32,10 @@ export interface QuoteTerms {
   unitPriceMicros: bigint;
   validUntil: number;
   nonce: bigint;
+  /** v2: the zero address means anyone may fill. */
   taker: Address;
+  /** v2 only: must be the signing account. */
+  maker?: Address;
 }
 
 /** JSON shape shared by the quote CLI, POST /v1/quotes and `market hedge` quote files. */
@@ -32,23 +46,45 @@ export interface SignedQuoteJson {
   validUntil: number;
   nonce: string;
   taker: Address;
+  /** Present on v2 quotes only. */
+  maker?: Address;
   signature: Hex;
 }
 
-export async function signQuote(makerKey: Hex, market: Address, q: QuoteTerms): Promise<SignedQuoteJson> {
-  const signature = await privateKeyToAccount(makerKey).signTypedData({
-    domain: { name: 'HedgentMarket', version: '1', chainId: HEDERA_TESTNET_CHAIN_ID, verifyingContract: market },
-    types: QUOTE_TYPES,
-    primaryType: 'Quote',
-    message: {
-      side: q.side === 'LONG' ? 0 : 1,
-      maxUnits: q.maxUnits,
-      unitPriceMicros: q.unitPriceMicros,
-      validUntil: BigInt(q.validUntil),
-      nonce: q.nonce,
-      taker: q.taker,
-    },
-  });
+export async function signQuote(
+  makerKey: Hex,
+  market: Address,
+  q: QuoteTerms,
+  version: MarketVersion = 1,
+): Promise<SignedQuoteJson> {
+  const account = privateKeyToAccount(makerKey);
+  const fields = {
+    side: q.side === 'LONG' ? 0 : 1,
+    maxUnits: q.maxUnits,
+    unitPriceMicros: q.unitPriceMicros,
+    validUntil: BigInt(q.validUntil),
+    nonce: q.nonce,
+    taker: q.taker,
+  };
+  let signature: Hex;
+  if (version === 2) {
+    if (q.maker && q.maker.toLowerCase() !== account.address.toLowerCase()) {
+      throw new Error('v2 quote maker must be the signing account');
+    }
+    signature = await account.signTypedData({
+      domain: quoteDomain(market, 2),
+      types: QUOTE_TYPES_V2,
+      primaryType: 'Quote',
+      message: { ...fields, maker: account.address },
+    });
+  } else {
+    signature = await account.signTypedData({
+      domain: quoteDomain(market, 1),
+      types: QUOTE_TYPES,
+      primaryType: 'Quote',
+      message: fields,
+    });
+  }
   return {
     side: q.side,
     maxUnits: q.maxUnits.toString(),
@@ -56,6 +92,7 @@ export async function signQuote(makerKey: Hex, market: Address, q: QuoteTerms): 
     validUntil: q.validUntil,
     nonce: q.nonce.toString(),
     taker: q.taker,
+    ...(version === 2 ? { maker: account.address } : {}),
     signature,
   };
 }
