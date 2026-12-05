@@ -4,8 +4,9 @@ export type ResourceStatus = 'loading' | 'ready' | 'error';
 
 /**
  * GET a JSON resource. A 404 is a valid empty result (`data` undefined,
- * status `ready`); other failures are `error`. Bump `revision` to refetch.
- * A `null` url skips the request.
+ * status `ready`); other failures are `error`. Bump `revision` to refetch:
+ * the previous data stays visible while the refetch is in flight, so
+ * components never unmount on a background refresh. A `null` url skips the request.
  */
 export function useResource<T>(url: string | null, revision: number): { data: T | undefined; status: ResourceStatus } {
   const [response, setResponse] = useState<{ url: string; revision: number; data?: T; error?: boolean }>();
@@ -25,7 +26,7 @@ export function useResource<T>(url: string | null, revision: number): { data: T 
     return () => controller.abort();
   }, [url, revision]);
 
-  const current = response?.url === url && response?.revision === revision ? response : undefined;
+  const current = response?.url === url ? response : undefined;
   const status: ResourceStatus = current?.error ? 'error' : url && !current ? 'loading' : 'ready';
   return { data: current?.data, status };
 }
