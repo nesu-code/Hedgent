@@ -1,101 +1,115 @@
-import { useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import SiteHeader from '../components/SiteHeader';
-import MarketIllustration from '../components/MarketIllustration';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import ArtboardGuides from '../components/layout/ArtboardGuides';
+import SiteFooter from '../components/layout/SiteFooter';
+import SiteHeader from '../components/layout/SiteHeader';
+import InfoPanel from '../components/panels/InfoPanel';
+import ArchitectureSection from '../components/sections/ArchitectureSection';
+import ClosingCtaSection from '../components/sections/ClosingCtaSection';
+import HeroSection from '../components/sections/HeroSection';
+import PayoffExplorerSection from '../components/sections/PayoffExplorerSection';
+import ProtocolSpecsSection from '../components/sections/ProtocolSpecsSection';
+import VideoShowcase from '../components/sections/VideoShowcase';
+import { isPanelId, type PanelId } from '../data/landingContent';
+import { useGsapChoreography } from '../hooks/useGsapChoreography';
+import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useMobileMenu } from '../hooks/useMobileMenu';
 
-const steps = [
-  {
-    num: '01',
-    title: 'Measure spend',
-    body: 'The agent would size exposure using a verified x402 inference receipt, not a list-price estimate.',
-  },
-  {
-    num: '02',
-    title: 'Choose a side',
-    body: 'The system sets the size. The model chooses LONG, SHORT or HOLD — bounded by policy caps, never freeform.',
-  },
-  {
-    num: '03',
-    title: 'Settle the hedge',
-    body: 'One test USDC would back a matched pair. At expiry, LONG and SHORT split that collateral based on the benchmark.',
-  },
-];
+const MOBILE_QUERY = '(max-width: 619.98px)';
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export default function LandingPage() {
-  const { hash } = useLocation();
+  const [manuallyPaused, setManuallyPaused] = useState(false);
+  const [activePanel, setActivePanel] = useState<PanelId | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const hash = window.location.hash.slice(1);
+    return isPanelId(hash) ? hash : null;
+  });
+
+  const frameRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
+  const motionPaused = manuallyPaused || reducedMotion;
+
+  const { menuOpen, isMobile, closeMenu, toggleMenu } = useMobileMenu({
+    mobileQuery: MOBILE_QUERY,
+    toggleRef,
+    menuRef,
+  });
+
+  useGsapChoreography(frameRef, MOBILE_QUERY);
+
   useEffect(() => {
-    if (hash) {
-      const el = document.getElementById(hash.slice(1));
-      el?.scrollIntoView();
+    if (reducedMotion) {
+      document.getAnimations().forEach((animation) => animation.finish());
     }
-  }, [hash]);
+  }, [reducedMotion]);
+
+  const handleOpenPanel = useCallback(
+    (panel: PanelId, trigger: HTMLElement) => {
+      lastTriggerRef.current = trigger;
+      closeMenu();
+      setActivePanel(panel);
+    },
+    [closeMenu]
+  );
+
+  const handleClosePanel = useCallback(() => {
+    setActivePanel(null);
+    const trigger = lastTriggerRef.current;
+    if (trigger && isMobile && menuRef.current?.contains(trigger)) {
+      toggleRef.current?.focus();
+    } else {
+      trigger?.focus();
+    }
+  }, [isMobile]);
+
+  const handleToggleMotion = useCallback(() => {
+    if (!reducedMotion) {
+      setManuallyPaused((prev) => !prev);
+    }
+  }, [reducedMotion]);
+
   return (
-    <div className="page">
-      <a className="skip-link" href="#main">Skip to content</a>
-      <span className="page-rule page-rule-left" aria-hidden="true" />
-      <span className="page-rule page-rule-right" aria-hidden="true" />
-      <SiteHeader />
+    <>
+      <div ref={frameRef} className={`frame${menuOpen ? ' menu-open' : ''}`} id="frame">
+        <ArtboardGuides />
 
-      <main id="main">
-        <section className="hero">
-          <div className="hero-copy">
-            <p className="eyebrow">HEDERA TESTNET / BUILD PREVIEW</p>
-            <h1>
-              <span className="h1-line">Lock your costs.</span>
-              <span className="h1-line h1-accent">Keep your margin.</span>
-            </h1>
-            <p className="hero-body">
-              Your agent charges a fixed price. Its inference bill doesn&rsquo;t. Hedgent is
-              designed to hedge that exposure with a bounded position on Hedera.
-            </p>
-            <div className="hero-ctas">
-              <a className="btn btn-primary" href="#protocol">See how it works</a>
-              <Link className="btn btn-ghost" to="/proof/demo">View proof status</Link>
-            </div>
-          </div>
-          <div className="hero-art">
-            <MarketIllustration />
-          </div>
-        </section>
+        <div className="fold">
+          <SiteHeader
+            menuOpen={menuOpen}
+            menuRef={menuRef}
+            toggleRef={toggleRef}
+            onToggleMenu={toggleMenu}
+            onOpenPanel={handleOpenPanel}
+          />
 
-        <section className="protocol-strip" id="protocol" aria-label="How the protocol works">
-          {steps.map((s) => (
-            <article className="step" key={s.num}>
-              <p className="step-num">{s.num}</p>
-              <h2 className="step-title">{s.title}</h2>
-              <p className="step-body">{s.body}</p>
-            </article>
-          ))}
-        </section>
+          <HeroSection inert={menuOpen} onOpenPanel={handleOpenPanel} />
 
-        <section className="market-section" id="market">
-          <p className="eyebrow">THE MARKET</p>
-          <h2>Complementary payouts, bounded by construction.</h2>
-          <div className="market-grid">
-            <p>
-              The planned market mints one LONG and one SHORT claim for every test USDC deposited.
-              Their payouts add up to the collateral at settlement. There is no leverage or forced
-              liquidation.
-            </p>
-            <p>
-              Your actual inference bill can move differently from the settlement benchmark.
-              That gap is <strong>basis risk</strong>: the hedge may not cover the whole increase,
-              and you can lose what you paid for the position.
-            </p>
-          </div>
-        </section>
-      </main>
+          <VideoShowcase paused={motionPaused} inert={menuOpen} />
+        </div>
 
-      <footer className="site-footer">
-        <nav aria-label="Footer">
-          <Link to="/proof/demo">Proof status</Link>
-          <Link to="/books">Books</Link>
-          <a href="https://github.com/nesu-code/Hedgent" rel="noreferrer">GitHub</a>
-        </nav>
-        <p className="footer-note">
-          Scaffold preview — no live market, no payments, no wallet integration.
-        </p>
-      </footer>
-    </div>
+        <div className="sections">
+          <ArchitectureSection inert={menuOpen} onOpenPanel={handleOpenPanel} />
+
+          <PayoffExplorerSection inert={menuOpen} onOpenPanel={handleOpenPanel} />
+
+          <ProtocolSpecsSection inert={menuOpen} />
+
+          <ClosingCtaSection inert={menuOpen} onOpenPanel={handleOpenPanel} />
+        </div>
+
+        <SiteFooter
+          motionPaused={motionPaused}
+          reducedMotion={reducedMotion}
+          inert={menuOpen}
+          onToggleMotion={handleToggleMotion}
+        />
+      </div>
+
+      <InfoPanel activePanel={activePanel} onClose={handleClosePanel} />
+    </>
   );
 }
