@@ -16,12 +16,12 @@ function order(run: HedgeRun): { label: string; tone: string; href: string | nul
   return { label: 'No order', tone: '', href: null };
 }
 
-/** One row per agent hedge run: decision, guardrail verdict, order, and the x402 data purchase behind it. */
+/** One row per agent hedge run: decision, guardrail verdict, order, and the x402 payments behind it (inference and, when bought, the index snapshot). */
 export default function AgentRuns({ runs }: { runs: HedgeRun[] }) {
   return (
     <div className="tbl-wrap">
       <table className="tbl num agents-tbl">
-        <thead><tr><th>Run</th><th>Decision</th><th>Guardrail</th><th>Order</th><th>x402 data purchase</th></tr></thead>
+        <thead><tr><th>Run</th><th>Decision</th><th>Guardrail</th><th>Order</th><th>x402 payments</th></tr></thead>
         <tbody>
           {runs.map((r) => {
             const g = guardrail(r);
@@ -49,12 +49,17 @@ export default function AgentRuns({ runs }: { runs: HedgeRun[] }) {
                 <td>
                   {r.payment ? (
                     <>
-                      <span>${formatMicros(r.payment.debitedMicros)} USDC</span>
+                      <span>${formatMicros(r.payment.debitedMicros)} USDC</span> <span className="muted">inference</span>
                       <div className="muted agents-sub">
                         {r.payment.inputTokens ?? '?'} in / {r.payment.outputTokens ?? '?'} out · <ExtLink href={r.payment.hashscanUrl}>receipt</ExtLink>
                       </div>
                     </>
-                  ) : <span className="dim">No purchase on record</span>}
+                  ) : <span className="dim">No inference payment on record</span>}
+                  {r.dataPurchase ? (
+                    <div className="agents-sub">
+                      <span>${formatMicros(r.dataPurchase.debitedMicros)} USDC</span> <span className="muted">index snapshot · <ExtLink href={r.dataPurchase.hashscanUrl}>receipt</ExtLink></span>
+                    </div>
+                  ) : <div className="dim agents-sub">No snapshot purchase</div>}
                 </td>
               </tr>
             );

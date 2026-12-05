@@ -68,6 +68,13 @@ export interface HedgeRun {
     outputTokens: number | null;
     consensusTimestamp: string | null;
   } | null;
+  /** Index snapshot the agent bought over x402 before deciding; absent on older runs. */
+  dataPurchase?: {
+    transactionId: string;
+    hashscanUrl: string | null;
+    debitedMicros: string;
+    evidenceHash: string;
+  } | null;
   decision: {
     side: string;
     reason: string;
