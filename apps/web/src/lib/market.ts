@@ -1,16 +1,27 @@
 /** Display helpers shared by the trading UI. Pure functions of API data. */
-import type { ClaimSide, Market } from './api';
+import type { ClaimSide, Market, SpotKind } from './api';
 import { longPayoutUsd } from './format';
 
 export const SPREAD = 0.02;
 
+const SPOT_NAMES: Record<SpotKind, { name: string; ticker: string }> = {
+  'hbar-usd': { name: 'HBAR / USD', ticker: 'HBAR' },
+  'btc-usd': { name: 'BTC / USD', ticker: 'BTC' },
+  'eth-usd': { name: 'ETH / USD', ticker: 'ETH' },
+  'paxg-usd': { name: 'Gold (PAXG / USD)', ticker: 'GOLD' },
+};
+
+const spotKind = (m: Market): SpotKind | null => (m.underlying && m.underlying.kind in SPOT_NAMES ? (m.underlying.kind as SpotKind) : null);
+
 export function marketName(m: Market): string {
-  if (m.underlying?.kind === 'hbar-usd') return 'HBAR / USD';
+  const k = spotKind(m);
+  if (k) return SPOT_NAMES[k].name;
   return m.underlying?.kind === 'gpu' ? 'H100 GPU-hour' : 'AI cost index';
 }
 
 export function marketTicker(m: Market): string {
-  if (m.underlying?.kind === 'hbar-usd') return 'HBAR';
+  const k = spotKind(m);
+  if (k) return SPOT_NAMES[k].ticker;
   return m.underlying?.kind === 'gpu' ? 'H100' : 'AICOST';
 }
 

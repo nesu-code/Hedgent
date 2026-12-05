@@ -96,7 +96,7 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
       {tab === 'info' && (
         <dl className="info">
           <div><dt>Market</dt><dd>{marketName(market)} <span className="dim">({market.seriesId})</span></dd></div>
-          <div><dt>Underlying</dt><dd>{market.underlying ? (market.underlying.kind === 'hbar-usd' ? market.underlying.priceSku : market.underlying.kind === 'gpu' ? market.underlying.gpuSku : `${market.underlying.llmPercent}% ${market.underlying.modelSku} + ${100 - market.underlying.llmPercent}% ${market.underlying.gpuSku}`) : '—'}</dd></div>
+          <div><dt>Underlying</dt><dd>{market.underlying ? ('priceSku' in market.underlying ? market.underlying.priceSku : market.underlying.kind === 'gpu' ? market.underlying.gpuSku : `${market.underlying.llmPercent}% ${market.underlying.modelSku} + ${100 - market.underlying.llmPercent}% ${market.underlying.gpuSku}`) : '—'}</dd></div>
           <div><dt>Payout</dt><dd>LONG pays $0 at index ≤ {lower}, $1 at ≥ {upper}, linear between. SHORT pays the rest. Fully collateralized.</dd></div>
           <div><dt>Fair LONG / SHORT</dt><dd className="num">{claimPrice(market, 'LONG') === null ? '—' : `${usd(claimPrice(market, 'LONG') ?? 0, 3)} / ${usd(claimPrice(market, 'SHORT') ?? 0, 3)}`}</dd></div>
           <div><dt>Expiry</dt><dd>{formatUtc(market.expiry)} {market.status === 'open' && <span className="dim">({formatDuration(market.expiry - now)})</span>}</dd></div>
