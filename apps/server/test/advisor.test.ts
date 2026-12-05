@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import type { PaymentPayload } from '@x402/core/types';
 import { openState } from '../src/state/db.js';
 import { registerAdvisorRoutes } from '../src/payments/advisor.js';
+import { registerBooksRoutes } from '../src/payments/books.js';
 import { readSignedPayment, exactUsdcTerms } from '../src/payments/x402.js';
 import type { PaymentRail } from '../src/payments/rail.js';
 import type { AdvisorConfig } from '../src/config.js';
@@ -86,6 +87,7 @@ function setup(config: AdvisorConfig = noModel, writer?: RationaleWriter) {
   };
   const app = new Hono();
   registerAdvisorRoutes(app, db, config, 200n, rail, writer, () => now);
+  registerBooksRoutes(app, db, null, config);
   const confirmOk = (tx: string, payer: string, amountMicros = PRICE) => confirmFor.set(tx, { payerAccountId: payer, payeeAccountId: PAYEE, amountMicros });
   return { app, db, counts, confirmOk, snap };
 }
@@ -338,4 +340,61 @@ test('invalid model output inside a paid call falls back to the template', async
   const res = await app.request(post({ exposures: [GOOD] }, `${PAYER_A}|${TX_A}`));
   assert.equal(res.status, 200);
   assert.match((await res.json()).advice[0].rationale, /^LONG claims pay more/);
+});
+
+test('books: advice sales listed separately with distinct buyers, honest model cost, measured net only', async () => {
+  const writer: RationaleWriter = async (exposures) => ({ texts: exposures.map(() => 'ok'), usage: { inputTokens: 100, outputTokens: 20 } });
+  const { app, db, confirmOk } = setup(withModel, writer);
+  const books0 = await (await app.request('/v1/books')).json();
+  assert.equal(books0.adviceSales.saleCount, 0);
+  assert.equal(books0.adviceSales.totalMicros, '0');
+
+  confirmOk(TX_A, PAYER_A);
+  confirmOk(TX_B, PAYER_B);
+  assert.equal((await app.request(post({ exposures: [GOOD] }, `${PAYER_A}|${TX_A}`))).status, 200);
+  assert.equal((await app.request(post({ exposures: [GOOD] }, `${PAYER_B}|${TX_B}`))).status, 200);
+  assert.equal((await app.request(post({ exposures: [GOOD] }, `${PAYER_B}|${TX_B}`))).status, 200);
+  // Seller buying its own advice, and an unfulfilled row: neither counts.
+  db.prepare(
+    `INSERT INTO payments (tx_id, kind, resource_id, payer, payee, amount_micros, state, consensus_timestamp, fulfilled_at)
+     VALUES (?, 'advice', 'self', ?, ?, 50000, 'FULFILLED', '1699564800.000000999', 1)`
+  ).run('0.0.7162784-1699564800-000000009', PAYEE, PAYEE);
+  db.prepare(
+    `INSERT INTO payments (tx_id, kind, resource_id, payer, payee, amount_micros, state) VALUES (?, 'advice', 'pending', ?, ?, 50000, 'SETTLING')`
+  ).run('0.0.7162784-1699564800-000000008', PAYER_A, PAYEE);
+
+  const books = await (await app.request('/v1/books')).json();
+  const section = books.adviceSales;
+  assert.equal(books.sellerAccountId, PAYEE);
+  assert.equal(section.distinctBuyers, 2);
+  assert.equal(section.saleCount, 2);
+  assert.equal(section.totalMicros, '100000');
+  assert.deepEqual(section.sales.map((s: { payerAccountId: string }) => s.payerAccountId).sort(), [PAYER_A, PAYER_B]);
+  assert.match(section.sales[0].hashscanUrl, /^https:\/\/hashscan\.io\/testnet\/transaction\//);
+  assert.equal(section.sales[0].consensusTimestamp, '1699564800.000000123');
+  assert.equal(section.sales[0].inputTokens, 100);
+  assert.equal(section.modelUsage.costMicros, null);
+  assert.equal(section.modelUsage.note, 'model cost not metered by the provider');
+  assert.equal(section.modelUsage.inputTokens, 200);
+  assert.equal(section.modelUsage.outputTokens, 40);
+  assert.equal(section.modelUsage.salesWithModelUsage, 2);
+  assert.equal(books.netMeasured.independentRevenueMicros, '100000');
+  assert.equal(books.netMeasured.measuredInferenceCostMicros, '0');
+  assert.equal(books.netMeasured.netMicros, '100000');
+  assert.match(books.netMeasured.excludes, /not metered/);
+});
+
+test('books: unavailable without any seller configuration; template-served sales report no usage', async () => {
+  const app = new Hono();
+  registerBooksRoutes(app, openState(':memory:'), null, null);
+  assert.equal((await app.request('/v1/books')).status, 404);
+
+  const { app: app2, confirmOk } = setup();
+  confirmOk(TX_A, PAYER_A);
+  await app2.request(post({ exposures: [GOOD] }, `${PAYER_A}|${TX_A}`));
+  const section = (await (await app2.request('/v1/books')).json()).adviceSales;
+  assert.equal(section.saleCount, 1);
+  assert.equal(section.sales[0].inputTokens, null);
+  assert.equal(section.modelUsage.salesWithoutModelUsage, 1);
+  assert.equal(section.modelUsage.inputTokens, 0);
 });

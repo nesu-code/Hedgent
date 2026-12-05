@@ -16,10 +16,10 @@ import {
   type PaymentRow,
 } from '../state/db.js';
 import { readManifest, readSnapshot } from '../benchmark/store.js';
-import type { SnapshotSalesConfig } from '../config.js';
+import type { AdvisorConfig, SnapshotSalesConfig } from '../config.js';
 import { challengeHeaders, exactUsdcTerms, settlementHeaders } from './x402.js';
 import { defaultRail, type PaymentRail } from './rail.js';
-import { txLink } from '../chain/explorer.js';
+import { registerBooksRoutes } from './books.js';
 import { makePayerLimiter } from '../lib/payer-limiter.js';
 
 const HASH_RE = /^0x[0-9a-f]{64}$/;
@@ -48,7 +48,8 @@ export function registerSnapshotRoutes(
   app: Hono,
   db: DatabaseSync | null,
   config: SnapshotSalesConfig | null,
-  rail: PaymentRail = defaultRail
+  rail: PaymentRail = defaultRail,
+  advisor: AdvisorConfig | null = null
 ): void {
   const allowPurchase = makePayerLimiter(RATE_LIMIT_PER_MINUTE);
 
@@ -185,84 +186,7 @@ export function registerSnapshotRoutes(
     return c.json(artifactBody(round, snapshot.canonicalSnapshot, manifest, snapshot, final), 200);
   });
 
-  app.get('/v1/books', (c) => {
-    c.header('cache-control', 'no-store');
-    if (!db || !config) return c.json({ error: 'books_unavailable' }, 404);
-    const seller = config.payeeAccountId;
-
-    // Revenue: FULFILLED snapshot sales paid TO the seller.
-    const revenueRows = db
-      .prepare(
-        `SELECT tx_id, payer, amount_micros, consensus_timestamp, fulfilled_at FROM payments
-         WHERE kind = 'snapshot' AND state = 'FULFILLED' AND payee = ?`
-      )
-      .all(seller) as Record<string, unknown>[];
-
-    // Costs: confirmed-or-later inference payments debited BY the same seller
-    // account (the service is its own hedger). A consensus timestamp is required
-    // so every counted row is chain-confirmed.
-    const costRows = db
-      .prepare(
-        `SELECT tx_id, payee, amount_micros, consensus_timestamp, input_tokens, output_tokens FROM payments
-         WHERE kind = 'inference' AND state IN ('CONFIRMED','RUNNING','FULFILLED') AND payer = ?
-           AND consensus_timestamp IS NOT NULL`
-      )
-      .all(seller) as Record<string, unknown>[];
-
-    let revenueMicros = 0n;
-    const revenue = revenueRows.map((row) => {
-      const amount = BigInt(row.amount_micros as number | bigint);
-      revenueMicros += amount;
-      return {
-        transactionId: String(row.tx_id),
-        hashscanUrl: txLink(String(row.tx_id)),
-        payerAccountId: String(row.payer),
-        payeeAccountId: seller,
-        amountMicros: amount.toString(),
-        consensusTimestamp: String(row.consensus_timestamp),
-      };
-    });
-
-    let expenseMicros = 0n;
-    const expenses = costRows.map((row) => {
-      const amount = BigInt(row.amount_micros as number | bigint);
-      expenseMicros += amount;
-      return {
-        transactionId: String(row.tx_id),
-        hashscanUrl: txLink(String(row.tx_id)),
-        payerAccountId: seller,
-        payeeAccountId: String(row.payee),
-        amountMicros: amount.toString(),
-        inputTokens: row.input_tokens === null ? null : Number(row.input_tokens),
-        outputTokens: row.output_tokens === null ? null : Number(row.output_tokens),
-        consensusTimestamp: String(row.consensus_timestamp),
-      };
-    });
-
-    // Index data sales: FULFILLED snapshot sales from payers other than the
-    // seller account itself. Only public on-chain facts: payer account, amount,
-    // tx id, consensus time. Whether a payer is independent of the builder is
-    // not asserted here.
-    const sales = revenue.filter((r) => r.payerAccountId !== seller);
-    const indexDataSales = {
-      distinctBuyers: new Set(sales.map((r) => r.payerAccountId)).size,
-      saleCount: sales.length,
-      totalMicros: sales.reduce((sum, r) => sum + BigInt(r.amountMicros), 0n).toString(),
-      sales,
-    };
-
-    return c.json({
-      period: 'all-recorded',
-      scope: 'confirmed-testnet-usdc-only',
-      qualification: 'not-assessed',
-      sellerAccountId: seller,
-      revenueMicros: revenueMicros.toString(),
-      expenseMicros: expenseMicros.toString(),
-      revenue,
-      indexDataSales,
-      expenses,
-    });
-  });
+  registerBooksRoutes(app, db, config, advisor);
 }
 
 function artifactBody(
