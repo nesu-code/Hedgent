@@ -12,7 +12,8 @@
     "pay:inference": "tsx src/cli/pay-inference.ts",
     "publish:index": "tsx src/cli/publish-index.ts",
     "market": "tsx src/cli/market.ts",
-    "quote": "tsx src/cli/quote.ts"
+    "quote": "tsx src/cli/quote.ts",
+    "sim:e2e": "tsx src/sim/e2e.ts"
   },
   "dependencies": {
     "@hedgent/shared": "workspace:*",
