@@ -1,7 +1,26 @@
 # Executable hedge + settlement (private operator commands)
 
-One-shot testnet hedge lifecycle. Every command is operator-invoked; there is
-no automatic seller, agent loop, or retry anywhere.
+Testnet hedge lifecycle. The commands below are the audited one-shot steps. The
+autonomous loop (`pnpm --filter @hedgent/server agent`) runs them on a schedule:
+per open market it fetches quotes, keeps a USDC allowance capped at one order,
+pays x402 inference, then runs `market hedge` and `market reconcile`. It adds no
+new way to move funds, so every guard below still applies. Nothing retries a
+fill or a payment blindly, and nothing auto-sells.
+
+## How the agent decides
+
+1. **Signals** (`signals.ts`): from the anchored index history, the band, the
+   clock and the quotes on offer it computes band position, trend, step
+   volatility, time to expiry, fair value per claim and each quote's edge over
+   fair. Pure functions, no I/O.
+2. **Decision** (`decision.ts`): the model sees only those public signals and
+   returns `{side, reason}` with side `LONG`, `SHORT` or `HOLD`. A quote priced well
+   above fair is a poor hedge, so HOLD is a first-class answer.
+3. **Sizing** (`policy.ts`): deterministic integer math, never the model. The
+   paid inference bill times `HEDGE_RISK_BPS`, capped by per-order spend, the
+   series budget, wallet balance, quote size and maker inventory.
+4. **Anchor then act**: the exact `{side, units}` is anchored on HCS before the
+   fill; if any input moves in between, the run is rejected.
 
 ## Configuration
 
