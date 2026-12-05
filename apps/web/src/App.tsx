@@ -1,14 +1,16 @@
-import { Routes, Route } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
-import StatusPage from './pages/StatusPage';
+import Dashboard from './pages/Dashboard';
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/proof/:seriesId" element={<StatusPage kind="proof" />} />
-      <Route path="/books" element={<StatusPage kind="books" />} />
-      <Route path="*" element={<StatusPage kind="not-found" />} />
-    </Routes>
+    <MotionConfig reducedMotion="user">
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/app" element={<Dashboard />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </MotionConfig>
   );
 }

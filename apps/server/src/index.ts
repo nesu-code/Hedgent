@@ -42,7 +42,7 @@ app.use('/*', serveStatic({ root: webDist }));
 
 // HTML fallback only for exact known page patterns: /, /proof/<id>, /books.
 const isPageRoute = (p: string) =>
-  p === '/' || p === '/books' || /^\/proof\/[^/]+$/.test(p);
+  p === '/' || p === '/app' || p === '/books' || /^\/proof\/[^/]+$/.test(p);
 
 app.use('/*', async (c, next) => {
   if ((c.req.method === 'GET' || c.req.method === 'HEAD') && isPageRoute(c.req.path)) {
