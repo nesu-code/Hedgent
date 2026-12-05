@@ -175,6 +175,37 @@ test('closed mode is unchanged: only the allowlisted buyer, others get 403', asy
   assert.equal((await closed.app.request(get(closed.round, `${PAYER_A}|${TX_A}`))).status, 200);
 });
 
+test('books: indexDataSales lists distinct external payers with totals', async () => {
+  const { app, round, confirmOk } = setup();
+  confirmOk(TX_A, PAYER_A);
+  confirmOk(TX_B, PAYER_B);
+  await app.request(get(round, `${PAYER_A}|${TX_A}`));
+  await app.request(get(round, `${PAYER_B}|${TX_B}`));
+  await app.request(get(round, `${PAYER_B}|${TX_B}`));
+  const books = await (await app.request(new Request('http://localhost/v1/books'))).json();
+  const section = books.indexDataSales;
+  assert.equal(section.distinctBuyers, 2);
+  assert.equal(section.saleCount, 2);
+  assert.equal(section.totalMicros, '200000');
+  assert.deepEqual(section.sales.map((s: { payerAccountId: string }) => s.payerAccountId).sort(), [PAYER_A, PAYER_B]);
+  assert.deepEqual(Object.keys(section.sales[0]).sort(), ['amountMicros', 'consensusTimestamp', 'hashscanUrl', 'payeeAccountId', 'payerAccountId', 'transactionId']);
+  assert.match(section.sales[0].hashscanUrl, /^https:\/\/hashscan\.io\/testnet\/transaction\//);
+  assert.equal(books.revenueMicros, '200000');
+});
+
+test('books: seller-as-payer sales are excluded from indexDataSales; empty ledger reports zero', async () => {
+  const { app, db, round } = setup();
+  const empty = await (await app.request(new Request('http://localhost/v1/books'))).json();
+  assert.deepEqual(empty.indexDataSales, { distinctBuyers: 0, saleCount: 0, totalMicros: '0', sales: [] });
+  db.prepare(
+    `INSERT INTO payments (tx_id, kind, resource_id, payer, payee, amount_micros, state, consensus_timestamp, fulfilled_at)
+     VALUES (?, 'snapshot', ?, ?, ?, 100000, 'FULFILLED', '1699564800.000000123', 1)`
+  ).run(TX_A, `${round}:${PAYEE}`, PAYEE, PAYEE);
+  const books = await (await app.request(new Request('http://localhost/v1/books'))).json();
+  assert.equal(books.indexDataSales.distinctBuyers, 0);
+  assert.equal(books.revenue.length, 1);
+});
+
 test('config: open mode needs payee, price and origin; buyer id is optional and forbidden', () => {
   const base = { HEDGENT_PUBLIC_ORIGIN: 'http://localhost:3001' };
   const open = resolveSnapshotSalesConfig({ ...base, SNAPSHOT_OPEN: 'true', SNAPSHOT_PAYEE_ID: PAYEE, SNAPSHOT_PRICE_MICROS: '100000' });

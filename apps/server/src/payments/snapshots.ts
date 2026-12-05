@@ -259,6 +259,18 @@ export function registerSnapshotRoutes(
       };
     });
 
+    // Index data sales: FULFILLED snapshot sales from payers other than the
+    // seller account itself. Only public on-chain facts: payer account, amount,
+    // tx id, consensus time. Whether a payer is independent of the builder is
+    // not asserted here.
+    const sales = revenue.filter((r) => r.payerAccountId !== seller);
+    const indexDataSales = {
+      distinctBuyers: new Set(sales.map((r) => r.payerAccountId)).size,
+      saleCount: sales.length,
+      totalMicros: sales.reduce((sum, r) => sum + BigInt(r.amountMicros), 0n).toString(),
+      sales,
+    };
+
     return c.json({
       period: 'all-recorded',
       scope: 'confirmed-testnet-usdc-only',
@@ -267,6 +279,7 @@ export function registerSnapshotRoutes(
       revenueMicros: revenueMicros.toString(),
       expenseMicros: expenseMicros.toString(),
       revenue,
+      indexDataSales,
       expenses,
     });
   });
