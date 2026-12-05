@@ -7,3 +7,4 @@ contracts/broadcast/
 .env.*
 !.env.example
 .DS_Store
+/data/

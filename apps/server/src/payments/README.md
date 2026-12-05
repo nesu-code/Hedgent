@@ -1,5 +1,60 @@
-# payments
+# Payments (server-internal)
 
-`hedera-settlement.ts` — strict read-only confirmation that a Hedera x402 settlement payment reached consensus on testnet, verified against the fixed public Mirror Node. No signing, no settling, no state, no user-supplied URLs.
+Scope: strict read-only settlement confirmation plus the private x402-paid
+inference route. Nothing here performs deployments or broadcasts outside the
+x402 facilitator flow, and no public unsigned endpoint exists.
 
-Scope: confirms a payment happened exactly as expected — nothing more. It does not prove fulfillment, x402 provenance of the request, or uniqueness against a job. The caller must bind the transaction ID against a trusted expected quote/job and deduplicate before using it for sizing decisions.
+## Files
+
+- `hedera-settlement.ts` — read-only Mirror Node confirmation of one exact
+  USDC transfer. Confirms *payment only*: not fulfillment, not x402 origin,
+  not uniqueness against a job. Callers must bind it to a trusted expected
+  quote/job and deduplicate before use.
+- `x402.ts` — v2 wire helpers: exact terms, challenge/response headers,
+  strict payload parsing (server-validated terms are reconstructed, never
+  caller-forwarded), facilitator verify/settle, and `signChallenge` for the
+  buyer side. The payload's resource URL is wire metadata, **not** a
+  signature binding — access control is the bearer token plus the configured
+  payer account.
+- `inference.ts` — `POST /v1/inference/:jobId` state machine
+  (SETTLING → CONFIRMED → RUNNING → FULFILLED). Replay of a known payment
+  reads local state first and never depends on the facilitator.
+
+## Configuration
+
+Route activates only when an `INFERENCE_*` key (`INFERENCE_ROUTE_TOKEN`,
+`INFERENCE_PRICE_MICROS`, `INFERENCE_PAYEE_ID`, `INFERENCE_PAYER_ID`,
+`INFERENCE_MODEL`) is set; once activated, all seven variables are required
+including the shared `OPENAI_API_KEY` (server-only; the CLI never sees it)
+and `HEDGENT_PUBLIC_ORIGIN`. `HEDGENT_DB_PATH` overrides the SQLite path.
+
+## Paying for a job (private CLI)
+
+```sh
+uuidgen | tr 'A-Z' 'a-z'   # generate and lowercase a job id once
+pnpm --filter @hedgent/server pay:inference <lowercase-uuid>
+```
+
+Required env: `HEDGENT_PUBLIC_ORIGIN`, `INFERENCE_ROUTE_TOKEN`,
+`INFERENCE_PAYER_ID`, `INFERENCE_PAYEE_ID`, `INFERENCE_PRICE_MICROS`,
+`HEDGER_PRIVATE_KEY`; optional `HEDGENT_SIGNATURE_DIR`.
+
+Retry semantics:
+
+- Before the first signed POST, the exact payment signature is written to
+  `<signature-dir>/<jobId>.payment-signature` with mode `0o600` (directory
+  `0o700`, default: `signatures/` next to the state DB).
+- Every rerun reuses those exact bytes. If the stored signature no longer
+  matches the current terms (price, payee, asset), the CLI aborts — it will
+  never regenerate a different payment for the same job.
+- A `202`, timeout, or any non-200 means stop and reconcile: rerun the same
+  command with the same job id. A confirmed-but-stuck job stays RUNNING and
+  requires operator reconciliation — it must not be reused for hedge sizing.
+- Paid signature artifacts are never deleted automatically; remove them only
+  as a deliberate operator action.
+
+## Economics
+
+The x402 per-job price is what the buyer pays this service — it is not the
+upstream provider's separate fee. Spend is booked only when the payment is
+confirmed on chain; provider failures never mint usage or refunds.
