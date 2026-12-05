@@ -3,6 +3,7 @@
 ## Commit rules (ETHGlobal reviews history)
 - Commit every change as soon as it works. One logical change per commit; never batch unrelated work.
 - Conventional commits (`feat(scope): …`, `fix(scope): …`, `docs: …`, `build(scope): …`).
+- Author is the repo owner only. **Never add AI attribution to commits**: no `Co-Authored-By` trailers for agents and no "Generated with …" lines.
 - Before committing, check every branch/worktree for uncommitted work: `git worktree list`, `git status`, `git stash list`.
 - Never commit `.env`, `data/`, `signatures/`, or `apps/server/:memory:*`.
 
