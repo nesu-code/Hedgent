@@ -32,8 +32,8 @@ export const GLOSSARY = {
   },
   band: {
     label: 'Band',
-    short: 'The price range a market pays across. LONG starts paying above the bottom price and pays $1 at the top price.',
-    long: 'If the band is $2.06 to $3.43 an hour, LONG pays $0 at $2.06 or less and $1 at $3.43 or more. SHORT is the other way round.',
+    short: 'The price range a market pays across. A Rises claim starts paying above the bottom price and pays $1 at the top price.',
+    long: 'If the band is $2.06 to $3.43 an hour, a Rises claim pays $0 at $2.06 or less and $1 at $3.43 or more. A Falls claim is the other way round.',
   },
   expiry: {
     label: 'Expiry',
@@ -41,26 +41,26 @@ export const GLOSSARY = {
   },
   claim: {
     label: 'Claim',
-    short: 'A token that pays between $0 and $1 in USDC after the market ends. Each market has LONG and SHORT claims.',
+    short: 'A token that pays between $0 and $1 in USDC after the market ends. Each market has Rises and Falls claims (also called LONG and SHORT).',
   },
   long: {
-    label: 'LONG',
-    short: 'Pays more if the price ends HIGH. Useful if your own costs rise with it, since it offsets the extra bill.',
-    long: 'A LONG claim pays $0 at or below the band bottom, $1 at or above the top, and scales in between. If you rent GPUs and prices jump, LONG pays you back.',
+    label: 'Price rises',
+    short: 'Also called LONG. Pays more if the price ends HIGH. Useful if your own costs rise with it, since it offsets the extra bill.',
+    long: 'A Rises claim pays $0 at or below the band bottom, $1 at or above the top, and scales in between. If you rent GPUs and prices jump, it pays you back.',
   },
   short: {
-    label: 'SHORT',
-    short: 'Pays more if the price ends LOW. It pays whatever LONG does not, so the two always add up to $1.',
-    long: 'If the final price sits halfway through the band, LONG pays $0.50 and SHORT pays $0.50. At the band top SHORT pays $0.',
+    label: 'Price falls',
+    short: 'Also called SHORT. Pays more if the price ends LOW. It pays whatever a Rises claim does not, so the two always add up to $1.',
+    long: 'If the final price sits halfway through the band, Rises pays $0.50 and Falls pays $0.50. At the band top Falls pays $0.',
   },
   pairRule: {
-    label: '1 LONG + 1 SHORT = $1',
-    short: 'Together the two sides always redeem for exactly $1, whatever the index does. That is why every claim is fully backed.',
+    label: '1 Rises + 1 Falls = $1',
+    short: 'Together the two sides (LONG and SHORT) always redeem for exactly $1, whatever the index does. That is why every claim is fully backed.',
   },
   fairValue: {
     label: 'Fair value',
     short: 'What a claim would pay if the market ended right now at the current price. A reference price, not a guarantee.',
-    long: 'Example: with the price halfway through the band, LONG fair value is $0.50. The price will probably move before expiry.',
+    long: 'Example: with the price halfway through the band, the Rises fair value is $0.50. The price will probably move before expiry.',
   },
   quote: {
     label: 'Quote',
@@ -100,13 +100,13 @@ export const GLOSSARY = {
   },
   mintPair: {
     label: 'Mint pair',
-    short: 'Lock $1 USDC to create 1 LONG and 1 SHORT. Keep both, or sell one side and keep the other.',
+    short: 'Lock $1 USDC to create 1 Rises (LONG) and 1 Falls (SHORT) claim. Keep both, or sell one side and keep the other.',
     long: 'Holding both sides always redeems for $1, so minting is a way to get claims without buying a quote.',
   },
   redeem: {
     label: 'Redeem',
     short: 'After settlement, swap your claims for USDC at their final payout.',
-    long: 'If LONG settled at $0.80 and you hold 5, redeeming returns $4.00.',
+    long: 'If Rises settled at $0.80 and you hold 5, redeeming returns $4.00.',
   },
   settlement: {
     label: 'Settlement',
@@ -175,11 +175,11 @@ export const GLOSSARY = {
   },
   positions: {
     label: 'Positions',
-    short: 'The LONG and SHORT claims your wallet holds, with their current value or final payout.',
+    short: 'The Rises (LONG) and Falls (SHORT) claims your wallet holds, with their current value or final payout.',
   },
   activity: {
     label: 'Activity',
-    short: 'Recent purchases in this market: when, which side, how many claims, and at what price.',
+    short: 'Recent purchases in this market: when, which side (Rises or Falls), how many claims, and at what price.',
   },
   marketInfo: {
     label: 'Market info',
