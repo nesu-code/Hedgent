@@ -1,7 +1,7 @@
 /**
  * Operator CLI: create and list a tradable market.
  *
- *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>]
+ *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
  *
@@ -40,7 +40,9 @@ async function main(): Promise<void> {
   const kind = flag('kind') ?? 'h100';
   if (kind !== 'h100' && kind !== 'llm') fail('--kind must be h100 or llm');
   const seriesId = flag('series') ?? `${kind}-${Math.floor(Date.now() / 1000)}`;
-  const base = { seriesId, durationSeconds: duration, makerPairs: BigInt(intFlag('pairs', 5)) };
+  // Time after expiry in which the keeper must settle; longer markets deserve a longer safety margin.
+  const settleWindowSeconds = intFlag('settle-window', duration >= 86_400 ? 86_400 : 1200);
+  const base = { seriesId, durationSeconds: duration, makerPairs: BigInt(intFlag('pairs', 5)), settleWindowSeconds };
 
   let spec: CreateMarketInput;
   if (kind === 'h100') {

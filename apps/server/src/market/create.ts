@@ -58,6 +58,7 @@ export interface CreateMarketKeys {
 }
 
 export const BASELINE_INDEX_E6 = 100_000_000n;
+const MAX_WINDOW_SECONDS = 86_400;
 
 /** Symmetric band around the baseline, e.g. pct=20 → 80–120. */
 export function bandAround(pct: number): { lowerE6: bigint; upperE6: bigint } {
@@ -107,8 +108,9 @@ export async function createMarket(
     baselineOutputRateMicros: input.reading.outputRateMicros,
     baselineGpuHourlyMicros: input.reading.gpuHourlyMicros,
     expiry,
-    observationWindowSeconds: Math.min(600, settleWindow),
-    maxAgeSeconds: Math.max(1800, input.durationSeconds + settleWindow),
+    // Long markets get up to an hour to observe after expiry; the manifest caps both windows at a day.
+    observationWindowSeconds: Math.min(settleWindow >= 7200 ? 3600 : 600, settleWindow),
+    maxAgeSeconds: Math.min(MAX_WINDOW_SECONDS, Math.max(1800, input.durationSeconds + settleWindow)),
     lowerE6: input.lowerE6.toString(),
     upperE6: input.upperE6.toString(),
   });
