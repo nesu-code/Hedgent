@@ -19,7 +19,7 @@ import { readManifest, readSnapshot } from '../benchmark/store.js';
 import type { AdvisorConfig, SnapshotSalesConfig } from '../config.js';
 import { challengeHeaders, exactUsdcTerms, settlementHeaders } from './x402.js';
 import { defaultRail, type PaymentRail } from './rail.js';
-import { registerBooksRoutes } from './books.js';
+import { parseBuilderAccounts, registerBooksRoutes } from './books.js';
 import { makePayerLimiter } from '../lib/payer-limiter.js';
 
 const HASH_RE = /^0x[0-9a-f]{64}$/;
@@ -186,7 +186,7 @@ export function registerSnapshotRoutes(
     return c.json(artifactBody(round, snapshot.canonicalSnapshot, manifest, snapshot, final), 200);
   });
 
-  registerBooksRoutes(app, db, config, advisor);
+  registerBooksRoutes(app, db, config, advisor, parseBuilderAccounts(process.env));
 }
 
 function artifactBody(

@@ -196,7 +196,7 @@ test('books: indexDataSales lists distinct external payers with totals', async (
 test('books: seller-as-payer sales are excluded from indexDataSales; empty ledger reports zero', async () => {
   const { app, db, round } = setup();
   const empty = await (await app.request(new Request('http://localhost/v1/books'))).json();
-  assert.deepEqual(empty.indexDataSales, { distinctBuyers: 0, saleCount: 0, totalMicros: '0', sales: [] });
+  assert.deepEqual(empty.indexDataSales, { distinctBuyers: 0, saleCount: 0, totalMicros: '0', sales: [], builderOwned: { distinctBuyers: 0, saleCount: 0, totalMicros: '0' } });
   db.prepare(
     `INSERT INTO payments (tx_id, kind, resource_id, payer, payee, amount_micros, state, consensus_timestamp, fulfilled_at)
      VALUES (?, 'snapshot', ?, ?, ?, 100000, 'FULFILLED', '1699564800.000000123', 1)`

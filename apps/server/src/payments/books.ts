@@ -1,7 +1,8 @@
 /**
  * GET /v1/books: the seller ledger. Only public on-chain facts plus recorded
- * model usage. Independence of a buyer from the builder is never asserted: the
- * ledger can only exclude the seller account itself.
+ * model usage. A buyer counts as independent only when the operator has declared the
+ * builder's own accounts (BUILDER_ACCOUNT_IDS); without that declaration the ledger can
+ * only exclude the seller account itself and says so (`builderAccountsConfigured: false`).
  */
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
@@ -14,11 +15,27 @@ function sumMicros(rows: { amountMicros: string }[]): bigint {
   return rows.reduce((sum, r) => sum + BigInt(r.amountMicros), 0n);
 }
 
+/** Builder-owned account ids from BUILDER_ACCOUNT_IDS (comma separated 0.0.<id>); invalid entries are a boot error. */
+export function parseBuilderAccounts(env: NodeJS.ProcessEnv): Set<string> {
+  const raw = env.BUILDER_ACCOUNT_IDS?.trim();
+  if (!raw) return new Set();
+  const ids = raw.split(',').map((v) => v.trim()).filter(Boolean);
+  for (const id of ids) if (!/^0\.0\.[1-9]\d*$/.test(id)) throw new Error(`BUILDER_ACCOUNT_IDS has an invalid account id: ${id}`);
+  return new Set(ids);
+}
+
+const summarize = (rows: { payerAccountId: string; amountMicros: string }[]) => ({
+  distinctBuyers: new Set(rows.map((r) => r.payerAccountId)).size,
+  saleCount: rows.length,
+  totalMicros: sumMicros(rows).toString(),
+});
+
 export function registerBooksRoutes(
   app: Hono,
   db: DatabaseSync | null,
   snapshotConfig: SnapshotSalesConfig | null,
-  advisorConfig: AdvisorConfig | null
+  advisorConfig: AdvisorConfig | null,
+  builderAccounts: ReadonlySet<string> = new Set()
 ): void {
   app.get('/v1/books', (c) => {
     c.header('cache-control', 'no-store');
@@ -77,12 +94,12 @@ export function registerBooksRoutes(
     });
 
     // Index data sales: FULFILLED snapshot sales from payers other than the seller.
-    const sales = revenue.filter((r) => r.payerAccountId !== seller);
+    const nonSeller = revenue.filter((r) => r.payerAccountId !== seller);
+    const sales = nonSeller.filter((r) => !builderAccounts.has(r.payerAccountId));
     const indexDataSales = {
-      distinctBuyers: new Set(sales.map((r) => r.payerAccountId)).size,
-      saleCount: sales.length,
-      totalMicros: sumMicros(sales).toString(),
+      ...summarize(sales),
       sales,
+      builderOwned: summarize(nonSeller.filter((r) => builderAccounts.has(r.payerAccountId))),
     };
 
     // Advice sales: FULFILLED hedge-plan sales paid TO the advisor payee by
@@ -97,7 +114,7 @@ export function registerBooksRoutes(
              AND consensus_timestamp IS NOT NULL ORDER BY fulfilled_at, tx_id`
         )
         .all(advisorConfig.payeeAccountId, advisorConfig.payeeAccountId) as Row[];
-      const list = rows.map((row) => ({
+      const everyAdviceSale = rows.map((row) => ({
         transactionId: String(row.tx_id),
         hashscanUrl: txLink(String(row.tx_id)),
         payerAccountId: String(row.payer),
@@ -107,11 +124,11 @@ export function registerBooksRoutes(
         inputTokens: row.input_tokens === null ? null : Number(row.input_tokens),
         outputTokens: row.output_tokens === null ? null : Number(row.output_tokens),
       }));
+      const list = everyAdviceSale.filter((r) => !builderAccounts.has(r.payerAccountId));
       const metered = list.filter((s) => s.inputTokens !== null && s.outputTokens !== null);
       adviceSales = {
-        distinctBuyers: new Set(list.map((r) => r.payerAccountId)).size,
-        saleCount: list.length,
-        totalMicros: sumMicros(list).toString(),
+        ...summarize(list),
+        builderOwned: summarize(everyAdviceSale.filter((r) => builderAccounts.has(r.payerAccountId))),
         // Honest cost side: token counts are recorded, a price per token is not
         // known to this server, so no model cost in USDC is stated.
         modelUsage: {
@@ -132,6 +149,7 @@ export function registerBooksRoutes(
     const independentMicros = sumMicros(sales) + (adviceSales ? BigInt(adviceSales.totalMicros) : 0n);
     const netMeasured = {
       independentRevenueMicros: independentMicros.toString(),
+      builderAccountsConfigured: builderAccounts.size > 0,
       measuredInferenceCostMicros: expenseMicros.toString(),
       netMicros: (independentMicros - expenseMicros).toString(),
       excludes: 'model usage not metered by the provider, HBAR fees, builder funding',
@@ -140,7 +158,7 @@ export function registerBooksRoutes(
     return c.json({
       period: 'all-recorded',
       scope: 'confirmed-testnet-usdc-only',
-      qualification: 'not-assessed',
+      qualification: builderAccounts.size > 0 ? 'declared-builder-accounts-excluded' : 'not-assessed',
       sellerAccountId: seller,
       revenueMicros: revenueMicros.toString(),
       expenseMicros: expenseMicros.toString(),
