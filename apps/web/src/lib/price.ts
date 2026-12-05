@@ -65,9 +65,9 @@ export function payoutSentence(m: Market, side: ClaimSide): string {
   return `You are betting ${subject(m, side)}. If the final ${what} is ${full}, each claim pays $1; at ${mid} it pays $0.50; at ${none} it pays $0.`;
 }
 
-/** The band rule from LONG's view, e.g. "LONG pays $0 if BTC ends at or below $37,103, $1 at or above $50,198 ...". */
+/** The band rule from the Rises side, e.g. "Rises pays $0 if BTC ends at or below $37,103, $1 at or above $50,198 ...". */
 export function bandRule(m: Market): string {
   const { lower, upper } = band(m);
   const t = priceOf(m) ? marketTicker(m) : 'the index';
-  return `LONG pays $0 if ${t} ends at or below ${fmtLevel(m, lower)}, $1 at or above ${fmtLevel(m, upper)}, and scales in between. SHORT pays the rest.`;
+  return `Rises pays $0 if ${t} ends at or below ${fmtLevel(m, lower)}, $1 at or above ${fmtLevel(m, upper)}, and scales in between. Falls pays the rest.`;
 }

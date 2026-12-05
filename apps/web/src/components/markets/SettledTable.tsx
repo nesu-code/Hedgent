@@ -18,7 +18,7 @@ export default function SettledTable({ markets }: { markets: Market[] }) {
   return (
     <div className="t-frame mk-table-wrap">
       <table className="tbl mk-table">
-        <thead><tr><th>Market</th><th>Ended</th><th>Final price</th><th>Paid out (LONG / SHORT)</th><th>Contract</th></tr></thead>
+        <thead><tr><th>Market</th><th>Ended</th><th>Final price</th><th>Paid out (Rises / Falls)</th><th>Contract</th></tr></thead>
         <tbody>
           {markets.map((m) => {
             const s = STATUS[m.status];

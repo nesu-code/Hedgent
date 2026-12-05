@@ -17,7 +17,7 @@ function series(points: Point[]): Point[] {
 }
 
 /**
- * Claim prices over time. Lines: fair value of LONG and SHORT at each anchored
+ * Claim prices over time. Lines: fair value of the Rises (LONG) and Falls (SHORT) sides at each anchored
  * index (the payout if the market settled then). Dots: actual fills on chain.
  * The last fair value is extended to `now` (or settlement) so a sparse index
  * still reads as a line.
@@ -51,10 +51,10 @@ export default function MarketChart({ market, history, trades, now, loading = fa
     refs.current = {
       chart,
       lines: [
-        line(COLORS.long, 'LONG fair'),
-        line(COLORS.short, 'SHORT fair'),
-        line(COLORS.long, 'LONG fills', true),
-        line(COLORS.short, 'SHORT fills', true),
+        line(COLORS.long, 'Rises fair'),
+        line(COLORS.short, 'Falls fair'),
+        line(COLORS.long, 'Rises fills', true),
+        line(COLORS.short, 'Falls fills', true),
       ],
     };
     return () => {
@@ -87,14 +87,14 @@ export default function MarketChart({ market, history, trades, now, loading = fa
       <div className="fh">
         <h2><Hint term="fairValue">Fair value</Hint> &amp; fills</h2>
         <div className="chart-legend num">
-          <span className="up"><i /><Hint term="long">LONG</Hint></span>
-          <span className="down"><i /><Hint term="short">SHORT</Hint></span>
+          <span className="up"><i /><Hint term="long">Price rises</Hint></span>
+          <span className="down"><i /><Hint term="short">Price falls</Hint></span>
           <span className="dim">lines fair value · dots fills</span>
         </div>
       </div>
       <div className="chart-box">
         {loading && !history.length && <span className="skel block" aria-label="Loading chart" />}
-        <div ref={hostRef} className="chart-host" role="img" aria-label={`LONG and SHORT claim prices over time, ${trades.length} fills`} />
+        <div ref={hostRef} className="chart-host" role="img" aria-label={`Price rises and price falls claim prices over time, ${trades.length} fills`} />
         {!loading && !history.length && <p className="chart-empty">No anchored {priceOf(market) ? 'price' : 'index'} readings yet for this market.</p>}
       </div>
       <div className="chart-foot num muted">
