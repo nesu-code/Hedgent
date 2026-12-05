@@ -3,7 +3,7 @@ import { createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimes
 import type { IndexPoint, Market, Trade } from '../../lib/api';
 import { formatMicros, longPayoutUsd } from '../../lib/format';
 
-const COLORS = { long: '#34d399', short: '#f8607a' };
+const COLORS = { long: '#86c79a', short: '#d9808a' };
 
 type Point = { time: UTCTimestamp; value: number };
 
@@ -35,10 +35,10 @@ export default function MarketChart({ market, history, trades, now, loading = fa
     if (!host) return;
     const chart = createChart(host, {
       autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: '#8a8f98', fontFamily: "'Geist', 'Helvetica Neue', sans-serif", fontSize: 11, attributionLogo: false },
-      grid: { vertLines: { color: '#1b1c20' }, horzLines: { color: '#1b1c20' } },
-      rightPriceScale: { borderColor: '#2a2c31', scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: '#2a2c31', timeVisible: true, secondsVisible: false },
+      layout: { background: { color: 'transparent' }, textColor: '#a6a6a6', fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 11, attributionLogo: false },
+      grid: { vertLines: { color: 'rgba(255,255,255,0.08)' }, horzLines: { color: 'rgba(255,255,255,0.08)' } },
+      rightPriceScale: { borderColor: 'rgba(255,255,255,0.2)', scaleMargins: { top: 0.1, bottom: 0.1 } },
+      timeScale: { borderColor: 'rgba(255,255,255,0.2)', timeVisible: true, secondsVisible: false },
       localization: { priceFormatter: (v: number) => `$${v.toFixed(3)}` },
     });
     const line = (color: string, title: string, dots = false) => chart.addSeries(LineSeries, {
