@@ -22,17 +22,14 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPublicClient, createWalletClient, http, parseAbi, parseEther, type Address, type Hex } from 'viem';
-import { hederaTestnet } from 'viem/chains';
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import {
-  ERC20_ABI,
-  EXPECTED_COLLATERAL_EVM,
-  HASHIO_RPC_URL,
-  HEDGENT_MARKET_ABI,
-} from '../chain/market.js';
-import { createSnapshot, parseManifest, type BenchmarkManifest } from '../benchmark/index.js';
+import { parseAbi, parseEther, type Address, type Hex } from 'viem';
+import { generatePrivateKey } from 'viem/accounts';
+import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HEDGENT_MARKET_ABI } from '../chain/market.js';
+import { createSnapshot, type BenchmarkManifest } from '../benchmark/index.js';
 import { contractLink } from '../chain/explorer.js';
+import { chainNow, rpc as client, signer as walletForKey, write, type Signer } from '../chain/rpc.js';
+import { createMarket } from '../market/create.js';
+import { openOperatorDb } from '../cli/common.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.resolve(here, '../..');
@@ -42,7 +39,6 @@ const USDC = EXPECTED_COLLATERAL_EVM as Address;
 const SIM_ABI = parseAbi([
   'function mintPair(uint256 units)',
   'function transfer(address to, uint256 amount) returns (bool)',
-  'function provisionClaims() payable',
 ]);
 
 // Synthetic rates. Opening index = 100.000000 (rates equal the baseline).
@@ -56,7 +52,6 @@ const SHORT_QUOTE_MICROS = 875_000n;
 const MAKER_PAIRS = 2n;
 const USER_USDC = 1_500_000n;
 const USER_HBAR = '10';
-const PROVISION_HBAR = '100';
 
 // ---------- args / env ----------
 
@@ -107,25 +102,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- chain helpers ----------
 
-// Retrying transport: Hashio drops requests now and then. Resending the same
-// signed raw transaction is idempotent (same hash), so retries are safe here.
-const transport = () => http(HASHIO_RPC_URL, { retryCount: 4, retryDelay: 1500, timeout: 30_000 });
-const client = createPublicClient({ chain: hederaTestnet, transport: transport() });
-
-function walletForKey(key: Hex) {
-  const account = privateKeyToAccount(key);
-  return { account, wallet: createWalletClient({ account, chain: hederaTestnet, transport: transport() }) };
-}
-const publisher = walletForKey(PUBLISHER_KEY);
 const maker = walletForKey(MAKER_KEY);
 const hedger = walletForKey(HEDGER_KEY);
 
-async function send(who: ReturnType<typeof walletForKey>, label: string, req: {
-  address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[]; value?: bigint;
-}): Promise<Hex> {
-  const hash = await who.wallet.writeContract({ ...req, account: who.account, chain: who.wallet.chain } as never);
-  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 90_000 });
-  if (receipt.status !== 'success') throw new Error(`${label} reverted (${hash})`);
+async function send(who: Signer, label: string, req: Parameters<typeof write>[1]): Promise<Hex> {
+  const hash = await write(who, req);
   log(label, hash);
   return hash;
 }
@@ -133,12 +114,8 @@ async function send(who: ReturnType<typeof walletForKey>, label: string, req: {
 const bal = (token: Address, who: Address) =>
   client.readContract({ address: token, abi: ERC20_ABI, functionName: 'balanceOf', args: [who] });
 
-async function approve(who: ReturnType<typeof walletForKey>, token: Address, spender: Address, amount: bigint, label: string) {
+async function approve(who: Signer, token: Address, spender: Address, amount: bigint, label: string) {
   await send(who, label, { address: token, abi: ERC20_ABI, functionName: 'approve', args: [spender, amount] });
-}
-
-async function chainNow(): Promise<number> {
-  return Number((await client.getBlock()).timestamp);
 }
 
 async function waitUntilChain(ts: number, label: string) {
@@ -212,61 +189,44 @@ function writeIndexInput(manifest: BenchmarkManifest, pct: number, file: string)
 async function main() {
   log('run', { runId, openSeconds: OPEN_SECONDS, settleMovePct: MOVE_PCT, dir: path.relative(REPO_ROOT, runDir) });
 
-  // 1. Deploy a short-lived market (publisher deploys and provisions, as in the runbook).
-  const start = await chainNow();
-  const expiry = start + OPEN_SECONDS;
-  const deadline = expiry + 1200;
-  const out = execFileSync('forge', [
-    'create', '--broadcast', '--rpc-url', HASHIO_RPC_URL, '--chain', '296',
-    '--private-key', PUBLISHER_KEY, 'src/HedgentMarket.sol:HedgentMarket',
-    '--constructor-args', USDC, maker.account.address, publisher.account.address,
-    String(expiry), String(deadline), LOWER_E6.toString(), UPPER_E6.toString(),
-  ], { cwd: path.join(REPO_ROOT, 'contracts'), encoding: 'utf8' });
-  const market = /Deployed to:\s*(0x[0-9a-fA-F]{40})/.exec(out)?.[1] as Address | undefined;
-  if (!market) throw new Error(`deploy output not understood:\n${out}`);
-  log('deploy market', { market, expiry, deadline });
-
-  await send(publisher, 'provision claims (HTS)', {
-    address: market, abi: SIM_ABI, functionName: 'provisionClaims', value: parseEther(PROVISION_HBAR),
-  });
-  const [longToken, shortToken] = await Promise.all([
-    client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'longToken' }),
-    client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'shortToken' }),
-  ]);
-  log('claims', { longToken, shortToken });
-
-  // 2. Simulation series + isolated server.
+  // 1. Market + isolated server. createMarket is the same path market-create uses:
+  // deploy, provision HTS claims, anchor the opening index, seed maker inventory.
   const seriesId = runId;
-  const manifest = parseManifest({
-    v: 1, seriesId, mode: 'replay',
-    modelSku: 'SIMULATION synthetic LLM rates (not market data)',
-    llmSource: 'https://github.com/nesu-code/Hedgent/blob/main/apps/server/src/sim/e2e.ts',
-    gpuSku: 'SIMULATION synthetic GPU rates (not market data)',
-    gpuSource: 'https://github.com/nesu-code/Hedgent/blob/main/apps/server/src/sim/e2e.ts',
-    inputTokens: 1000, outputTokens: 500,
-    baselineInputRateMicros: BASE.input.toString(),
-    baselineOutputRateMicros: BASE.output.toString(),
-    baselineGpuHourlyMicros: BASE.gpu.toString(),
-    expiry, observationWindowSeconds: 600, maxAgeSeconds: 1800,
-    lowerE6: LOWER_E6.toString(), upperE6: UPPER_E6.toString(),
-  });
-
   const port = 3100 + Math.floor(Math.random() * 800);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HEDGENT_DB_PATH: path.join(runDir, 'hedgent.sqlite'),
     HEDGENT_SIGNATURE_DIR: path.join(runDir, 'signatures'),
-    HEDGENT_MARKET_ADDRESS: market,
     HEDGENT_PUBLIC_ORIGIN: `http://localhost:${port}`,
     PORT: String(port),
     INFERENCE_PRICE_MICROS: INFERENCE_PRICE_MICROS.toString(),
     SNAPSHOT_BUYER_ID: '', SNAPSHOT_PAYEE_ID: '', SNAPSHOT_PRICE_MICROS: '',
   };
-
-  const openFile = path.join(runDir, 'index-open.json');
-  const open = writeIndexInput(manifest, 0, openFile);
-  await cliOk('publish-index', [openFile], env, 'publish opening index');
-  log('opening index', { indexE6: open.indexE6 });
+  const created = await createMarket(openOperatorDb(env), env, env.HEDGENT_PUBLIC_ORIGIN!, { publisherKey: PUBLISHER_KEY, makerKey: MAKER_KEY }, {
+    seriesId,
+    durationSeconds: OPEN_SECONDS,
+    lowerE6: LOWER_E6,
+    upperE6: UPPER_E6,
+    makerPairs: MAKER_PAIRS,
+    reading: {
+      inputRateMicros: BASE.input.toString(),
+      outputRateMicros: BASE.output.toString(),
+      gpuHourlyMicros: BASE.gpu.toString(),
+      sourceObservedAt: Math.floor(Date.now() / 1000) - 1,
+    },
+    labels: {
+      mode: 'replay',
+      modelSku: 'SIMULATION synthetic LLM rates (not market data)',
+      llmSource: 'https://github.com/nesu-code/Hedgent/blob/main/apps/server/src/sim/e2e.ts',
+      gpuSku: 'SIMULATION synthetic GPU rates (not market data)',
+      gpuSource: 'https://github.com/nesu-code/Hedgent/blob/main/apps/server/src/sim/e2e.ts',
+    },
+  }, log);
+  const market = created.address as Address;
+  const longToken = created.longToken as Address;
+  const shortToken = created.shortToken as Address;
+  const { expiry, manifest } = created;
+  env.HEDGENT_MARKET_ADDRESS = market;
 
   const server: ChildProcess = spawn(TSX, ['src/index.ts'], { cwd: SERVER_DIR, env, stdio: 'ignore' });
   const api = `http://localhost:${port}`;
@@ -277,12 +237,6 @@ async function main() {
   log('server', api);
 
   try {
-    // 3. Maker inventory: mint pairs, approve claims for fills.
-    await approve(maker, USDC, market, MAKER_PAIRS * 1_000_000n, 'maker approve USDC');
-    await send(maker, 'maker mintPair', { address: market, abi: SIM_ABI, functionName: 'mintPair', args: [MAKER_PAIRS] });
-    await approve(maker, longToken, market, MAKER_PAIRS, 'maker approve LONG');
-    await approve(maker, shortToken, market, MAKER_PAIRS, 'maker approve SHORT');
-
     // 4. Participant wallet (plays a browser wallet; key stays in the run dir).
     const userKey = generatePrivateKey();
     writeFileSync(path.join(runDir, 'participant.key'), userKey, { mode: 0o600 });
