@@ -45,7 +45,7 @@ function Row({ m, active, now, onPick }: { m: Market; active: boolean; now: numb
   return (
     <button type="button" className={`mk-row${active ? ' on' : ''}`} aria-pressed={active} onClick={onPick}>
       <span className="mk-top">
-        <b>{marketTicker(m)}</b>
+        <span><b>{marketTicker(m)}</b> <small className="muted">{m.seriesId}</small></span>
         <span className={`chip ${s.tone}`}>{s.label}</span>
       </span>
       <span className="mk-blurb muted">{marketBlurb(m.underlying)}</span>
