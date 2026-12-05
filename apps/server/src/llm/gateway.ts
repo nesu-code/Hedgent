@@ -3,7 +3,11 @@
  * arbitrary base URL, no redirects, each provider billed only with its own
  * key. Usage passes through unvalidated — metering callers enforce numerics.
  */
-export type LlmConfig = { provider: 'openai' | 'heurist' | 'tokenrouter'; apiKey: string };
+export type LlmConfig = {
+  provider: 'openai' | 'heurist' | 'tokenrouter';
+  apiKey: string;
+  maxOutputTokens?: number;
+};
 
 const PROVIDERS = {
   openai: { key: 'OPENAI_API_KEY', url: 'https://api.openai.com/v1/responses' },
@@ -19,7 +23,13 @@ export function resolveLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfi
   const keyName = PROVIDERS[provider].key;
   const apiKey = env[keyName]?.trim();
   if (!apiKey) throw new Error(`${keyName} is required for the selected LLM provider`);
-  return { provider, apiKey };
+  const rawLimit = env.LLM_MAX_OUTPUT_TOKENS?.trim();
+  if (!rawLimit) return { provider, apiKey };
+  const maxOutputTokens = Number(rawLimit);
+  if (!/^[1-9]\d*$/.test(rawLimit) || !Number.isSafeInteger(maxOutputTokens)) {
+    throw new Error('LLM_MAX_OUTPUT_TOKENS must be a positive safe integer');
+  }
+  return { provider, apiKey, maxOutputTokens };
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -42,9 +52,12 @@ export async function requestLlm(
   openaiText?: object
 ): Promise<{ text: string; usage: unknown }> {
   const chat = llm.provider !== 'openai';
+  // GLM-5.3-Flash counts mandatory reasoning against the completion limit.
+  const needsReasoningRoom = llm.provider === 'tokenrouter' && model === 'z-ai/glm-5.3-flash';
+  const budget = llm.maxOutputTokens ?? (needsReasoningRoom ? Math.max(maxTokens, 512) : maxTokens);
   const payload = chat
-    ? { model, messages: [{ role: 'user', content: input }], max_tokens: maxTokens, stream: false }
-    : { model, input, max_output_tokens: maxTokens, store: false, ...(openaiText ? { text: openaiText } : {}) };
+    ? { model, messages: [{ role: 'user', content: input }], max_tokens: budget, stream: false }
+    : { model, input, max_output_tokens: budget, store: false, ...(openaiText ? { text: openaiText } : {}) };
   const url = PROVIDERS[llm.provider].url;
 
   const response = await fetcher(url, {

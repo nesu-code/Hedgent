@@ -60,9 +60,12 @@ DECISION_MODEL=deepseek/deepseek-v4.1-flash-1017-free
 ```
 
 The free upstream is separate from Hedgent's x402 payments, can be capacity
-limited, and has not been live-tested from this repo — never describe it as
-upstream spend. The exact requested model ID is always sent; there is no
-fallback or substitution.
+limited, and must never be described as upstream spend. The exact requested
+model ID is always sent; there is no fallback or substitution.
+
+GLM-5.3-Flash defaults to a 512-token completion limit because reasoning
+counts toward it. Set `LLM_MAX_OUTPUT_TOKENS` to override the completion
+limit for both inference and decisions; omit it to keep the defaults.
 
 ### Heurist
 

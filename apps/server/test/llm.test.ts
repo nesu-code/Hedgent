@@ -205,6 +205,7 @@ test('tokenrouter inference: exact model/url/auth, usage maps, empty tool_calls 
   assert.equal(calls[0].authorization, 'Bearer test-tokenrouter-key');
   assert.equal(calls[0].body.model, TR_MODEL, 'exact requested model, never substituted');
   assert.equal(calls[0].body.stream, false);
+  assert.equal(calls[0].body.max_tokens, 128, 'non-GLM models keep the inference default');
   assert.ok(!('text' in calls[0].body) && !('response_format' in calls[0].body) && !('tools' in calls[0].body));
 
   const missingUsage = fakeFetcher({
@@ -227,4 +228,52 @@ test('tokenrouter decision: strict JSON from chat shape, no openai format sent',
   assert.deepEqual(result, { side: 'SHORT', reason: 'costs falling' });
   assert.equal(calls[0].body.model, TR_MODEL);
   assert.ok(!('text' in calls[0].body), 'no openai structured format on chat providers');
+});
+
+const GLM = 'z-ai/glm-5.3-flash';
+
+test('TokenRouter GLM reserves output tokens for reasoning without accepting truncation', async () => {
+  const { fetcher, calls } = fakeFetcher(heuristBody());
+  const usage = await runFixedInference(GLM, TOKENROUTER, fetcher);
+  assert.deepEqual(usage, { inputTokens: 20, outputTokens: 10 });
+  assert.equal(calls[0].body.model, GLM);
+  assert.equal(calls[0].body.max_tokens, 512, 'reasoning tokens count toward the completion limit');
+
+  const decisionFetcher = fakeFetcher({
+    choices: [
+      { finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"HOLD","reason":"No safe quote"}' } },
+    ],
+  });
+  const decision = await decideSide(decisionInput, GLM, TOKENROUTER, decisionFetcher.fetcher);
+  assert.deepEqual(decision, { side: 'HOLD', reason: 'No safe quote' });
+  assert.equal(decisionFetcher.calls[0].body.model, GLM);
+  assert.equal(decisionFetcher.calls[0].body.max_tokens, 512);
+
+  const truncated = fakeFetcher({
+    choices: [
+      {
+        finish_reason: 'length',
+        message: { role: 'assistant', content: null, reasoning_content: 'chain of thought...' },
+      },
+    ],
+    usage: { prompt_tokens: 28, completion_tokens: 512 },
+  });
+  await assert.rejects(() => runFixedInference(GLM, TOKENROUTER, truncated.fetcher), /incomplete/);
+});
+
+test('LLM_MAX_OUTPUT_TOKENS override applies to inference and decisions', async () => {
+  const llm = resolveLlmConfig({ LLM_PROVIDER: 'tokenrouter', TOKENROUTER_API_KEY: 'fake', LLM_MAX_OUTPUT_TOKENS: '640' });
+  assert.equal(llm.maxOutputTokens, 640);
+
+  const { fetcher, calls } = fakeFetcher(heuristBody());
+  await runFixedInference(GLM, llm, fetcher);
+  assert.equal(calls[0].body.max_tokens, 640, 'explicit override beats the GLM reasoning default');
+
+  for (const bad of ['0', '12.5', '99999999999999999999999']) {
+    assert.throws(
+      () => resolveLlmConfig({ LLM_PROVIDER: 'tokenrouter', TOKENROUTER_API_KEY: 'fake', LLM_MAX_OUTPUT_TOKENS: bad }),
+      /positive safe integer/,
+      `rejects ${bad}`
+    );
+  }
 });
