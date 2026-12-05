@@ -1,0 +1,63 @@
+/**
+ * Price view of the index, for display. The engine pays on the index
+ * (100 at open); when the index is linear in ONE price, every index value maps
+ * back to that price: price = baseline * index / 100.
+ */
+import type { UnderlyingKind } from '../benchmark/underlyings.js';
+
+export interface PriceInfo {
+  unit: string;
+  label: string;
+  /** Price at open, display units (USD). */
+  baseline: number;
+  /** Price implied by the latest anchored index, null before the first one. */
+  current: number | null;
+  lower: number;
+  upper: number;
+  decimals: number;
+}
+
+export const GPU_PRICE_LABEL = { unit: '$/GPU-hour', label: 'H100 rental price' } as const;
+
+const SPOT_UNIT = 'USD';
+
+/** Sensible display decimals: 0 for thousands, 2 for dollars, 4 below $1 and for the USDT peg. */
+export function priceDecimals(kind: string, baseline: number): number {
+  if (kind === 'usdt-usd') return 4;
+  if (kind === 'gpu') return 2;
+  if (baseline >= 1000) return 0;
+  return baseline >= 1 ? 2 : 4;
+}
+
+const round = (v: number, d: number): number => {
+  const f = 10 ** d;
+  return Math.round(v * f) / f;
+};
+
+/**
+ * `baselineMicros` is micro-USD at open; the E6 values use the index scale
+ * (100 = 100_000_000). Returns null when the baseline is unusable. Values keep
+ * two guard digits beyond `decimals` so the UI rounds once, consistently.
+ */
+export function priceInfo(
+  kind: UnderlyingKind | 'gpu',
+  label: string,
+  baselineMicros: string,
+  indexE6: string | null,
+  lowerE6: string,
+  upperE6: string,
+): PriceInfo | null {
+  const base = Number(baselineMicros) / 1e6;
+  if (!Number.isFinite(base) || base <= 0) return null;
+  const decimals = priceDecimals(kind, base);
+  const at = (e6: string) => round((base * Number(e6)) / 1e8, decimals + 2);
+  return {
+    unit: kind === 'gpu' ? GPU_PRICE_LABEL.unit : SPOT_UNIT,
+    label,
+    baseline: round(base, decimals + 2),
+    current: indexE6 === null ? null : at(indexE6),
+    lower: at(lowerE6),
+    upper: at(upperE6),
+    decimals,
+  };
+}
