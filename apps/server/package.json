@@ -17,7 +17,8 @@
     "market:create": "tsx src/cli/market-create.ts",
     "keeper": "tsx src/cli/keeper.ts",
     "agent": "tsx src/cli/agent.ts",
-    "agent:speculator": "tsx src/examples/agent-speculator.ts"
+    "agent:speculator": "tsx src/examples/agent-speculator.ts",
+    "agent:register": "tsx src/cli/register-agent.ts"
   },
   "dependencies": {
     "@hedgent/shared": "workspace:*",

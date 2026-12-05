@@ -19,6 +19,8 @@ import { initQuoteStore, registerQuoteRoutes, resolveQuoteConfig } from './marke
 import { chainInventory } from './market/inventory.js';
 import { chainBalance, registerPositionRoutes } from './market/positions.js';
 import { registerTradeRoutes } from './market/trades.js';
+import { registerAgentRoutes } from './agent/identity-routes.js';
+import { initIdentityStore } from './agent/identity-store.js';
 
 // Resolves to apps/web/dist in both dev (src/) and built (dist/) layouts,
 // because esbuild output sits at apps/server/dist/index.js, one level from src/index.ts.
@@ -39,10 +41,12 @@ initBenchmarkStore(stateDb);
 initHedgeStore(stateDb);
 initMarketStore(stateDb);
 initQuoteStore(stateDb);
+initIdentityStore(stateDb);
 registerInferenceRoutes(app, inferenceConfig ? stateDb : null, inferenceConfig);
 registerSnapshotRoutes(app, stateDb, snapshotConfig);
 registerBenchmarkRoutes(app, stateDb);
 registerProofRoutes(app, stateDb);
+registerAgentRoutes(app, stateDb);
 registerMarketRoutes(app, stateDb);
 registerQuoteRoutes(app, stateDb, resolveQuoteConfig(process.env), chainInventory);
 registerPositionRoutes(app, stateDb, chainBalance);
