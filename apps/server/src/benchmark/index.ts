@@ -22,6 +22,7 @@
  */
 import { keccak256, stringToHex } from 'viem';
 import { SLUG_RE, isRecord } from '../lib/guards.js';
+import { UNDERLYINGS, UNDERLYING_KINDS, isUnderlyingKind, type UnderlyingKind } from './underlyings.js';
 
 export type BenchmarkMode = 'live' | 'replay';
 
@@ -53,9 +54,8 @@ export interface BenchmarkManifest {
   underlying?: SpotUnderlying;
 }
 
-/** Spot underlyings supported by v3 manifests. Micro USD per one HBAR. */
-export const SPOT_UNDERLYINGS = { 'hbar-usd': 'micro-usd-per-hbar' } as const;
-export type SpotUnderlying = keyof typeof SPOT_UNDERLYINGS;
+/** Spot underlyings supported by v3 manifests (registry in underlyings.ts), each priced in micro USD per unit. */
+export type SpotUnderlying = UnderlyingKind;
 
 /** One provider's price behind a composite GPU reading. */
 export interface GpuQuote {
@@ -148,8 +148,8 @@ export function parseManifest(value: unknown): BenchmarkManifest {
   if (!isRecord(value)) throw new TypeError('manifest must be an object');
   if (value.v !== 1 && value.v !== 2 && value.v !== 3) throw new TypeError('manifest v must be 1, 2 or 3');
   expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent'] : value.v === 3 ? [...MANIFEST_KEYS, 'underlying'] : MANIFEST_KEYS);
-  if (value.v === 3 && !(typeof value.underlying === 'string' && value.underlying in SPOT_UNDERLYINGS)) {
-    throw new TypeError(`underlying must be one of ${Object.keys(SPOT_UNDERLYINGS).join(', ')}`);
+  if (value.v === 3 && !isUnderlyingKind(value.underlying)) {
+    throw new TypeError(`underlying must be one of ${UNDERLYING_KINDS.join(', ')}`);
   }
   if (value.v === 2 && !(Number.isInteger(value.llmPercent) && (value.llmPercent as number) >= 0 && (value.llmPercent as number) <= 100)) {
     throw new TypeError('llmPercent must be an integer 0..100');
@@ -290,13 +290,15 @@ function spotEvidence(manifest: BenchmarkManifest, obs: IndexObservation, indexE
     seriesId: manifest.seriesId,
     mode: manifest.mode,
     underlying,
+    // Plain-language name of what is priced, e.g. "PAXG/USD, tokenized gold, a proxy for the gold price".
+    underlyingLabel: UNDERLYINGS[underlying].label,
     observation: {
       observedAt: obs.observedAt,
       sourceObservedAt: obs.sourceObservedAt,
       priceMicros: obs.gpuHourlyMicros,
       ...(obs.gpuQuotes ? { quotes: obs.gpuQuotes } : {}),
     },
-    sources: { price: { url: manifest.gpuSource, sku: manifest.gpuSku, units: SPOT_UNDERLYINGS[underlying] } },
+    sources: { price: { url: manifest.gpuSource, sku: manifest.gpuSku, units: UNDERLYINGS[underlying].units } },
     baselinePriceMicros: manifest.baselineGpuHourlyMicros,
     indexE6,
     retrieval: obs.gpuQuotes ? 'public-api-median' : 'operator-recorded',
