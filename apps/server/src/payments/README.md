@@ -77,6 +77,15 @@ the underlying benchmark data remains independently public and verifiable at
 profitable agent — verify outside-party provenance manually before claiming
 external revenue.
 
+Open mode: `SNAPSHOT_OPEN=true` (with `SNAPSHOT_PAYEE_ID`, `SNAPSHOT_PRICE_MICROS`,
+`HEDGENT_PUBLIC_ORIGIN`; `SNAPSHOT_BUYER_ID` must be unset) lets any payer buy. The
+buyer is the facilitator-verified payer account, so each `(round, payer)` is sold
+once, replays return the stored receipt, and every request (replays included) is
+verified first so a forged payload cannot read another payer's receipt. Limit:
+30 requests per minute per verified payer (429). Default stays the closed
+single-buyer allowlist. `/v1/books` adds an `indexDataSales` section (distinct
+non-seller buyers, count, total micros, per-sale on-chain facts).
+
 Buyer side: `pnpm --filter @hedgent/server buy:snapshot <evidenceHash>`
 (`src/cli/buy-snapshot.ts`, logic in `snapshot-buyer.ts`) is the sibling of
 `pay:inference`. It validates the advertised terms via `signChallenge`, persists

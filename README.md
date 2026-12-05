@@ -266,3 +266,4 @@ each quote sets its own premium in micro-USDC per claim.
 - `apps/server/src/benchmark/README.md` — operator recording, modes, API
 - `apps/server/src/agent/README.md` — hedge/settle/redeem commands, honesty rules
 - `docs/API.md` — public trading API for humans and agents
+- `docs/AGENTS.md` — quickstart for other teams' agents: read prices, buy the index over x402, trade
