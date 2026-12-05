@@ -19,7 +19,7 @@ import {
 } from 'viem';
 import { hederaTestnet } from 'viem/chains';
 import { privateKeyToAccount } from 'viem/accounts';
-import { EVM_ADDRESS_RE, HEX32_RE, INT64_MAX, isRecord } from '../lib/guards.js';
+import { EVM_ADDRESS_RE, INT64_MAX, isRecord } from '../lib/guards.js';
 import { MIRROR_API } from './explorer.js';
 
 export const HEDERA_TESTNET_CHAIN_ID = 296;

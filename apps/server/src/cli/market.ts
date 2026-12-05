@@ -17,10 +17,9 @@ import path from 'node:path';
 import { decodeEventLog, encodeFunctionData, keccak256, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { hederaTestnet } from 'viem/chains';
-import { resolveDbPath } from '../config.js';
-import { openState, readPayment } from '../state/db.js';
+import { readPayment } from '../state/db.js';
 import { confirmHederaPayment } from '../payments/hedera-settlement.js';
-import { initBenchmarkStore, readManifest, readSnapshot, latestAnchoredSnapshot } from '../benchmark/store.js';
+import { readManifest, readSnapshot, latestAnchoredSnapshot } from '../benchmark/store.js';
 import { publishHcs } from '../chain/hcs.js';
 import {
   HEDGENT_MARKET_ABI,
@@ -40,7 +39,6 @@ import { maxHedgeUnits } from '../agent/policy.js';
 import { decideSide, type DecisionResult } from '../agent/decision.js';
 import { resolveLlmConfig } from '../llm/gateway.js';
 import {
-  initHedgeStore,
   claimHedgeRun,
   committedSpendMicros,
   withBudgetLock,
@@ -57,36 +55,7 @@ import {
   recordActionConfirmed,
   recordActionReverted,
 } from '../agent/store.js';
-
-function fail(message: string): never {
-  console.error(`market: ${message}`);
-  process.exit(1);
-}
-
-function required(env: NodeJS.ProcessEnv, key: string): string {
-  const value = env[key];
-  if (!value || value.trim().length === 0) fail(`missing required env ${key}`);
-  return value!;
-}
-
-function positiveIntConfig(env: NodeJS.ProcessEnv, key: string): bigint {
-  const raw = required(env, key);
-  if (!/^[1-9]\d*$/.test(raw)) fail(`${key} must be a positive integer`);
-  const value = BigInt(raw);
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) fail(`${key} exceeds safe range`);
-  return value;
-}
-
-function openDb(env: NodeJS.ProcessEnv) {
-  const db = openState(resolveDbPath(env));
-  initBenchmarkStore(db);
-  initHedgeStore(db);
-  return db;
-}
-
-function nowSeconds(): number {
-  return Math.floor(Date.now() / 1000);
-}
+import { fail, requiredEnv, positiveIntEnv, openOperatorDb, nowSeconds } from './common.js';
 
 async function chainNow(client: ReturnType<typeof publicClient>): Promise<number> {
   const block = await client.getBlock();
@@ -139,21 +108,21 @@ async function signAndSend(
 
 async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Promise<void> {
   const env = process.env;
-  const riskBps = positiveIntConfig(env, 'HEDGE_RISK_BPS');
+  const riskBps = positiveIntEnv(env, 'HEDGE_RISK_BPS');
   if (riskBps > 10_000n) fail('HEDGE_RISK_BPS must be within 1..10000');
-  const budgetMicros = positiveIntConfig(env, 'HEDGE_BUDGET_MICROS');
-  const maxOrderMicros = positiveIntConfig(env, 'HEDGE_MAX_ORDER_MICROS');
-  const maxOrderUnits = positiveIntConfig(env, 'HEDGE_MAX_ORDER_UNITS');
+  const budgetMicros = positiveIntEnv(env, 'HEDGE_BUDGET_MICROS');
+  const maxOrderMicros = positiveIntEnv(env, 'HEDGE_MAX_ORDER_MICROS');
+  const maxOrderUnits = positiveIntEnv(env, 'HEDGE_MAX_ORDER_UNITS');
   const hedgerKey = parsePrivateKey(env, 'HEDGER_PRIVATE_KEY');
-  const payerAccountId = required(env, 'INFERENCE_PAYER_ID');
+  const payerAccountId = requiredEnv(env, 'INFERENCE_PAYER_ID');
   const llm = resolveLlmConfig(env);
-  const decisionModel = required(env, 'DECISION_MODEL');
+  const decisionModel = requiredEnv(env, 'DECISION_MODEL');
   if (!env.HCS_ACCOUNT_ID || !env.HCS_PRIVATE_KEY || !env.HCS_TOPIC_ID) {
     fail('HCS env required: decisions are anchored before any fill');
   }
   const marketAddress = parseMarketAddress(env);
 
-  const db = openDb(env);
+  const db = openOperatorDb(env);
   const client = publicClient();
   await requireTestnet(client);
 
@@ -387,7 +356,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
 
 async function cmdReconcile(jobId: string): Promise<void> {
   const env = process.env;
-  const db = openDb(env);
+  const db = openOperatorDb(env);
   const client = publicClient();
   await requireTestnet(client);
 
@@ -453,7 +422,7 @@ async function cmdSettle(seriesId: string, evidenceHash: string): Promise<void> 
   const env = process.env;
   const publisherKey = parsePrivateKey(env, 'PUBLISHER_PRIVATE_KEY');
   const marketAddress = parseMarketAddress(env);
-  const db = openDb(env);
+  const db = openOperatorDb(env);
   const client = publicClient();
   await requireTestnet(client);
 
@@ -514,7 +483,7 @@ async function cmdSettle(seriesId: string, evidenceHash: string): Promise<void> 
 async function cmdRedeem(jobId: string): Promise<void> {
   const env = process.env;
   const hedgerKey = parsePrivateKey(env, 'HEDGER_PRIVATE_KEY');
-  const db = openDb(env);
+  const db = openOperatorDb(env);
   const client = publicClient();
   await requireTestnet(client);
 
@@ -577,7 +546,7 @@ async function cmdRedeem(jobId: string): Promise<void> {
 
 async function cmdReconcileAction(actionKey: string): Promise<void> {
   const env = process.env;
-  const db = openDb(env);
+  const db = openOperatorDb(env);
   const client = publicClient();
   await requireTestnet(client);
 

@@ -16,19 +16,9 @@ import path from 'node:path';
 import { resolveDbPath, resolvePublicOrigin } from '../config.js';
 import { exactUsdcTerms, readSignedPayment, signChallenge } from '../payments/x402.js';
 import { ACCOUNT_ID_RE, UUID_RE } from '../lib/guards.js';
+import { fail, requiredEnv } from './common.js';
 
 const DEADLINE_MS = 60_000;
-
-function fail(message: string): never {
-  console.error(`pay-inference: ${message}`);
-  process.exit(1);
-}
-
-function requiredEnv(env: NodeJS.ProcessEnv, key: string): string {
-  const value = env[key];
-  if (!value || value.trim().length === 0) fail(`missing required env ${key}`);
-  return value!;
-}
 
 async function main(): Promise<void> {
   const jobId = process.argv[2] ?? '';

@@ -20,11 +20,7 @@ import {
   requireTestnet,
 } from '../chain/market.js';
 import { EVM_ADDRESS_RE, INT64_MAX } from '../lib/guards.js';
-
-function fail(message: string): never {
-  console.error(`quote: ${message}`);
-  process.exit(1);
-}
+import { fail } from './common.js';
 
 const INT_RE = /^(0|[1-9]\d*)$/;
 

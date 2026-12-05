@@ -17,11 +17,7 @@ import { initBenchmarkStore, stageSnapshot, attachSnapshotAnchor } from '../benc
 import { publishHcs } from '../chain/hcs.js';
 import { openState } from '../state/db.js';
 import { resolveDbPath, resolvePublicOrigin } from '../config.js';
-
-function fail(message: string): never {
-  console.error(`publish-index: ${message}`);
-  process.exit(1);
-}
+import { fail } from './common.js';
 
 async function main(): Promise<void> {
   const file = process.argv[2];
