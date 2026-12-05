@@ -16,7 +16,8 @@
     "sim:e2e": "tsx src/sim/e2e.ts",
     "market:create": "tsx src/cli/market-create.ts",
     "keeper": "tsx src/cli/keeper.ts",
-    "agent": "tsx src/cli/agent.ts"
+    "agent": "tsx src/cli/agent.ts",
+    "agent:register": "tsx src/cli/register-agent.ts"
   },
   "dependencies": {
     "@hedgent/shared": "workspace:*",
