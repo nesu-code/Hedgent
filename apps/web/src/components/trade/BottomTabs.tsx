@@ -4,6 +4,7 @@ import { formatDuration, formatUtc, shortId } from '../../lib/format';
 import HowItWorks from '../app/HowItWorks';
 import { Hint, InfoTip } from '../ui/Hint';
 import { claimPrice, indexValue, marketName, marketTicker, usd } from '../../lib/market';
+import { SIDE_CHIP } from '../../lib/sides';
 import { bandRule, fmtCurrent, formatPrice, priceOf } from '../../lib/price';
 
 type Tab = 'positions' | 'trades' | 'info';
@@ -52,7 +53,7 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
         : (
           <div className="tbl-wrap">
             <table className="tbl num">
-              <thead><tr><th>Market</th><th><Hint term="long">Long</Hint></th><th><Hint term="short">Short</Hint></th><th>Value</th><th>Status</th><th /></tr></thead>
+              <thead><tr><th>Market</th><th><Hint term="long">Rises</Hint></th><th><Hint term="short">Falls</Hint></th><th>Value</th><th>Status</th><th /></tr></thead>
               <tbody>
                 {rows.map((p) => {
                   const m = byAddress.get(p.market);
@@ -84,7 +85,7 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
                 {[...trades].reverse().map((t) => (
                   <tr key={t.txHash}>
                     <td className="muted">{formatUtc(t.timestamp).slice(11, 19)}</td>
-                    <td className={t.side === 'LONG' ? 'up' : 'down'}>{t.side}</td>
+                    <td className={t.side === 'LONG' ? 'up' : 'down'}>{SIDE_CHIP[t.side]}</td>
                     <td>{t.units}</td>
                     <td>{usd(Number(t.unitPriceMicros) / 1e6, 3)}</td>
                     <td>{usd(Number(t.totalMicros) / 1e6)}</td>
@@ -105,7 +106,7 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
           {price && <div><dt><Hint term="price">Price</Hint></dt><dd className="num">{fmtCurrent(market)} <span className="dim">(opened at {formatPrice(price, price.baseline)})</span></dd></div>}
           {idx !== null && <div><dt><Hint term="index">Index (100 at open)</Hint></dt><dd className="num">{idx.toFixed(2)}</dd></div>}
           <div><dt><Hint term="pairRule">Payout</Hint></dt><dd>{bandRule(market)} Fully collateralized.</dd></div>
-          <div><dt><Hint term="fairValue">Fair value</Hint> LONG / SHORT</dt><dd className="num">{claimPrice(market, 'LONG') === null ? '—' : `${usd(claimPrice(market, 'LONG') ?? 0, 3)} / ${usd(claimPrice(market, 'SHORT') ?? 0, 3)}`}</dd></div>
+          <div><dt><Hint term="fairValue">Fair value</Hint> Rises / Falls</dt><dd className="num">{claimPrice(market, 'LONG') === null ? '—' : `${usd(claimPrice(market, 'LONG') ?? 0, 3)} / ${usd(claimPrice(market, 'SHORT') ?? 0, 3)}`}</dd></div>
           <div><dt><Hint term="expiry">Expiry</Hint></dt><dd>{formatUtc(market.expiry)} {market.status === 'open' && <span className="dim">({formatDuration(market.expiry - now)})</span>}</dd></div>
           <div><dt><Hint term="settlementDeadline">Settlement deadline</Hint></dt><dd>{formatUtc(market.settlementDeadline)}</dd></div>
           <div><dt><Hint term={market.underlying?.mode === 'live' ? 'live' : 'replay'}>Data mode</Hint></dt><dd>{market.underlying?.mode === 'live' ? 'Live public feed, anchored on Hedera HCS' : 'Operator-recorded reading'}</dd></div>

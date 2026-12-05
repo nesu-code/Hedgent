@@ -45,8 +45,8 @@ export default function MarketCard({ market: m, now, revision }: { market: Marke
         <BandGauge market={m} />
       </div>
       <dl className="mk-meta num">
-        <div><dt><span className="mk-above"><Hint term="fairValue">Fair</Hint></span> LONG</dt><dd className="up">{long === null ? '—' : usd(long, 3)}</dd></div>
-        <div><dt><span className="mk-above"><Hint term="fairValue">Fair</Hint></span> SHORT</dt><dd className="down">{short === null ? '—' : usd(short, 3)}</dd></div>
+        <div><dt><span className="mk-above"><Hint term="fairValue">Fair</Hint></span> Rises</dt><dd className="up">{long === null ? '—' : usd(long, 3)}</dd></div>
+        <div><dt><span className="mk-above"><Hint term="fairValue">Fair</Hint></span> Falls</dt><dd className="down">{short === null ? '—' : usd(short, 3)}</dd></div>
         <div><dt><span className="mk-above"><Hint term="expiry">Ends in</Hint></span></dt><dd>{formatDuration(m.expiry - now)}</dd></div>
       </dl>
       <Link className="t-btn acc mk-above mk-trade" to={`/app?market=${m.address}`}>Trade</Link>

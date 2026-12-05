@@ -115,3 +115,21 @@
   .info { grid-template-columns: 1fr; }
   .tbl th, .tbl td { padding-inline: 12px; }
 }
+
+/* ── Protect flow ── */
+.adv-row { display: flex; justify-content: flex-end; margin-bottom: -6px; }
+.adv-toggle { font-size: 12px; color: var(--muted); text-decoration: underline dotted; text-underline-offset: 3px; }
+.adv-toggle:hover { color: var(--fg); }
+.adv-toggle[aria-pressed="true"] { color: var(--accent-hi); }
+.protect-q { font-size: 14px; font-weight: 500; color: var(--fg); }
+.protect-pick { display: grid; gap: 8px; }
+.protect-pick button { display: grid; gap: 4px; padding: 12px 14px; text-align: left; background: var(--s2); border: 1px dashed var(--line); color: var(--muted); }
+.protect-pick button b { font-size: 15px; font-weight: 600; }
+.protect-pick button span { font-size: 13px; line-height: 1.45; }
+.protect-pick button:hover { border-color: var(--line2); }
+.protect-pick button[aria-pressed="true"].l { background: var(--up-soft); color: var(--up); outline: 1px solid var(--up); outline-offset: -1px; }
+.protect-pick button[aria-pressed="true"].s { background: var(--down-soft); color: var(--down); outline: 1px solid var(--down); outline-offset: -1px; }
+.protect-sum { display: grid; gap: 4px; padding: 12px 14px; background: var(--s2); border: 1px dashed var(--line); font-size: 14px; line-height: 1.5; color: var(--fg2); }
+.protect-sum p { margin: 0; }
+.protect-tbl { width: 100%; }
+.protect-tbl td:last-child, .protect-tbl th:last-child { text-align: right; }

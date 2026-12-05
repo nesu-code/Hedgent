@@ -2,10 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Address, Hash } from 'viem';
 import { useTx } from '../../hooks/useTx';
 import { publicClient, type Wallet } from '../../hooks/useWallet';
-import { requestQuote, type ClaimSide, type Market, type Positions } from '../../lib/api';
+import { useNow } from '../../hooks/useClock';
+import { requestQuote, type ClaimSide, type Market, type Positions, type QuoteResponse } from '../../lib/api';
 import { ERC20_ABI, FAUCETS, MARKET_ABI, txUrl, USDC } from '../../lib/chain';
 import { band, claimPrice, SPREAD, usd } from '../../lib/market';
 import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
+import { bandWidth, DEFAULT_EXPOSURE, MIN_EXPOSURE, protectSize, payoutRows } from '../../lib/protect';
+import { SIDE_CHIP } from '../../lib/sides';
 import { useToast } from '../app/Toasts';
 import { Hint, InfoTip } from '../ui/Hint';
 import BandPayoff from './BandPayoff';
@@ -37,6 +40,11 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
   const [mode, setMode] = useState<Mode>(settled ? 'redeem' : 'trade');
   const [side, setSide] = useState<ClaimSide>('LONG');
   const [units, setUnits] = useState(1);
+  const [advanced, setAdvanced] = useState(false);
+  const [exposure, setExposure] = useState(String(DEFAULT_EXPOSURE));
+  const [quote, setQuote] = useState<{ key: string; res: QuoteResponse; allowed: boolean } | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const now = useNow();
   const tx = useTx();
   const toast = useToast();
 
@@ -64,6 +72,19 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
   const price = priceOf(market);
   const what = price ? 'price' : 'index';
 
+  // Protect flow: dollars of exposure -> claims (see lib/protect.ts), priced by one signed quote.
+  const exposureUsd = Number(exposure);
+  const exposureOk = Number.isFinite(exposureUsd) && exposureUsd >= MIN_EXPOSURE;
+  const width = bandWidth(market);
+  const sized = protectSize(exposureOk ? exposureUsd : DEFAULT_EXPOSURE, width);
+  const claims = sized.claims;
+  const quoteKey = `${market.address}:${side}:${claims}:${wallet.account ?? ''}`;
+  const live = quote && quote.key === quoteKey && Number(quote.res.quote.validUntil) > now ? quote : null;
+  const quoteExpired = !!quote && quote.key === quoteKey && !live;
+  const protectCost = live ? Number(live.res.totalMicros) / 1e6 : estPrice * claims;
+  const step: 'quote' | 'approve' | 'fill' = !live ? 'quote' : !live.allowed ? 'approve' : 'fill';
+  const rows = payoutRows(market, side, claims);
+
   async function ensureAllowance(token: Address, amount: bigint, label: string) {
     if (!client || !wallet.account) return false;
     const current = await publicClient.readContract({ address: token, abi: ERC20_ABI, functionName: 'allowance', args: [wallet.account, market.address] });
@@ -83,10 +104,16 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
       await tx.run('Get quote', () => Promise.reject(err));
       return;
     }
-    const total = BigInt(quote.totalMicros);
-    if (!(await ensureAllowance(USDC, total, 'Approve USDC'))) return;
-    const q = quote.quote;
-    await finish(`Buy ${units} ${side} @ ${usd(Number(q.unitPriceMicros) / 1e6, 3)}`, () => client.writeContract({
+    if (!(await ensureAllowance(USDC, BigInt(quote.totalMicros), 'Approve USDC'))) return;
+    await fillQuote(quote, units);
+  }
+
+  /** Fill a signed quote: the same contract call for the advanced form and the Protect flow. */
+  async function fillQuote(res: QuoteResponse, n: number) {
+    if (!client) return;
+    const q = res.quote;
+    const total = BigInt(res.totalMicros);
+    await finish(`Buy ${n} ${SIDE_CHIP[side]} @ ${usd(Number(q.unitPriceMicros) / 1e6, 3)}`, () => client.writeContract({
       address: market.address,
       abi: MARKET_ABI,
       functionName: 'fill',
@@ -95,6 +122,31 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
         validUntil: BigInt(q.validUntil), nonce: BigInt(q.nonce), taker: q.taker,
       }, q.signature, BigInt(q.maxUnits), total],
     }));
+  }
+
+  async function getQuote() {
+    if (!wallet.account || !exposureOk) return;
+    setQuoting(true);
+    try {
+      const res = await requestQuote({ market: market.address, side, units: claims, taker: wallet.account });
+      const allowance = await publicClient.readContract({ address: USDC, abi: ERC20_ABI, functionName: 'allowance', args: [wallet.account, market.address] });
+      setQuote({ key: quoteKey, res, allowed: allowance >= BigInt(res.totalMicros) });
+    } catch (err) {
+      await tx.run('Get quote', () => Promise.reject(err));
+    } finally {
+      setQuoting(false);
+    }
+  }
+
+  async function approveUsdc() {
+    if (!live) return;
+    if (await ensureAllowance(USDC, BigInt(live.res.totalMicros), 'Approve USDC')) setQuote({ ...live, allowed: true });
+  }
+
+  async function confirmPurchase() {
+    if (!live) return;
+    await fillQuote(live.res, claims);
+    setQuote(null);
   }
 
   async function mint() {
@@ -107,8 +159,8 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
     if (!client || !position) return;
     const held = BigInt(which === 'LONG' ? position.longUnits : position.shortUnits);
     const token = which === 'LONG' ? market.longToken : market.shortToken;
-    if (!(await ensureAllowance(token, held, `Approve ${which}`))) return;
-    await finish(`Redeem ${held} ${which}`, () => client.writeContract({ address: market.address, abi: MARKET_ABI, functionName: 'redeem', args: [SIDE_INDEX[which], held] }));
+    if (!(await ensureAllowance(token, held, `Approve ${SIDE_CHIP[which]}`))) return;
+    await finish(`Redeem ${held} ${SIDE_CHIP[which]}`, () => client.writeContract({ address: market.address, abi: MARKET_ABI, functionName: 'redeem', args: [SIDE_INDEX[which], held] }));
   }
 
   const modes: { id: Mode; label: string; enabled: boolean }[] = [
@@ -137,7 +189,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
   const cta = (label: string, onClick: () => void, extraClass = '', disabled = false) => {
     if (!wallet.account) return <button type="button" className="cta" onClick={() => void wallet.connect()}>{wallet.hasProvider ? 'Connect wallet' : 'Install MetaMask'}</button>;
     if (wallet.wrongChain) return <button type="button" className="cta warn" onClick={() => void wallet.switchChain()}>Switch to Hedera testnet</button>;
-    return <button type="button" className={`cta ${extraClass}`} disabled={!ready || tx.busy || disabled} onClick={onClick}>{tx.busy ? 'Confirm in wallet…' : label}</button>;
+    return <button type="button" className={`cta ${extraClass}`} disabled={!ready || tx.busy || disabled} onClick={onClick}>{tx.busy ? 'Confirm in wallet…' : quoting ? 'Getting quote…' : label}</button>;
   };
 
   const safety = <p className="note"><Hint term="collateral">Fully collateralized</Hint>: every claim is backed $1 in the market contract. No leverage, no liquidation, the most you can lose is what you pay.</p>;
@@ -155,43 +207,103 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
       <div className="form">
         {mode === 'trade' && open && (
           <>
-            <div className="t-side" role="group" aria-label="Side">
-              <button type="button" aria-pressed={side === 'LONG'} className="l" onClick={() => setSide('LONG')}>
-                Long <span className="num">{usd(claimPrice(market, 'LONG') ?? 0, 3)}</span>
-              </button>
-              <button type="button" aria-pressed={side === 'SHORT'} className="s" onClick={() => setSide('SHORT')}>
-                Short <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
+            <div className="adv-row">
+              <button type="button" className="adv-toggle" aria-pressed={advanced} onClick={() => setAdvanced((v) => !v)}>
+                Advanced: buy claims directly
               </button>
             </div>
-            <p className="hint">{payoutSentence(market, side)}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
-            {unitsInput}
-            <div className="levels">
-              <div className="lvl floor"><span><Hint term="maxLoss">Max loss</Hint></span><b className="num">{usd(cost)}</b><em>paid up front</em></div>
-              <div className="lvl cap"><span><Hint term="maxPayout">Max payout</Hint></span><b className="num">{usd(units)}</b><em>{what} {side === 'LONG' ? `≥ ${fmtLevel(market, upper)}` : `≤ ${fmtLevel(market, lower)}`}</em></div>
-            </div>
-            <div className="t-payoff"><BandPayoff market={market} side={side} price={estPrice} /></div>
-            <p className="hint">Payout per claim at <Hint term="expiry">expiry</Hint>, by final <Hint term={price ? 'price' : 'index'}>{what}</Hint>. Orange dashed line: the latest reading. Dot: <Hint term="breakEven">break-even</Hint>.</p>
-            <div className="rows">
-              <Row label={<Hint term="quote">Est. price / claim</Hint>} value={usd(estPrice, 3)} />
-              <Row label={<Hint term="spread">Spread</Hint>} value={`~${SPREAD * 100}% over fair value`} />
-              <Row label={<>You pay (<Hint term="collateral">collateral</Hint>)</>} value={usd(cost)} />
-              <Row label={<Hint term="maxProfit">Max profit</Hint>} value={usd(units - cost)} tone={side === 'LONG' ? 'up' : 'down'} />
-              <Row label={<Hint term="breakEven">Break-even {what}</Hint>} value={breakEvenLevel(market, side, estPrice)} />
-              <Row label={<Hint term="leverage">Leverage · Liquidation</Hint>} value="None · Never" />
-            </div>
-            {cta(`${side === 'LONG' ? 'Buy Long' : 'Buy Short'} · ${usd(cost)}`, () => void buy(), side === 'LONG' ? 'long' : 'short', cost > balance && !!wallet.account)}
-            {wallet.account && cost > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
+            {advanced ? (
+              <>
+              <div className="t-side" role="group" aria-label="Side">
+                <button type="button" aria-pressed={side === 'LONG'} className="l" onClick={() => setSide('LONG')}>
+                  Rises <span className="num">{usd(claimPrice(market, 'LONG') ?? 0, 3)}</span>
+                </button>
+                <button type="button" aria-pressed={side === 'SHORT'} className="s" onClick={() => setSide('SHORT')}>
+                  Falls <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
+                </button>
+              </div>
+              <p className="hint">{payoutSentence(market, side)}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
+              {unitsInput}
+              <div className="levels">
+                <div className="lvl floor"><span><Hint term="maxLoss">Max loss</Hint></span><b className="num">{usd(cost)}</b><em>paid up front</em></div>
+                <div className="lvl cap"><span><Hint term="maxPayout">Max payout</Hint></span><b className="num">{usd(units)}</b><em>{what} {side === 'LONG' ? `≥ ${fmtLevel(market, upper)}` : `≤ ${fmtLevel(market, lower)}`}</em></div>
+              </div>
+              <div className="t-payoff"><BandPayoff market={market} side={side} price={estPrice} /></div>
+              <p className="hint">Payout per claim at <Hint term="expiry">expiry</Hint>, by final <Hint term={price ? 'price' : 'index'}>{what}</Hint>. Orange dashed line: the latest reading. Dot: <Hint term="breakEven">break-even</Hint>.</p>
+              <div className="rows">
+                <Row label={<Hint term="quote">Est. price / claim</Hint>} value={usd(estPrice, 3)} />
+                <Row label={<Hint term="spread">Spread</Hint>} value={`~${SPREAD * 100}% over fair value`} />
+                <Row label={<>You pay (<Hint term="collateral">collateral</Hint>)</>} value={usd(cost)} />
+                <Row label={<Hint term="maxProfit">Max profit</Hint>} value={usd(units - cost)} tone={side === 'LONG' ? 'up' : 'down'} />
+                <Row label={<Hint term="breakEven">Break-even {what}</Hint>} value={breakEvenLevel(market, side, estPrice)} />
+                <Row label={<Hint term="leverage">Leverage · Liquidation</Hint>} value="None · Never" />
+              </div>
+              {cta(`${side === 'LONG' ? 'Buy Rises' : 'Buy Falls'} · ${usd(cost)}`, () => void buy(), side === 'LONG' ? 'long' : 'short', cost > balance && !!wallet.account)}
+              {wallet.account && cost > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
+              </>
+            ) : (
+              <>
+                <div className="protect-q" id="pq-worry">What are you worried about?</div>
+                <div className="protect-pick" role="group" aria-labelledby="pq-worry">
+                  <button type="button" className="l" aria-pressed={side === 'LONG'} onClick={() => setSide('LONG')}>
+                    <b>Price rises</b>
+                    <span>Pick Rises if a higher price hurts you (for example you pay for GPU hours).</span>
+                  </button>
+                  <button type="button" className="s" aria-pressed={side === 'SHORT'} onClick={() => setSide('SHORT')}>
+                    <b>Price falls</b>
+                    <span>Pick Falls if a lower price hurts you (for example you hold the asset).</span>
+                  </button>
+                </div>
+                <p className="hint">Also called <Hint term="long">LONG</Hint> and <Hint term="short">SHORT</Hint>.</p>
+
+                <div className="field">
+                  <div className="field-top"><label htmlFor="px-exposure">How much do you want to protect?</label></div>
+                  <div className="inp">
+                    <span className="num" aria-hidden="true">$</span>
+                    <input id="px-exposure" type="number" min={MIN_EXPOSURE} step="1" inputMode="decimal" value={exposure}
+                      aria-invalid={!exposureOk} onChange={(e) => setExposure(e.target.value)} />
+                  </div>
+                  {!exposureOk && <p className="hint down">Enter at least ${MIN_EXPOSURE}.</p>}
+                  {exposureOk && sized.capped && <p className="hint">One quote covers up to about ${sized.coveredUsd.toLocaleString('en-US')}; you can repeat.</p>}
+                </div>
+
+                <div className="protect-sum">
+                  <p>You pay about <b className="num">{usd(protectCost)}</b> now (includes the ~{SPREAD * 100}% <Hint term="spread">spread</Hint>).</p>
+                  <p>The <Hint term="maxLoss">most you can lose</Hint> is <b className="num">{usd(protectCost)}</b>.</p>
+                </div>
+                <table className="tbl num protect-tbl">
+                  <thead><tr><th>If the final {what} is…</th><th>you receive</th></tr></thead>
+                  <tbody>
+                    {rows.map((r) => (
+                      <tr key={r.key}><td>{r.level} <span className="dim">{r.note}</span></td><td>{r.receive}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="hint">This only covers prices between {fmtLevel(market, lower)} and {fmtLevel(market, upper)}. Outside that range the payout stops at $0 or $1 per claim.</p>
+                <p className="hint">Never liquidated: you paid up front.</p>
+                {live && <p className="hint">Quote locked in for {Math.max(0, Number(live.res.quote.validUntil) - now)}s.</p>}
+                {quoteExpired && <p className="hint down">That quote expired. Get a new one.</p>}
+
+                {cta(
+                  step === 'quote' ? 'Get a quote' : step === 'approve' ? 'Approve USDC' : 'Confirm purchase',
+                  () => void (step === 'quote' ? getQuote() : step === 'approve' ? approveUsdc() : confirmPurchase()),
+                  '',
+                  !exposureOk || quoting || (protectCost > balance && !!wallet.account),
+                )}
+                {wallet.account && protectCost > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
+              </>
+            )}
             {safety}
           </>
         )}
 
         {mode === 'mint' && open && (
           <>
-            <p className="hint">Lock $1 per pair, get 1 LONG + 1 SHORT. A pair always redeems for exactly $1, so you can sell one side and keep the other.<InfoTip term="pairRule" /></p>
+            <p className="hint">Lock $1 per pair, get 1 Rises + 1 Falls claim. A pair always redeems for exactly $1, so you can sell one side and keep the other.<InfoTip term="pairRule" /></p>
             {unitsInput}
             <div className="rows">
               <Row label="You pay" value={usd(units)} />
-              <Row label="You get" value={`${units} LONG + ${units} SHORT`} />
+              <Row label="You get" value={`${units} Rises + ${units} Falls`} />
             </div>
             {cta(`Mint ${units} pair${units === 1 ? '' : 's'} · ${usd(units)}`, () => void mint(), '', units > balance && !!wallet.account)}
             {wallet.account && units > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
@@ -204,12 +316,12 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
           : (
             <>
               <div className="rows">
-                <Row label={<><Hint term="long">LONG</Hint> held</>} value={position.longUnits} tone="up" />
-                <Row label={<><Hint term="short">SHORT</Hint> held</>} value={position.shortUnits} tone="down" />
+                <Row label={<><Hint term="long">Rises</Hint> held</>} value={position.longUnits} tone="up" />
+                <Row label={<><Hint term="short">Falls</Hint> held</>} value={position.shortUnits} tone="down" />
                 <Row label={<Hint term="redeem">Redeemable</Hint>} value={position.valueMicros ? usd(Number(position.valueMicros) / 1e6) : '—'} />
               </div>
-              {position.longUnits !== '0' && cta(`Redeem ${position.longUnits} LONG`, () => void redeem('LONG'), 'long')}
-              {position.shortUnits !== '0' && cta(`Redeem ${position.shortUnits} SHORT`, () => void redeem('SHORT'), 'short')}
+              {position.longUnits !== '0' && cta(`Redeem ${position.longUnits} Rises`, () => void redeem('LONG'), 'long')}
+              {position.shortUnits !== '0' && cta(`Redeem ${position.shortUnits} Falls`, () => void redeem('SHORT'), 'short')}
               {position.longUnits === '0' && position.shortUnits === '0' && <div className="empty"><b>Nothing to redeem</b><span>Everything here is already redeemed.</span></div>}
             </>
           )
@@ -222,7 +334,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
           <ol className="onboard">
             <li>Install MetaMask and connect (Hedera testnet is added for you).</li>
             <li>Get free test <a className="link" href={FAUCETS.hbar} target="_blank" rel="noreferrer">HBAR ↗</a> for gas and test <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">USDC ↗</a>.</li>
-            <li>Pick Long or Short. Each claim pays $0 to $1 in USDC at expiry.</li>
+            <li>Pick Price rises or Price falls. Each claim pays $0 to $1 in USDC at expiry.</li>
           </ol>
         )}
       </div>

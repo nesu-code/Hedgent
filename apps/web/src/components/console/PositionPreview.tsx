@@ -34,10 +34,10 @@ export default function PositionPreview({ seriesId }: { seriesId: string | undef
   return (
     <Card id="term-ticket-h" title={<Hint term="positionPreview">Position preview</Hint>} className="term-card--ticket" aside={<span className="term-dim"><Hint term="pairRule">$1.00 / pair</Hint></span>}>
       <div className="term-side" role="group" aria-label="Position side">
-        <SideButton side="long" active={side} onPick={setSide} label="LONG" hint="Wins if costs rise" />
-        <SideButton side="short" active={side} onPick={setSide} label="SHORT" hint="Wins if costs fall" />
+        <SideButton side="long" active={side} onPick={setSide} label="Rises (LONG)" hint="Wins if costs rise" />
+        <SideButton side="short" active={side} onPick={setSide} label="Falls (SHORT)" hint="Wins if costs fall" />
       </div>
-      <p className="term-note"><Hint term="long">What is LONG?</Hint> · <Hint term="short">What is SHORT?</Hint></p>
+      <p className="term-note"><Hint term="long">What is Rises (LONG)?</Hint> · <Hint term="short">What is Falls (SHORT)?</Hint></p>
 
       <label className="term-field">
         <span>Size (USDC)</span>
@@ -62,7 +62,7 @@ export default function PositionPreview({ seriesId }: { seriesId: string | undef
       <PayoffChart delta={delta} side={side} />
 
       <dl className="term-est">
-        <div><dt>Est. {side.toUpperCase()} payout</dt><dd className="term-est-hi">{payout(mine)}</dd></div>
+        <div><dt>Est. {side === 'long' ? 'Rises (LONG)' : 'Falls (SHORT)'} payout</dt><dd className="term-est-hi">{payout(mine)}</dd></div>
         <div><dt>Other side</dt><dd>{payout(MICROS_PER_UNIT - mine)}</dd></div>
         <div><dt><Hint term="leverage">Leverage</Hint></dt><dd>None</dd></div>
       </dl>

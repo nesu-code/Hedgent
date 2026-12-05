@@ -1,4 +1,5 @@
 import type { ClaimSide, Market } from '../../lib/api';
+import { SIDE_CHIP } from '../../lib/sides';
 import { band, indexValue } from '../../lib/market';
 import { fmtBand, fmtLevel, priceOf } from '../../lib/price';
 
@@ -33,7 +34,7 @@ export default function BandPayoff({ market, side, price }: { market: Market; si
   const now = priceOf(market) ? 'now' : 'index';
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${side} payout from $0 to $1 across the ${ends.lower} to ${ends.upper} band`}>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${SIDE_CHIP[side]} payout from $0 to $1 across the ${ends.lower} to ${ends.upper} band`}>
       <defs>
         <linearGradient id={`bp-${side}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={tone} stopOpacity="0.28" />

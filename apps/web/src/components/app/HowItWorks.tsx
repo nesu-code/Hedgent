@@ -14,15 +14,15 @@ export default function HowItWorks() {
       </div>
       <ol className="how-steps">
         <li>
-          <b>Pick a market and a side.</b> Choose <Hint term="long">LONG</Hint> if you lose when costs rise (it pays you back),
-          or <Hint term="short">SHORT</Hint> if you win when costs fall.
+          <b>Pick what worries you.</b> Choose <Hint term="long">Price rises</Hint> if a higher price hurts you,
+          or <Hint term="short">Price falls</Hint> if a lower price hurts you.
         </li>
         <li>
-          <b>Buy with test USDC.</b> Take a signed <Hint term="quote">price quote</Hint>, or <Hint term="mintPair">mint a pair</Hint> for
+          <b>Pay a small amount now.</b> Take a signed <Hint term="quote">price quote</Hint> with test USDC, or <Hint term="mintPair">mint a pair</Hint> for
           $1 and keep or sell one side.
         </li>
         <li>
-          <b>Collect after expiry.</b> Once the final <Hint term="price">price</Hint> is set, <Hint term="redeem">redeem</Hint> for USDC.
+          <b>Get paid if the price goes against you; collect after expiry.</b> Once the final <Hint term="price">price</Hint> is set, <Hint term="redeem">redeem</Hint> for USDC.
           You can never lose more than you paid.
         </li>
       </ol>

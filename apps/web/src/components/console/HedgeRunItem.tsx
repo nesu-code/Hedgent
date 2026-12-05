@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { HedgeRun } from '../../lib/api';
+import { sideTech } from '../../lib/sides';
 import { formatMicros, shortId } from '../../lib/format';
 import { Hint } from '../ui/Hint';
 import { ExtLink as Ext, StateChip, sideClass } from './primitives';
@@ -29,7 +30,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
         <span className="term-mono" title={run.jobId}>{shortId(run.jobId)}</span>
         <StateChip state={run.state} />
         <span className={sideClass(run.decision?.side)}>
-          {run.decision?.side ?? '—'}
+          {sideTech(run.decision?.side)}
         </span>
         <span className="term-run-reason">{run.decision?.reason ?? run.guardReason ?? ''}</span>
         <span className="term-run-meta">
@@ -50,7 +51,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
         <Step label={<>02 / Model <Hint term="decision">decision</Hint></>} done={!!run.decision}>
           {run.decision ? (
             <>
-              <span className={sideClass(run.decision.side)}>{run.decision.side}</span>
+              <span className={sideClass(run.decision.side)}>{sideTech(run.decision.side)}</span>
               <span>{run.decision.reason}</span>
               {run.decision.hcsTopicId && (
                 <Ext href={run.decision.hcsTopicUrl}>

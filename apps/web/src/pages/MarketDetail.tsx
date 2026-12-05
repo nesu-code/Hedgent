@@ -9,6 +9,7 @@ import { useNow, useRevision } from '../hooks/useClock';
 import { useResource } from '../hooks/useResource';
 import type { IndexHistory, IndexPoint, Market, Trade } from '../lib/api';
 import { formatDuration, formatUtc, shortId } from '../lib/format';
+import { SIDE_CHIP } from '../lib/sides';
 import { marketBlurb } from '../lib/glossary';
 import { claimPrice, marketName, marketTicker, usd } from '../lib/market';
 import { fmtBand, fmtCurrent, payoutSentence, priceOf } from '../lib/price';
@@ -33,7 +34,7 @@ function Fills({ trades, loading }: { trades: Trade[]; loading: boolean }) {
               {[...trades].reverse().slice(0, 25).map((t) => (
                 <tr key={t.txHash}>
                   <td className="muted">{formatUtc(t.timestamp).slice(0, 19)}</td>
-                  <td className={t.side === 'LONG' ? 'up' : 'down'}>{t.side}</td>
+                  <td className={t.side === 'LONG' ? 'up' : 'down'}>{SIDE_CHIP[t.side]}</td>
                   <td>{t.units}</td>
                   <td>{usd(Number(t.unitPriceMicros) / 1e6, 3)}</td>
                   <td>{usd(Number(t.totalMicros) / 1e6)}</td>
@@ -75,8 +76,8 @@ function Detail({ market: m, now, revision }: { market: Market; now: number; rev
           <div><dt><Hint term={price ? 'price' : 'index'}>{open ? (price ? 'Price' : 'Index') : (price ? 'Final price' : 'Final index')}</Hint></dt><dd className="mk-big num">{fmtCurrent(m)} <MoveChip market={m} /></dd></div>
           <div><dt><Hint term="band">Payout range</Hint></dt><dd className="num">{ends.lower} – {ends.upper}</dd></div>
           <div><dt><Hint term="expiry">{open ? 'Ends in' : 'Ended'}</Hint></dt><dd className="num">{open ? formatDuration(m.expiry - now) : formatUtc(m.expiry)}</dd></div>
-          <div><dt><Hint term="fairValue">{m.payouts ? 'Payout' : 'Fair'}</Hint> LONG / SHORT</dt><dd className="num">{long === null || short === null ? '—' : `${usd(long, 3)} / ${usd(short, 3)}`}</dd></div>
-          {m.payouts && <div><dt>Paid out</dt><dd className="num">LONG {usd(Number(m.payouts.longMicros) / 1e6, 3)} · SHORT {usd(Number(m.payouts.shortMicros) / 1e6, 3)}</dd></div>}
+          <div><dt><Hint term="fairValue">{m.payouts ? 'Payout' : 'Fair'}</Hint> Rises / Falls</dt><dd className="num">{long === null || short === null ? '—' : `${usd(long, 3)} / ${usd(short, 3)}`}</dd></div>
+          {m.payouts && <div><dt>Paid out</dt><dd className="num">Rises {usd(Number(m.payouts.longMicros) / 1e6, 3)} · Falls {usd(Number(m.payouts.shortMicros) / 1e6, 3)}</dd></div>}
         </dl>
         <BandGauge market={m} />
         {open && (

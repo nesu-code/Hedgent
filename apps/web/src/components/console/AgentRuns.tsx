@@ -1,4 +1,5 @@
 import type { HedgeRun } from '../../lib/api';
+import { sideTech } from '../../lib/sides';
 import { formatMicros, shortId } from '../../lib/format';
 import { Hint } from '../ui/Hint';
 import { ExtLink, StateChip } from './primitives';
@@ -34,7 +35,7 @@ export default function AgentRuns({ runs }: { runs: HedgeRun[] }) {
                 <td className="agents-why">
                   {r.decision ? (
                     <>
-                      <span className={`chip ${side === 'LONG' ? 'up' : side === 'SHORT' ? 'down' : ''}`}>{side ?? '—'}</span>
+                      <span className={`chip ${side === 'LONG' ? 'up' : side === 'SHORT' ? 'down' : ''}`}>{sideTech(side)}</span>
                       <span className="muted">{r.decision.reason}</span>
                     </>
                   ) : <span className="dim">No decision recorded</span>}

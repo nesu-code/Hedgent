@@ -3,7 +3,7 @@ import { band, indexValue } from '../../lib/market';
 import { fmtBand, fmtLevel, priceOf } from '../../lib/price';
 
 /**
- * Where the price sits inside the payout range: LONG pays $0 at the lower end and $1 at the upper end.
+ * Where the price sits inside the payout range: Rises pays $0 at the lower end and $1 at the upper end.
  * Ends are labelled in price (index for markets without one). The marker clamps to the track; the text
  * alternative says so when the reading is outside the range.
  */
@@ -24,8 +24,8 @@ export default function BandGauge({ market }: { market: Market }) {
         {pct !== null && <span className="gauge-mark" style={{ left: `${pct * 100}%` }} />}
       </div>
       <div className="gauge-ends num" aria-hidden="true">
-        <span>{ends.lower}<small> LONG $0</small></span>
-        <span><small>LONG $1 </small>{ends.upper}</span>
+        <span>{ends.lower}<small> Rises $0</small></span>
+        <span><small>Rises $1 </small>{ends.upper}</span>
       </div>
     </div>
   );

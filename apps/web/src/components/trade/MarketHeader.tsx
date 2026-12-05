@@ -54,7 +54,7 @@ function MarketSwitcher({ markets, current, onSelect, now }: { markets: Market[]
   );
 }
 
-/** Market header: switcher, price (index when a market has none) and its move since open, band, expiry countdown, fair LONG/SHORT. */
+/** Market header: switcher, price (index when a market has none) and its move since open, band, expiry countdown, fair Rises/Falls. */
 export default function MarketHeader({ markets, market, onSelect, now }: { markets: Market[]; market: Market; onSelect: (a: string) => void; now: number }) {
   const price = priceOf(market);
   const change = priceMove(market);
@@ -73,13 +73,13 @@ export default function MarketHeader({ markets, market, onSelect, now }: { marke
         <InfoTip term={price ? 'price' : 'index'} />
       </div>
       <div className="t-stats">
-        <Stat label={<><Hint term="band">Band</Hint> (LONG $0 → $1)</>} value={`${ends.lower} → ${ends.upper}`} />
+        <Stat label={<><Hint term="band">Band</Hint> (Rises pays $0 → $1)</>} value={`${ends.lower} → ${ends.upper}`} />
         <Stat label={<Hint term="expiry">{market.status === 'open' ? 'Expires in' : 'Expired'}</Hint>} value={market.status === 'open' ? formatDuration(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
-        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="long">LONG</Hint></>} value={long === null ? '—' : usd(long, 3)} tone="up" />
-        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="short">SHORT</Hint></>} value={short === null ? '—' : usd(short, 3)} tone="down" />
+        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="long">Rises</Hint></>} value={long === null ? '—' : usd(long, 3)} tone="up" />
+        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="short">Falls</Hint></>} value={short === null ? '—' : usd(short, 3)} tone="down" />
       </div>
       <span className={`chip ${status.tone}`} style={{ marginLeft: 'auto' }}>{status.label}</span>
-      <p className="mkt-blurb">{marketBlurb(market.underlying)}. LONG wins if the {price ? 'price' : 'index'} ends high, SHORT if it ends low.</p>
+      <p className="mkt-blurb">{marketBlurb(market.underlying)}. Rises wins if the {price ? 'price' : 'index'} ends high, Falls if it ends low.</p>
     </section>
   );
 }
