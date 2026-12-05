@@ -1,13 +1,46 @@
 # Hedgent
 
-Backend MVP for the Hedgent hackathon build: a cost-risk market where an AI
-agent hedges inference cost exposure with bounded, fully collateralized
-LONG/SHORT positions on a benchmark index, on Hedera testnet — with x402-paid
-inference, HCS-anchored benchmark evidence, and a read-only public proof chain.
+An open market for AI cost risk on Hedera testnet. Anyone can trade with their own
+wallet: a person in the browser, or an AI agent with its own key. If your
+LLM or GPU bill can spike, buy LONG. If you expect compute to get cheaper, buy
+SHORT. Every claim is fully collateralized in USDC: no leverage, no liquidation.
 
-**Status:** no project deployment, payment, or hedge has been submitted to
-testnet yet. Local tests use mocks and cannot prove native HTS behavior. The
-funded testnet checklist below is still open. The web app is outside this scope.
+- **Index:** LLM token price (60%) + GPU-hour price (40%), published to Hedera
+  Consensus Service. Each market opens at 100.
+- **Claims:** at expiry a LONG pays $0–$1 along the market's band, and SHORT pays the rest.
+  1 LONG + 1 SHORT always redeem for exactly $1.
+- **Trading:** buy one side from the maker agent's signed quote, or mint a pair.
+  Every trade is signed in your own wallet. The server never holds participant keys.
+- **Reference agent:** our hedger agent pays for x402 inference, has a model choose
+  LONG/SHORT/HOLD, anchors the decision on HCS, and hedges inside hard caps. Its full
+  proof chain is on `/console`.
+
+**Status:** testnet only, with test USDC and test HBAR. Everything below has run end to end on
+Hedera testnet: market creation, maker quotes, wallet fills, mint, keeper settlement,
+redemption, and the AI hedger cycle. Rates in simulation markets are labeled synthetic.
+
+## Try it (3 minutes)
+
+1. Install MetaMask. Get test HBAR at https://portal.hedera.com/faucet and test
+   USDC on Hedera testnet at https://faucet.circle.com/.
+2. Open `/app` and click **Connect wallet**. It adds or switches to Hedera testnet.
+3. Pick an open market. Choose **Buy LONG / SHORT** → **Get quote** → **Buy**
+   (approve USDC, then fill), or **Mint pair**.
+4. After expiry the keeper settles the market. Open **Redeem** to collect USDC.
+
+Agents: see [docs/API.md](docs/API.md) and `apps/server/src/examples/agent-hedge.ts`.
+
+## Run locally
+
+```sh
+pnpm install --frozen-lockfile
+set -a && . ./.env && set +a                     # commands do not auto-load .env
+pnpm --filter @hedgent/server dev                # API on :3001 (MAKER_PRIVATE_KEY enables quotes)
+pnpm --filter @hedgent/web dev                   # app on :5173 → /app, /console
+pnpm --filter @hedgent/server market:create --duration 300   # open a 5-minute market
+pnpm --filter @hedgent/server keeper             # settle markets after expiry
+pnpm --filter @hedgent/server sim:e2e            # full lifecycle on testnet in ~5 min
+```
 
 ## Prerequisites
 
@@ -21,10 +54,13 @@ Run `pnpm install --frozen-lockfile` from the repository root.
 
 ```
 contracts/        HedgentMarket — HTS-backed single-series LONG/SHORT market
-apps/server/      Hono backend: paid inference, benchmark index, HCS anchors,
-                  hedge CLI, snapshot pilot, proof endpoints
+apps/server/      Hono API: markets, maker quotes, positions, benchmark index,
+                  HCS anchors, x402 inference, proof; operator CLIs (market:create,
+                  keeper, hedge agent), sim:e2e
+apps/web/         landing (/), trading app with wallet connect (/app),
+                  agent proof console (/console)
 packages/shared/  shared constants
-apps/web/         static scaffold preview (not in current scope)
+docs/API.md       public trading API
 ```
 
 ## Configuration
@@ -120,14 +156,15 @@ each quote sets its own premium in micro-USDC per claim.
 - Server unit/integration tests: `pnpm --filter @hedgent/server test`
 - Contract tests (mock-level only): `forge test --root contracts`
 
-## Full E2E testnet checklist (not yet performed)
+## E2E testnet checklist
 
-- [ ] funded spike: native HTS mint/burn/transfer behavior of the market
-- [ ] HCS publish → anchored snapshot visible at `/v1/index`
-- [ ] pay:inference → 402 → settle → fulfilled receipt, repeat no double-charge
-- [ ] quote → hedge → reconcile FILLED with exact event match
-- [ ] publish observation in window → settle → reconcile-action CONFIRMED
-- [ ] redeem → reconcile-action CONFIRMED → bill comparison on `/v1/proof/:seriesId`
+- [x] native HTS mint/burn/transfer of the market (provision, mintPair, fill, redeem)
+- [x] HCS publish → anchored snapshot visible at `/v1/index`
+- [x] pay:inference → 402 → settle → fulfilled receipt
+- [x] quote → hedge → reconcile FILLED with exact event match
+- [x] publish observation in window → settle → reconcile-action CONFIRMED
+- [x] redeem → reconcile-action CONFIRMED → bill comparison on `/v1/proof/:seriesId`
+- [x] browser wallet: quote → approve → fill, mint pair, positions
 - [ ] external buyer snapshot purchase (x402 SDK independent buyer; the
       private `pay:inference` CLI is inference-only and not usable for
       snapshots — `signChallenge` in `src/payments/x402.ts` is the buyer seam)
@@ -138,3 +175,4 @@ each quote sets its own premium in micro-USDC per claim.
 - `apps/server/src/payments/README.md` — x402 flow, CLI retry semantics
 - `apps/server/src/benchmark/README.md` — operator recording, modes, API
 - `apps/server/src/agent/README.md` — hedge/settle/redeem commands, honesty rules
+- `docs/API.md` — public trading API for humans and agents
