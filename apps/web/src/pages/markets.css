@@ -6,8 +6,8 @@
 .mk-tabs button:last-child { border-right: 0; }
 .mk-tabs button:hover { color: var(--ink); }
 .mk-tabs button.on { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
-.mk-sort { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
-.mk-sort select { padding: 8px 10px; font: inherit; font-size: 12px; color: var(--ink); background: var(--s1); border: 1px dashed var(--line2); border-radius: 0; }
+.mk-sort { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; }
+.mk-sort .mk-tabs button { padding: 7px 12px; }
 .mk-sec { margin: 20px 0 8px; font: 500 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .mk-bar + section .mk-sec { margin-top: 8px; }
 .mk-sec .muted { margin-left: 4px; }

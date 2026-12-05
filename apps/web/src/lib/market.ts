@@ -53,11 +53,17 @@ export function breakEvenIndex(m: Market, side: ClaimSide, price: number): numbe
 
 export const usd = (v: number, digits = 2) => `$${v.toFixed(digits)}`;
 
-export type MarketSort = 'ending' | 'newest';
+export type MarketSort = 'ending' | 'latest';
 
-/** Soonest expiry first for open markets; otherwise latest expiry first (ended markets list the most recent on top). */
+/**
+ * Open markets: 'ending' puts the soonest expiry first, 'latest' the furthest expiry first.
+ * Ended markets are history, so they always list the most recently ended first.
+ */
 export function sortMarkets(markets: Market[], sort: MarketSort): Market[] {
-  return [...markets].sort((a, b) => (sort === 'ending' && a.status === 'open' && b.status === 'open' ? a.expiry - b.expiry : b.expiry - a.expiry));
+  return [...markets].sort((a, b) => {
+    const open = a.status === 'open' && b.status === 'open';
+    return open && sort === 'ending' ? a.expiry - b.expiry : b.expiry - a.expiry;
+  });
 }
 
 /** Move of the index from the 100 baseline, in percent. */

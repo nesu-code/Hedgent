@@ -21,7 +21,7 @@ function MarketsList() {
 
   const all = markets.data?.markets;
   const open = useMemo(() => sortMarkets((all ?? []).filter((m) => m.status === 'open'), sort), [all, sort]);
-  const ended = useMemo(() => sortMarkets((all ?? []).filter((m) => m.status !== 'open'), sort), [all, sort]);
+  const ended = useMemo(() => sortMarkets((all ?? []).filter((m) => m.status !== 'open'), 'ending'), [all]);
   const counts = { all: open.length + ended.length, open: open.length, settled: ended.length };
   const showOpen = filter !== 'settled';
   const showEnded = filter !== 'open';
@@ -57,13 +57,13 @@ function MarketsList() {
                 </button>
               ))}
             </div>
-            <label className="mk-sort muted">
-              Sort
-              <select value={sort} onChange={(e) => setSort(e.target.value as MarketSort)}>
-                <option value="ending">Ending soon</option>
-                <option value="newest">Newest</option>
-              </select>
-            </label>
+            <div className="mk-sort" role="group" aria-label="Sort open markets">
+              <span className="muted">Sort open markets</span>
+              <div className="mk-tabs">
+                <button type="button" aria-pressed={sort === 'ending'} className={sort === 'ending' ? 'on' : ''} onClick={() => setSort('ending')}>Ending soon</button>
+                <button type="button" aria-pressed={sort === 'latest'} className={sort === 'latest' ? 'on' : ''} onClick={() => setSort('latest')}>Ending last</button>
+              </div>
+            </div>
           </div>
 
           {showOpen && (
