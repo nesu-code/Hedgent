@@ -61,8 +61,21 @@ import {
   recordActionSubmission,
   recordActionConfirmed,
   recordActionReverted,
+  recordExposureRun,
+  readExposureRun,
+  type ExposureRun,
 } from '../agent/store.js';
 import { fail, requiredEnv, positiveIntEnv, openOperatorDb, nowSeconds } from './common.js';
+
+/** Exposure handed over by the agent loop: all three variables or none. */
+function exposureFromEnv(env: NodeJS.ProcessEnv): ExposureRun | null {
+  const { HEDGE_EXPOSURE_ID: id, HEDGE_EXPOSURE_SIDE: side, HEDGE_TARGET_UNITS: target } = env;
+  if (!id && !side && !target) return null;
+  if (!id || (side !== 'LONG' && side !== 'SHORT') || !target || !/^[1-9][0-9]{0,14}$/.test(target)) {
+    fail('HEDGE_EXPOSURE_ID, HEDGE_EXPOSURE_SIDE (LONG|SHORT) and HEDGE_TARGET_UNITS (positive integer) must be set together');
+  }
+  return { exposureId: id!, side: side as 'LONG' | 'SHORT', targetUnits: Number(target) };
+}
 
 async function chainNow(client: ReturnType<typeof publicClient>): Promise<number> {
   const block = await client.getBlock();
@@ -141,6 +154,8 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   if (approved && (approved.seriesId !== seriesId || approved.marketAddress !== marketAddress.toLowerCase())) {
     fail('approved run belongs to a different series or market');
   }
+  // A stored link wins, so an approved run keeps the cap it was sized under.
+  const exposure = readExposureRun(db, jobId) ?? exposureFromEnv(env);
   const client = publicClient();
   await requireTestnet(client);
 
@@ -204,7 +219,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   // The single sizing rule: proportional to the paid bill, then every cap.
   const sizeFor = (q: VerifiedQuote, committedMicros: bigint): bigint => {
     const remaining = budgetMicros - committedMicros;
-    return maxHedgeUnits({
+    const units = maxHedgeUnits({
       paidMicros: payment.amountMicros,
       riskBps,
       orderSpendMicros: maxOrderMicros,
@@ -215,12 +230,15 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
       availableClaims: q.makerClaims,
       unitPriceMicros: q.quote.unitPriceMicros,
     });
+    // With an exposure profile, never exceed what is left of its target.
+    return exposure && units > BigInt(exposure.targetUnits) ? BigInt(exposure.targetUnits) : units;
   };
 
   // Pre-model availability: a side is only signalled as available when the
   // deterministic policy would size it above zero with current committed budget.
   const preCommitted = withBudgetLock(db, () => committedSpendMicros(db, seriesId));
   const sizable = (side: 'LONG' | 'SHORT'): boolean => {
+    if (exposure && side !== exposure.side) return false;
     const candidate = verified[side];
     return candidate !== undefined && sizeFor(candidate, preCommitted) > 0n;
   };
@@ -238,6 +256,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     maker: config.maker.toLowerCase(),
   });
   if (!claimed) fail('job already claimed, another run or market action active; inspect manually');
+  if (exposure) recordExposureRun(db, jobId, exposure);
 
   const reject = (guard: string, decision?: DecisionResult): never => {
     recordRejection(db, jobId, guard, decision ? { side: decision.side, reason: decision.reason } : undefined);
@@ -257,6 +276,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
         upperE6: manifest.upperE6,
         longQuoteAvailable: longAvailable,
         shortQuoteAvailable: shortAvailable,
+        ...(exposure ? { allowedSide: exposure.side } : {}),
         signals: computeSignals({
           history: listAnchoredSnapshots(db, seriesId),
           indexE6: snapshot.indexE6,
