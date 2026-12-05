@@ -19,7 +19,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { hederaTestnet } from 'viem/chains';
 import { readPayment } from '../state/db.js';
 import { confirmHederaPayment } from '../payments/hedera-settlement.js';
-import { readManifest, readSnapshot, latestAnchoredSnapshot } from '../benchmark/store.js';
+import { readManifest, readSnapshot, latestAnchoredSnapshot, listAnchoredSnapshots } from '../benchmark/store.js';
 import { publishHcs } from '../chain/hcs.js';
 import {
   HEDGENT_MARKET_ABI,
@@ -37,6 +37,7 @@ import {
 } from '../chain/market.js';
 import { maxHedgeUnits } from '../agent/policy.js';
 import { decideSide, type DecisionResult } from '../agent/decision.js';
+import { computeSignals } from '../agent/signals.js';
 import { resolveLlmConfig } from '../llm/gateway.js';
 import {
   claimHedgeRun,
@@ -230,6 +231,17 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
         upperE6: manifest.upperE6,
         longQuoteAvailable: longAvailable,
         shortQuoteAvailable: shortAvailable,
+        signals: computeSignals({
+          history: listAnchoredSnapshots(db, seriesId),
+          indexE6: snapshot.indexE6,
+          lowerE6: manifest.lowerE6,
+          upperE6: manifest.upperE6,
+          expiry: Number(config.expiry),
+          now: nowSeconds(),
+          longQuoteMicros: verified.LONG?.quote.unitPriceMicros,
+          shortQuoteMicros: verified.SHORT?.quote.unitPriceMicros,
+          budgetRemainingMicros: budgetMicros > preCommitted ? budgetMicros - preCommitted : 0n,
+        }),
       },
       decisionModel,
       llm

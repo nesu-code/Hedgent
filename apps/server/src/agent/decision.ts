@@ -12,6 +12,7 @@
 import type { Side } from './policy.js';
 import { requestLlm, type LlmConfig } from '../llm/gateway.js';
 import { isRecord } from '../lib/guards.js';
+import { describeSignals, type MarketSignals } from './signals.js';
 
 export interface DecisionInput {
   mode: 'live' | 'replay';
@@ -20,6 +21,8 @@ export interface DecisionInput {
   upperE6: string;
   longQuoteAvailable: boolean;
   shortQuoteAvailable: boolean;
+  /** Optional richer context; when absent the model sees only the index and band. */
+  signals?: MarketSignals;
 }
 
 export interface DecisionResult {
@@ -57,6 +60,7 @@ function promptFor(input: DecisionInput): string {
     `[${input.lowerE6}, ${input.upperE6}]. Series mode: ${input.mode}.`,
     `A LONG quote is ${input.longQuoteAvailable ? 'available' : 'unavailable'};`,
     `a SHORT quote is ${input.shortQuoteAvailable ? 'available' : 'unavailable'}.`,
+    ...(input.signals ? [describeSignals(input.signals), 'Weigh trend, volatility, time to expiry and quote edge: a quote priced well above fair value is a poor hedge, and HOLD is right when no side is worth its edge.'] : []),
     'LONG pays more when costs rise toward the upper band; SHORT pays more when costs fall toward the lower band.',
     'Choose exactly one side for a small test hedge, or HOLD if no quote is usable.',
     'Give one concise public reason (max 160 chars, single line, no sensitive data).',

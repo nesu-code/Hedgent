@@ -298,3 +298,20 @@ test('decision gives up after a fixed number of attempts and surfaces the last e
   await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, bad.fetcher), /side/);
   assert.equal(bad.calls.length, DECISION_ATTEMPTS);
 });
+
+test('decision prompt carries market signals only when supplied', async () => {
+  const body = { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"HOLD","reason":"edge too wide"}' } }] };
+  const plain = fakeFetcher(body);
+  await decideSide(decisionInput, 'm', HEURIST, plain.fetcher);
+  assert.doesNotMatch(JSON.stringify(plain.calls[0].body), /of the band/);
+
+  const rich = fakeFetcher(body);
+  const signals = {
+    bandPositionPct: 62, trendBps: 180, volatilityBps: 40, secondsToExpiry: 900, fairLongMicros: 620_000,
+    fairShortMicros: 380_000, longEdgeMicros: 15_000, shortEdgeMicros: null, observationCount: 12, budgetRemainingMicros: 2_000_000,
+  };
+  await decideSide({ ...decisionInput, signals }, 'm', HEURIST, rich.fetcher);
+  const sent = JSON.stringify(rich.calls[0].body);
+  assert.match(sent, /62% of the band/);
+  assert.match(sent, /Trend over the window: 180 bps/);
+});
