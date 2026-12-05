@@ -122,6 +122,34 @@ USDC balance and claims across all markets. Before settlement the value is the m
   (x402 payment → model decision anchored on HCS → fill → redemption → net bill).
 - `GET /v1/books`: service ledger (only when snapshot sales are configured).
 
+### `GET /v1/runway`
+Read-only, no auth. The reference agent's declared exposure profile joined with its hedge runs
+(see `apps/server/src/agent/README.md`, "Exposure profile"). Without a profile file it returns
+`{ "profile": { "configured": false }, "exposures": [], "totals": { "exposureUsd": 0, "hedgedPct": 0, "spentUsd": 0, "paidOutUsd": null } }`.
+
+```json
+{ "profile": { "configured": true },
+  "exposures": [{
+    "id": "hbar-treasury", "label": "HBAR treasury", "valueUsd": 5000, "hurtsWhen": "down",
+    "hedgeRatioPct": 40, "kind": "hbar-usd", "side": "SHORT",
+    "market": { "address": "0x…", "seriesId": "hbar-1", "status": "open" },
+    "targetUnits": 500, "hedgedUnits": 150, "coveragePct": 30,
+    "spentMicros": "90000", "paidOutMicros": null,
+    "lastDecision": { "side": "SHORT", "reason": "…", "at": 1796496249, "hcsUrl": "https://hashscan.io/testnet/topic/0.0.…", "txUrl": null },
+    "scenario": { "label": "Simulation, not a result", "shiftPct": -10, "exposureChangeUsd": -500, "hedgePayoutUsd": 30, "netUsd": -470 }
+  }],
+  "totals": { "exposureUsd": 5000, "hedgedPct": 12, "spentUsd": 0.09, "paidOutUsd": null } }
+```
+
+- `market` is the soonest-expiring open market of that `kind`, else `null` (then `targetUnits` is 0).
+- `targetUnits = floor(valueUsd * hedgeRatioPct/100 * bandWidthIndexPoints/100)`; covers only moves inside the band.
+- `hedgedUnits` counts this agent's FILLED or SUBMITTED runs on open markets of the kind; `spentMicros` counts
+  them on all markets of the kind. `paidOutMicros` is the sum of CONFIRMED redeems, else `null`.
+- `scenario` is a what-if, never a result: the index moves 10 points from its latest anchored value (100 if none)
+  in the direction that hurts the exposure (`shiftPct` is signed). `null` without a market or hedged units.
+- `totals.hedgedPct` is the share of declared value covered (value x hedge ratio x capped coverage).
+- An invalid profile file answers 500 `{ "error": "invalid_exposure_profile", "detail": … }`.
+
 ## Contract calls (`HedgentMarket`)
 
 | Call | Who | Notes |

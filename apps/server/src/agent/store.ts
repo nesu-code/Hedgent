@@ -90,7 +90,38 @@ export function initHedgeStore(db: DatabaseSync): void {
       result_json TEXT,
       created_at INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS exposure_runs (
+      job_id TEXT PRIMARY KEY,
+      exposure_id TEXT NOT NULL,
+      side TEXT NOT NULL,
+      target_units INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    ) STRICT;
   `);
+}
+
+/** Which declared exposure a hedge run served, and the remaining target it was capped at. */
+export interface ExposureRun {
+  exposureId: string;
+  side: 'LONG' | 'SHORT';
+  targetUnits: number;
+}
+
+/** First write wins: re-running a job never changes the exposure it was claimed for. */
+export function recordExposureRun(db: DatabaseSync, jobId: string, e: ExposureRun): void {
+  db.prepare('INSERT OR IGNORE INTO exposure_runs (job_id, exposure_id, side, target_units, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    jobId,
+    e.exposureId,
+    e.side,
+    e.targetUnits,
+    Math.floor(Date.now() / 1000)
+  );
+}
+
+export function readExposureRun(db: DatabaseSync, jobId: string): ExposureRun | null {
+  const row = db.prepare('SELECT exposure_id, side, target_units FROM exposure_runs WHERE job_id = ?').get(jobId);
+  if (!isRecord(row)) return null;
+  return { exposureId: String(row.exposure_id), side: row.side === 'SHORT' ? 'SHORT' : 'LONG', targetUnits: Number(row.target_units) };
 }
 
 function toBigintOrNull(value: unknown): bigint | null {

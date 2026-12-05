@@ -23,6 +23,8 @@ export interface DecisionInput {
   shortQuoteAvailable: boolean;
   /** Optional richer context; when absent the model sees only the index and band. */
   signals?: MarketSignals;
+  /** Exposure-profile guard: the only side the model may answer besides HOLD. */
+  allowedSide?: 'LONG' | 'SHORT';
 }
 
 export interface DecisionResult {
@@ -61,6 +63,7 @@ function promptFor(input: DecisionInput): string {
     `A LONG quote is ${input.longQuoteAvailable ? 'available' : 'unavailable'};`,
     `a SHORT quote is ${input.shortQuoteAvailable ? 'available' : 'unavailable'}.`,
     ...(input.signals ? [describeSignals(input.signals), 'Weigh trend, volatility, time to expiry and quote edge: a quote priced well above fair value is a poor hedge, and HOLD is right when no side is worth its edge.'] : []),
+    ...(input.allowedSide ? [`This hedge covers a declared exposure: you may answer only ${input.allowedSide} or HOLD. The opposite side is not allowed and will be converted to HOLD.`] : []),
     'LONG pays more when costs rise toward the upper band; SHORT pays more when costs fall toward the lower band.',
     'Choose exactly one side for a small test hedge, or HOLD if no quote is usable.',
     'Give one concise public reason (max 160 chars, single line, no sensitive data).',
@@ -97,7 +100,11 @@ export async function decideSide(
   for (let attempt = 0; attempt < DECISION_ATTEMPTS; attempt++) {
     try {
       const { text } = await requestLlm(llm, model, promptFor(input), 200, fetcher, OPENAI_DECISION_FORMAT);
-      return strictDecision(JSON.parse(text));
+      const decision = strictDecision(JSON.parse(text));
+      if (input.allowedSide && decision.side !== 'HOLD' && decision.side !== input.allowedSide) {
+        return { side: 'HOLD', reason: `Model chose ${decision.side}, opposite the allowed ${input.allowedSide} side; converted to HOLD` };
+      }
+      return decision;
     } catch (err) {
       lastError = err;
     }

@@ -107,6 +107,58 @@ before the snapshot goes stale or the run will be rejected; the autonomous
 `agent` loop logs `pending_approval` and moves on. `GET /v1/proof` shows
 `approval.status` as `pending`, `approved` or `denied`.
 
+## Exposure profile
+
+Optional. Without it the agent behaves exactly as described above. With it, the
+agent hedges the operator's whole declared cost/asset risk instead of one bill.
+
+`HEDGENT_EXPOSURES_FILE` (default `<repo>/data/exposures.json`; a missing file
+means "not configured", never an error) holds a JSON array, see
+`docs/exposures.example.json`:
+
+```json
+{ "id": "hbar-treasury", "label": "HBAR treasury", "valueUsd": 5000,
+  "hurtsWhen": "down", "hedgeRatioPct": 40, "kind": "hbar-usd" }
+```
+
+`kind` is a market's `underlying.kind` from `/v1/markets` (`gpu`,
+`ai-cost-blend`, `hbar-usd`, `btc-usd`, `eth-usd`, `usdt-usd`, `paxg-usd`).
+`hurtsWhen` is `up` or `down`, `hedgeRatioPct` is 1..100, `valueUsd` is > 0.
+Validation is strict: unknown keys, duplicate ids or non-finite numbers
+are rejected. An invalid file makes the loop skip hedging for that pass and
+makes `GET /v1/runway` answer 500.
+
+Sizing is a pure function (`exposure.ts`):
+
+- side: `hurtsWhen: up` -> LONG (a cost that rises with the index), `down` -> SHORT
+  (an asset that loses value when the index falls)
+- `targetUnits = floor(valueUsd * hedgeRatioPct/100 * bandWidthIndexPoints/100)`,
+  where the width is `upper - lower` in index points at a 100 baseline. A claim
+  pays $1 over the whole band, so band 75-125 (width 50) is 0.5 claim per $1 hedged.
+- `remainingUnits = max(0, targetUnits - hedgedUnits)`
+
+Band limit: the formula covers only moves INSIDE the band. Past either edge the
+claim stops paying, so a larger move than the band is unhedged.
+
+How the loop uses it: for each open market whose `underlying.kind` matches an
+exposure, it computes `remainingUnits` (hedgedUnits = FILLED/SUBMITTED units on
+still-open markets of that kind) and skips the market when nothing remains. It
+passes `HEDGE_EXPOSURE_ID`, `HEDGE_EXPOSURE_SIDE` and `HEDGE_TARGET_UNITS` to
+`market hedge`, which (a) additionally caps units at that remaining target and
+(b) tells the model it may answer only that side or HOLD. If the model answers the
+opposite side the run is recorded as HOLD with a reason saying so; the opposite
+order is never placed. The link is stored in the `exposure_runs` table (keyed by
+job id), and an approved rerun reuses the cap it was sized under. Markets whose
+kind matches no exposure are hedged as before.
+
+`GET /v1/runway` shows the result per exposure (see `docs/API.md`).
+
+Honest limits: the profile is declared by the operator and is not read from the
+wallet or any ledger, so it is only as accurate as the file. Two exposures of the
+same kind share that kind's hedged units. The `scenario` field is a what-if
+(a 10-point move from the current index, against the hedged claims), never a
+realized result.
+
 ## Proof endpoint
 
 `GET /v1/proof/:seriesId` — read-only sanitized evidence chain: payment

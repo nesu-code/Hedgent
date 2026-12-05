@@ -29,6 +29,8 @@ import { latestAnchoredSnapshot } from '../benchmark/store.js';
 import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HASHIO_RPC_URL, parsePrivateKey, publicClient } from '../chain/market.js';
 import { resolveDbPath, resolvePublicOrigin } from '../config.js';
 import { listMarkets, type MarketRecord } from '../market/store.js';
+import { bandWidthIndexPoints, exposureSide, loadExposures, remainingUnits, targetUnits, type Exposure } from '../agent/exposure.js';
+import { hedgedUnitsOpen, listKindMarkets } from '../agent/runway.js';
 import { fail, nowSeconds, openOperatorDb, positiveIntEnv, requiredEnv } from './common.js';
 
 const CLI_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -85,7 +87,14 @@ async function fetchQuotes(origin: string, market: Address, taker: Address, unit
   return quotes;
 }
 
-async function cycle(db: ReturnType<typeof openOperatorDb>, market: MarketRecord, origin: string, hedgerKey: Hex, maxOrderMicros: bigint, maxOrderUnits: number): Promise<void> {
+/** A declared exposure this market serves, with the units still to hedge. */
+interface HedgeExposure {
+  id: string;
+  side: 'LONG' | 'SHORT';
+  remaining: number;
+}
+
+async function cycle(db: ReturnType<typeof openOperatorDb>, market: MarketRecord, origin: string, hedgerKey: Hex, maxOrderMicros: bigint, maxOrderUnits: number, exposure?: HedgeExposure): Promise<void> {
   const seriesId = market.seriesId;
   const latest = latestAnchoredSnapshot(db, seriesId);
   if (!latest) return log('skip: no anchored index yet', { seriesId });
@@ -111,7 +120,11 @@ async function cycle(db: ReturnType<typeof openOperatorDb>, market: MarketRecord
   const quotesFile = path.join(dir, `${jobId}.quotes.json`);
   writeFileSync(quotesFile, JSON.stringify(quotes));
 
-  const hedge = runCli('market', ['hedge', seriesId, jobId, quotesFile], { HEDGENT_MARKET_ADDRESS: market.address, HEDGE_SNAPSHOT_EVIDENCE_HASH: latest.evidenceHash });
+  const hedge = runCli('market', ['hedge', seriesId, jobId, quotesFile], {
+    HEDGENT_MARKET_ADDRESS: market.address,
+    HEDGE_SNAPSHOT_EVIDENCE_HASH: latest.evidenceHash,
+    ...(exposure ? { HEDGE_EXPOSURE_ID: exposure.id, HEDGE_EXPOSURE_SIDE: exposure.side, HEDGE_TARGET_UNITS: String(exposure.remaining) } : {}),
+  });
   log(`hedge ${seriesId}`, hedge.out);
   if (hedge.ok && hedge.out.includes('"outcome":"pending_approval"')) {
     // Guardrail, not a failure: a human runs `market approve|deny <jobId>`, then re-runs `market hedge`.
@@ -142,12 +155,35 @@ async function main(): Promise<void> {
   log('agent started', { hedger: privateKeyToAccount(hedgerKey).address, cooldown, maxOrderMicros: maxOrderMicros.toString() });
   for (;;) {
     const now = nowSeconds();
+    // Optional exposure profile, re-read every pass. An invalid file hedges nothing (fail closed).
+    let exposures: Exposure[] | null = null;
+    try {
+      exposures = loadExposures(env);
+    } catch (err) {
+      log('exposure profile invalid; skipping this pass', err instanceof Error ? err.message : String(err));
+      if (once) return;
+      await sleep(intervalMs);
+      continue;
+    }
+    const kindMarkets = exposures ? listKindMarkets(db, now) : [];
     for (const market of listMarkets(db)) {
       if (now >= market.expiry - STOP_BEFORE_EXPIRY_SECONDS) continue;
       if (now - (lastAttempt.get(market.address) ?? 0) < cooldown) continue;
+      let exposure: HedgeExposure | undefined;
+      const kind = kindMarkets.find((m) => m.record.address === market.address)?.kind;
+      const declared = exposures?.find((e) => e.kind === kind);
+      if (declared) {
+        const target = targetUnits(declared, bandWidthIndexPoints(BigInt(market.lowerE6), BigInt(market.upperE6)));
+        const remaining = remainingUnits(target, hedgedUnitsOpen(db, declared.kind, kindMarkets));
+        if (remaining <= 0) {
+          log('skip: exposure target already hedged', { seriesId: market.seriesId, exposure: declared.id, target });
+          continue;
+        }
+        exposure = { id: declared.id, side: exposureSide(declared), remaining };
+      }
       lastAttempt.set(market.address, now);
       try {
-        await cycle(db, market, origin, hedgerKey, maxOrderMicros, maxOrderUnits);
+        await cycle(db, market, origin, hedgerKey, maxOrderMicros, maxOrderUnits, exposure);
       } catch (err) {
         log(`error ${market.seriesId}`, err instanceof Error ? err.message : String(err));
       }
