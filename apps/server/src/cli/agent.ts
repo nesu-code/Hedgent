@@ -103,6 +103,10 @@ async function cycle(db: ReturnType<typeof openOperatorDb>, market: MarketRecord
 
   const hedge = runCli('market', ['hedge', seriesId, jobId, quotesFile], { HEDGENT_MARKET_ADDRESS: market.address });
   log(`hedge ${seriesId}`, hedge.out);
+  if (hedge.ok && hedge.out.includes('"outcome":"pending_approval"')) {
+    // Guardrail, not a failure: a human runs `market approve|deny <jobId>`, then re-runs `market hedge`.
+    return log(`order awaits human approval ${seriesId}; not filled`, { jobId });
+  }
   if (hedge.ok && hedge.out.includes('"outcome":"submitted"')) {
     const settled = await runUntil('market', ['reconcile', jobId], {}, (o) => o.includes('"outcome":"filled"'));
     log(`reconcile ${seriesId}`, settled.out);
