@@ -24,10 +24,33 @@ import { txLink } from '../chain/explorer.js';
 const HASH_RE = /^0x[0-9a-f]{64}$/;
 const RETRY_AFTER_SECONDS = '5';
 
-function matchesStored(row: PaymentRow, transactionId: string, config: SnapshotSalesConfig): boolean {
+const RATE_LIMIT_PER_MINUTE = 30;
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_TRACKED = 10_000;
+
+/** In-memory fixed-window limiter keyed by verified payer account. */
+function makePayerLimiter(limit: number, now: () => number = Date.now) {
+  const windows = new Map<string, { start: number; count: number }>();
+  return (payer: string): boolean => {
+    const t = now();
+    if (windows.size >= RATE_MAX_TRACKED) {
+      for (const [k, w] of windows) if (t - w.start >= RATE_WINDOW_MS) windows.delete(k);
+      if (windows.size >= RATE_MAX_TRACKED) return false;
+    }
+    const w = windows.get(payer);
+    if (!w || t - w.start >= RATE_WINDOW_MS) {
+      windows.set(payer, { start: t, count: 1 });
+      return true;
+    }
+    w.count++;
+    return w.count <= limit;
+  };
+}
+
+function matchesStored(row: PaymentRow, transactionId: string, buyer: string, config: SnapshotSalesConfig): boolean {
   return (
     row.txId === transactionId &&
-    row.payer === config.buyerAccountId &&
+    row.payer === buyer &&
     row.payee === config.payeeAccountId &&
     row.amountMicros === config.priceMicros
   );
@@ -47,6 +70,8 @@ export function registerSnapshotRoutes(
   config: SnapshotSalesConfig | null,
   rail: PaymentRail = defaultRail
 ): void {
+  const allowPurchase = makePayerLimiter(RATE_LIMIT_PER_MINUTE);
+
   app.get('/v1/index/snapshots/:round', async (c) => {
     c.header('cache-control', 'no-store');
 
@@ -60,7 +85,6 @@ export function registerSnapshotRoutes(
     const manifest = readManifest(db, snapshot.seriesId);
     if (!manifest) return c.json({ error: 'snapshot_not_found' }, 404);
 
-    const resourceId = `${round}:${config.buyerAccountId}`;
     const resourceUrl = `${config.publicOrigin}/v1/index/snapshots/${round}`;
     const terms = exactUsdcTerms(config.payeeAccountId, config.priceMicros);
 
@@ -78,17 +102,41 @@ export function registerSnapshotRoutes(
       return c.json({ error: 'invalid_payment' }, 400);
     }
 
-    let row = readPayment(db, 'snapshot', resourceId);
+    // Closed mode: the single allowlisted buyer, resource known up front.
+    // Open mode: the buyer is the facilitator-verified payer (never a header or
+    // URL value), so the resource is (round, payer) and is verified on every
+    // request, including replays: a forged payload carrying someone else's
+    // public transaction id fails verification and cannot read their receipt.
+    let buyer: string;
+    let resourceId: string;
     let inserted = false;
-    if (!row) {
-      let payer: string;
+    if (config.open) {
       try {
-        payer = await rail.verifySignedPayment(parsed.payload, terms);
+        buyer = await rail.verifySignedPayment(parsed.payload, terms);
       } catch {
         return c.json({ error: 'payment_verification_failed' }, 402);
       }
-      // Exact allowlist assertion against the facilitator-discovered payer.
-      if (payer !== config.buyerAccountId) return c.json({ error: 'buyer_not_allowed' }, 403);
+      if (!allowPurchase(buyer)) {
+        c.header('retry-after', '60');
+        return c.json({ error: 'rate_limited' }, 429);
+      }
+      resourceId = `${round}:${buyer}`;
+    } else {
+      buyer = config.buyerAccountId;
+      resourceId = `${round}:${buyer}`;
+    }
+    let row = readPayment(db, 'snapshot', resourceId);
+    if (!row) {
+      if (!config.open) {
+        let payer: string;
+        try {
+          payer = await rail.verifySignedPayment(parsed.payload, terms);
+        } catch {
+          return c.json({ error: 'payment_verification_failed' }, 402);
+        }
+        // Exact allowlist assertion against the facilitator-discovered payer.
+        if (payer !== config.buyerAccountId) return c.json({ error: 'buyer_not_allowed' }, 403);
+      }
       const reservation = inWriteTransaction(db, () => {
         const existing = readPayment(db, 'snapshot', resourceId);
         if (existing) return { won: false, row: existing };
@@ -96,7 +144,7 @@ export function registerSnapshotRoutes(
           txId: parsed.transactionId,
           kind: 'snapshot',
           resourceId,
-          payer,
+          payer: buyer,
           payee: config.payeeAccountId,
           amountMicros: config.priceMicros,
         });
@@ -107,7 +155,7 @@ export function registerSnapshotRoutes(
     }
 
     if (!row) return c.json({ error: 'reservation_conflict' }, 409);
-    if (!matchesStored(row, parsed.transactionId, config)) {
+    if (!matchesStored(row, parsed.transactionId, buyer, config)) {
       return c.json({ error: 'payment_conflict' }, 409);
     }
 

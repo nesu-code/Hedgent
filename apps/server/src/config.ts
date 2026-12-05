@@ -137,39 +137,59 @@ export function parseCanonicalAccountId(raw: string, name: string): string {
   return raw;
 }
 
-export interface SnapshotSalesConfig {
-  buyerAccountId: string;
+interface SnapshotSalesBase {
   payeeAccountId: string;
   priceMicros: bigint;
   publicOrigin: string;
 }
 
+/** Default: exactly one allowlisted buyer account. */
+export interface ClosedSnapshotSalesConfig extends SnapshotSalesBase {
+  open?: false;
+  buyerAccountId: string;
+}
+
+/** SNAPSHOT_OPEN=true: any payer, identified only by the facilitator-verified account. */
+export interface OpenSnapshotSalesConfig extends SnapshotSalesBase {
+  open: true;
+  buyerAccountId?: undefined;
+}
+
+export type SnapshotSalesConfig = ClosedSnapshotSalesConfig | OpenSnapshotSalesConfig;
+
 const SNAPSHOT_ENV_KEYS = ['SNAPSHOT_BUYER_ID', 'SNAPSHOT_PAYEE_ID', 'SNAPSHOT_PRICE_MICROS'] as const;
 
 /**
- * All-or-nothing snapshot-sales configuration for the external buyer pilot.
- * Disabled (null) unless a snapshot-specific key is set; partial configuration
- * is a boot-time error. The buyer allowlist is a single native account ID —
- * buyers can never put a non-buyer ID in the URL because the resource identity
- * is derived server-side from this config, not from caller input.
+ * All-or-nothing snapshot-sales configuration. Disabled (null) unless a
+ * snapshot-specific key is set; partial configuration is a boot-time error.
+ * Closed mode (default): the buyer allowlist is a single native account ID, and
+ * the resource identity is derived server-side from this config. Open mode
+ * (SNAPSHOT_OPEN=true): SNAPSHOT_BUYER_ID must be unset; the buyer is the
+ * facilitator-verified payer of each settled payment.
  */
 export function resolveSnapshotSalesConfig(env: NodeJS.ProcessEnv = process.env): SnapshotSalesConfig | null {
-  const present = SNAPSHOT_ENV_KEYS.filter((k) => env[k] && env[k]!.trim().length > 0);
+  const openRaw = env.SNAPSHOT_OPEN?.trim();
+  if (openRaw && openRaw !== 'true' && openRaw !== 'false') throw new Error('SNAPSHOT_OPEN must be "true" or "false"');
+  const open = openRaw === 'true';
+  const isSet = (k: string) => !!env[k] && env[k]!.trim().length > 0;
+  const required = open ? (['SNAPSHOT_PAYEE_ID', 'SNAPSHOT_PRICE_MICROS'] as const) : SNAPSHOT_ENV_KEYS;
+  const present = [...SNAPSHOT_ENV_KEYS, 'SNAPSHOT_OPEN'].filter((k) => (k === 'SNAPSHOT_OPEN' ? open : isSet(k)));
   if (present.length === 0) return null;
-  const missing = SNAPSHOT_ENV_KEYS.filter((k) => !present.includes(k));
+  const missing = required.filter((k) => !isSet(k));
   if (missing.length > 0 || !env.HEDGENT_PUBLIC_ORIGIN || env.HEDGENT_PUBLIC_ORIGIN.trim().length === 0) {
     throw new Error(`Partial snapshot sales configuration; missing: ${[...missing, ...(env.HEDGENT_PUBLIC_ORIGIN ? [] : ['HEDGENT_PUBLIC_ORIGIN'])].join(', ')}`);
   }
-  const buyerAccountId = parseCanonicalAccountId(env.SNAPSHOT_BUYER_ID!, 'SNAPSHOT_BUYER_ID');
+  if (open && isSet('SNAPSHOT_BUYER_ID')) throw new Error('SNAPSHOT_BUYER_ID must not be set when SNAPSHOT_OPEN=true');
   const payeeAccountId = parseCanonicalAccountId(env.SNAPSHOT_PAYEE_ID!, 'SNAPSHOT_PAYEE_ID');
+  const buyerAccountId = open ? null : parseCanonicalAccountId(env.SNAPSHOT_BUYER_ID!, 'SNAPSHOT_BUYER_ID');
   if (buyerAccountId === payeeAccountId) throw new Error('snapshot buyer and seller must be distinct accounts');
   for (const id of [buyerAccountId, payeeAccountId]) {
     if (id === FACILITATOR_FEE_PAYER_ID) throw new Error('snapshot accounts must be distinct from the facilitator fee payer');
   }
-  return {
-    buyerAccountId,
+  const base = {
     payeeAccountId,
     priceMicros: parsePositiveMicros(env.SNAPSHOT_PRICE_MICROS!, 'SNAPSHOT_PRICE_MICROS'),
     publicOrigin: resolvePublicOrigin(env.HEDGENT_PUBLIC_ORIGIN!),
   };
+  return buyerAccountId === null ? { ...base, open: true } : { ...base, buyerAccountId };
 }

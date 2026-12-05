@@ -9,13 +9,13 @@ import { registerSnapshotRoutes } from '../src/payments/snapshots.js';
 import { BuyerStop, buySnapshot } from '../src/payments/snapshot-buyer.js';
 import { challengeHeaders, exactUsdcTerms } from '../src/payments/x402.js';
 import type { PaymentRail } from '../src/payments/rail.js';
-import type { SnapshotSalesConfig } from '../src/config.js';
+import type { ClosedSnapshotSalesConfig } from '../src/config.js';
 import { initBenchmarkStore, stageSnapshot, attachSnapshotAnchor } from '../src/benchmark/store.js';
 import { parseManifest, parseObservation, createSnapshot } from '../src/benchmark/index.js';
 
 const NOW = 1_750_000_000;
 const TXID = '0.0.9900001-1699564800-000000123';
-const config: SnapshotSalesConfig = {
+const config: ClosedSnapshotSalesConfig = {
   buyerAccountId: '0.0.9900001',
   payeeAccountId: '0.0.8011510',
   priceMicros: 100_000n,
