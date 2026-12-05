@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Hint } from '../components/ui/Hint';
 import AppShell from '../components/app/AppShell';
+import { TestnetBanner } from '../components/app/HowItWorks';
 import HedgeRunsCard from '../components/console/HedgeRunsCard';
 import IndexCard from '../components/console/IndexCard';
 import LedgerCard from '../components/console/LedgerCard';
@@ -44,6 +45,7 @@ export default function Dashboard() {
   return (
     <div className="px">
       <AppShell active="/console" markets={markets.data?.markets} />
+      <TestnetBanner />
       <main className="term gut max">
       <div className="term-bar">
         <h1>Agent proof console</h1>

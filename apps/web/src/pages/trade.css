@@ -84,6 +84,15 @@
 .trade-tx--confirmed { color: var(--up); }
 .trade-tx--failed { color: var(--down); }
 
+/* ── First-visit guide ── */
+.how { padding: 20px; display: grid; gap: 14px; }
+.how-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.how-head b { font: 500 16px/1.2 var(--font-head); }
+.how-steps { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; counter-reset: how; }
+.how-steps li { counter-increment: how; padding: 12px 14px; background: var(--s2); border: 1px dashed var(--line); font-size: 13px; line-height: 1.55; color: var(--muted); }
+.how-steps li::before { content: counter(how) " /"; display: block; margin-bottom: 4px; font-size: 11px; color: var(--accent-hi); }
+.how-steps li b { display: block; color: var(--fg); font-weight: 500; }
+@media (max-width: 760px) { .how-steps { grid-template-columns: minmax(0, 1fr); } }
 /* ── Bottom tabs ── */
 .tabs { display: flex; gap: 4px; }
 .tabs button { padding: 8px 14px; border-radius: 0; font-size: 14px; color: var(--muted); font-weight: 500; }

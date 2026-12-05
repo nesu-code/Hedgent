@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import AppShell from '../components/app/AppShell';
+import { TestnetBanner } from '../components/app/HowItWorks';
 import { ToastProvider } from '../components/app/Toasts';
 import BottomTabs from '../components/trade/BottomTabs';
 import MarketChart from '../components/trade/MarketChart';
@@ -58,6 +59,7 @@ function TradeApp() {
   return (
     <div className="px">
       <AppShell active="/app" markets={markets.data?.markets} right={<WalletButton wallet={wallet} usdcMicros={positions.data?.usdcMicros} />} />
+      <TestnetBanner />
       {wallet.error && <p role="alert" className="banner gut">{wallet.error}</p>}
 
       {!market ? (

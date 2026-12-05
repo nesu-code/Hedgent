@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Market, Positions, Trade } from '../../lib/api';
 import { formatDuration, formatUtc, shortId } from '../../lib/format';
+import HowItWorks from '../app/HowItWorks';
 import { Hint, InfoTip } from '../ui/Hint';
 import { band, claimPrice, marketName, marketTicker, usd } from '../../lib/market';
 
@@ -43,9 +44,9 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
       </div>
 
       {tab === 'positions' && (
-        !connected ? empty('Wallet not connected', 'Connect a wallet to see your claims and redeem after settlement.')
+        !connected ? <HowItWorks />
         : positionsLoading && !positions ? rowsSkeleton
-        : !rows.length ? empty('No positions yet', 'Buy Long or Short, or mint a pair, to open one.')
+        : !rows.length ? <HowItWorks />
         : (
           <div className="tbl-wrap">
             <table className="tbl num">
