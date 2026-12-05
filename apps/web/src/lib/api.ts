@@ -134,6 +134,18 @@ export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
 
 export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd';
 
+/** The index translated back to one real price; null/absent for blends and older APIs. */
+export interface PriceInfo {
+  /** '$/GPU-hour' or 'USD'. */
+  unit: string;
+  label: string;
+  baseline: number;
+  current: number | null;
+  lower: number;
+  upper: number;
+  decimals: number;
+}
+
 export interface Market {
   address: `0x${string}`;
   seriesId: string;
@@ -158,6 +170,7 @@ export interface Market {
     modelSku: string;
     llmSource: string;
     baselineGpuHourlyMicros: string;
+    price?: PriceInfo | null;
   } | {
     kind: SpotKind;
     label: string;
@@ -169,6 +182,7 @@ export interface Market {
     priceSource: string;
     priceUnits: string;
     baselinePriceMicros: string;
+    price?: PriceInfo | null;
   } | null;
 }
 

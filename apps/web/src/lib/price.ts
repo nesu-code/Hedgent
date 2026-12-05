@@ -1,0 +1,73 @@
+/**
+ * Price-first display helpers. The engine pays on an index (100 at open); when
+ * the API sends `underlying.price`, every index level maps to a real price by
+ * price = baseline * index / 100, and the UI shows that price instead. Markets
+ * without `price` (AI cost blend, older APIs) fall back to the index.
+ */
+import type { ClaimSide, Market, PriceInfo } from './api';
+import { band, breakEvenIndex, indexMove, indexValue, marketTicker } from './market';
+
+export const priceOf = (m: Market): PriceInfo | null => m.underlying?.price ?? null;
+
+export function formatPrice(info: PriceInfo, value: number): string {
+  const body = value.toLocaleString('en-US', { minimumFractionDigits: info.decimals, maximumFractionDigits: info.decimals });
+  return `$${body}${info.unit === '$/GPU-hour' ? '/hr' : ''}`;
+}
+
+export const priceFromIndex = (info: PriceInfo, idx: number): number => (info.baseline * idx) / 100;
+
+/** An index level shown as a price when the market has one, else as the index. */
+export const fmtLevel = (m: Market, idx: number): string => {
+  const info = priceOf(m);
+  return info ? formatPrice(info, priceFromIndex(info, idx)) : idx.toFixed(2);
+};
+
+/** Latest reading (price, else index) as text; an em dash before the first reading. */
+export function fmtCurrent(m: Market): string {
+  const idx = indexValue(m);
+  return idx === null ? '—' : fmtLevel(m, idx);
+}
+
+/** Move since open in percent; identical for price and index because the index is linear in price. */
+export function priceMove(m: Market): number | null {
+  const info = priceOf(m);
+  if (info && info.current !== null) return (info.current / info.baseline - 1) * 100;
+  return indexMove(m);
+}
+
+/** Band ends as text, e.g. { lower: "$2.06/hr", upper: "$3.43/hr" }. */
+export function fmtBand(m: Market): { lower: string; upper: string } {
+  const { lower, upper } = band(m);
+  return { lower: fmtLevel(m, lower), upper: fmtLevel(m, upper) };
+}
+
+export const breakEvenLevel = (m: Market, side: ClaimSide, claimPriceUsd: number): string => fmtLevel(m, breakEvenIndex(m, side, claimPriceUsd));
+
+/** What the bettor is betting on, in plain words. */
+function subject(m: Market, side: ClaimSide): string {
+  const more = side === 'LONG';
+  const kind = m.underlying?.kind;
+  if (kind === 'gpu') return `H100 will cost ${more ? 'MORE' : 'LESS'}`;
+  if (kind === 'usdt-usd') return `USDT will trade ${more ? 'HIGHER' : 'LOWER'}`;
+  if (kind === 'ai-cost-blend' || !kind) return `the AI cost index will end ${more ? 'HIGHER' : 'LOWER'}`;
+  return `${marketTicker(m)} will be worth ${more ? 'MORE' : 'LESS'}`;
+}
+
+/**
+ * Plain-English payout for one side, from the band. Conditional on the final
+ * price; nothing here predicts where the price ends.
+ */
+export function payoutSentence(m: Market, side: ClaimSide): string {
+  const { lower, upper } = band(m);
+  const [lo, hi, mid] = [fmtLevel(m, lower), fmtLevel(m, upper), fmtLevel(m, (lower + upper) / 2)];
+  const [full, none] = side === 'LONG' ? [`${hi} or more`, `${lo} or less`] : [`${lo} or less`, `${hi} or more`];
+  const what = priceOf(m) ? 'price' : 'index';
+  return `You are betting ${subject(m, side)}. If the final ${what} is ${full}, each claim pays $1; at ${mid} it pays $0.50; at ${none} it pays $0.`;
+}
+
+/** The band rule from LONG's view, e.g. "LONG pays $0 if BTC ends at or below $37,103, $1 at or above $50,198 ...". */
+export function bandRule(m: Market): string {
+  const { lower, upper } = band(m);
+  const t = priceOf(m) ? marketTicker(m) : 'the index';
+  return `LONG pays $0 if ${t} ends at or below ${fmtLevel(m, lower)}, $1 at or above ${fmtLevel(m, upper)}, and scales in between. SHORT pays the rest.`;
+}
