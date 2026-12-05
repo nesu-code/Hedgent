@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { ResourceStatus } from '../../hooks/useResource';
 import type { Runway, RunwayExposure } from '../../lib/api';
 import { formatMicros } from '../../lib/format';
+import { sideTech } from '../../lib/sides';
 import { Hint } from '../ui/Hint';
 import { Card, ExtLink, Skeleton, StateChip } from './primitives';
 import './runway.css';
@@ -53,7 +54,7 @@ function ExposureRow({ e }: { e: RunwayExposure }) {
       </div>
       <div className="rw-hedge">
         <div className="rw-hedge-top">
-          <span className={e.side === 'LONG' ? 'term-long' : 'term-short'}>{e.side} ×{units(e.targetUnits)} <Hint term="claim">claims</Hint></span>
+          <span className={e.side === 'LONG' ? 'term-long' : 'term-short'}>{sideTech(e.side)} ×{units(e.targetUnits)} <Hint term="claim">claims</Hint></span>
           <span className={`term-chip term-chip--${cov.tone}`}>{cov.text}</span>
         </div>
         <Bar pct={e.coveragePct} label={`Coverage for ${e.label}`} />

@@ -71,7 +71,7 @@ export default function PayoffChart({ delta, side }: { delta: number; side: 'lon
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerRadius: 3,
-      title: 'LONG',
+      title: 'Rises (LONG)',
     });
     long.setData(payoutData('long'));
 
@@ -82,7 +82,7 @@ export default function PayoffChart({ delta, side }: { delta: number; side: 'lon
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerRadius: 3,
-      title: 'SHORT',
+      title: 'Falls (SHORT)',
     });
     short.setData(payoutData('short'));
 
@@ -113,14 +113,14 @@ export default function PayoffChart({ delta, side }: { delta: number; side: 'lon
   return (
     <div className="term-chart">
       <div className="term-chart-legend" aria-hidden="true">
-        <span className="term-chart-key term-chart-key--long">LONG payout</span>
-        <span className="term-chart-key term-chart-key--short">SHORT payout</span>
+        <span className="term-chart-key term-chart-key--long">Rises (LONG) payout</span>
+        <span className="term-chart-key term-chart-key--short">Falls (SHORT) payout</span>
       </div>
       <div
         ref={hostRef}
         className="term-chart-host"
         role="img"
-        aria-label="Payoff curve: LONG payout rises with compute cost, SHORT payout rises as costs fall"
+        aria-label="Payoff curve: Rises (LONG) payout rises with compute cost, Falls (SHORT) payout rises as costs fall"
       />
     </div>
   );
