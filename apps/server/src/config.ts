@@ -38,6 +38,9 @@ export function resolvePublicOrigin(raw: string): string {
   } catch {
     throw new Error('HEDGENT_PUBLIC_ORIGIN must be an absolute URL');
   }
+  if (url.username || url.password) {
+    throw new Error('HEDGENT_PUBLIC_ORIGIN must not embed credentials');
+  }
   if (url.protocol === 'https:' || isLoopbackHttp(url)) {
     if (url.pathname !== '/' || url.search || url.hash) {
       throw new Error('HEDGENT_PUBLIC_ORIGIN must be a bare origin, no path/query/fragment');
@@ -83,10 +86,7 @@ export function resolveInferenceConfig(env: NodeJS.ProcessEnv = process.env): In
   if (routeToken.length < 32) {
     throw new Error('INFERENCE_ROUTE_TOKEN must be at least 32 characters');
   }
-  const priceMicros = BigInt(env.INFERENCE_PRICE_MICROS!);
-  if (priceMicros <= 0n || priceMicros > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error('INFERENCE_PRICE_MICROS must be a positive safe integer');
-  }
+  const priceMicros = parsePositiveMicros(env.INFERENCE_PRICE_MICROS!, 'INFERENCE_PRICE_MICROS');
   const payeeAccountId = env.INFERENCE_PAYEE_ID!;
   const payerAccountId = env.INFERENCE_PAYER_ID!;
   for (const [name, id] of [
@@ -98,6 +98,9 @@ export function resolveInferenceConfig(env: NodeJS.ProcessEnv = process.env): In
   if (payeeAccountId === payerAccountId) {
     throw new Error('INFERENCE_PAYEE_ID and INFERENCE_PAYER_ID must be distinct accounts');
   }
+  if (payeeAccountId === FACILITATOR_FEE_PAYER_ID || payerAccountId === FACILITATOR_FEE_PAYER_ID) {
+    throw new Error('inference accounts must be distinct from the facilitator fee payer');
+  }
   const publicOrigin = resolvePublicOrigin(env.HEDGENT_PUBLIC_ORIGIN!);
 
   return {
@@ -108,5 +111,57 @@ export function resolveInferenceConfig(env: NodeJS.ProcessEnv = process.env): In
     openaiApiKey: env.OPENAI_API_KEY!,
     model: env.INFERENCE_MODEL!,
     publicOrigin,
+  };
+}
+
+const FACILITATOR_FEE_PAYER_ID = '0.0.7162784';
+const POSITIVE_DECIMAL_RE = /^[1-9]\d*$/;
+
+function parsePositiveMicros(raw: string, name: string): bigint {
+  if (!POSITIVE_DECIMAL_RE.test(raw)) throw new Error(`${name} must be a canonical positive decimal integer`);
+  const value = BigInt(raw);
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`${name} exceeds safe integer range`);
+  return value;
+}
+
+export function parseCanonicalAccountId(raw: string, name: string): string {
+  if (!ACCOUNT_ID_RE.test(raw)) throw new Error(`${name} must be a canonical 0.0.<id> account`);
+  return raw;
+}
+
+export interface SnapshotSalesConfig {
+  buyerAccountId: string;
+  payeeAccountId: string;
+  priceMicros: bigint;
+  publicOrigin: string;
+}
+
+const SNAPSHOT_ENV_KEYS = ['SNAPSHOT_BUYER_ID', 'SNAPSHOT_PAYEE_ID', 'SNAPSHOT_PRICE_MICROS'] as const;
+
+/**
+ * All-or-nothing snapshot-sales configuration for the external buyer pilot.
+ * Disabled (null) unless a snapshot-specific key is set; partial configuration
+ * is a boot-time error. The buyer allowlist is a single native account ID —
+ * buyers can never put a non-buyer ID in the URL because the resource identity
+ * is derived server-side from this config, not from caller input.
+ */
+export function resolveSnapshotSalesConfig(env: NodeJS.ProcessEnv = process.env): SnapshotSalesConfig | null {
+  const present = SNAPSHOT_ENV_KEYS.filter((k) => env[k] && env[k]!.trim().length > 0);
+  if (present.length === 0) return null;
+  const missing = SNAPSHOT_ENV_KEYS.filter((k) => !present.includes(k));
+  if (missing.length > 0 || !env.HEDGENT_PUBLIC_ORIGIN || env.HEDGENT_PUBLIC_ORIGIN.trim().length === 0) {
+    throw new Error(`Partial snapshot sales configuration; missing: ${[...missing, ...(env.HEDGENT_PUBLIC_ORIGIN ? [] : ['HEDGENT_PUBLIC_ORIGIN'])].join(', ')}`);
+  }
+  const buyerAccountId = parseCanonicalAccountId(env.SNAPSHOT_BUYER_ID!, 'SNAPSHOT_BUYER_ID');
+  const payeeAccountId = parseCanonicalAccountId(env.SNAPSHOT_PAYEE_ID!, 'SNAPSHOT_PAYEE_ID');
+  if (buyerAccountId === payeeAccountId) throw new Error('snapshot buyer and seller must be distinct accounts');
+  for (const id of [buyerAccountId, payeeAccountId]) {
+    if (id === FACILITATOR_FEE_PAYER_ID) throw new Error('snapshot accounts must be distinct from the facilitator fee payer');
+  }
+  return {
+    buyerAccountId,
+    payeeAccountId,
+    priceMicros: parsePositiveMicros(env.SNAPSHOT_PRICE_MICROS!, 'SNAPSHOT_PRICE_MICROS'),
+    publicOrigin: resolvePublicOrigin(env.HEDGENT_PUBLIC_ORIGIN!),
   };
 }

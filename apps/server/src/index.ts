@@ -5,9 +5,10 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { HEDERA_TESTNET_CHAIN_ID, PRODUCT_NAME } from '@hedgent/shared';
-import { resolveDbPath, resolveInferenceConfig } from './config.js';
+import { resolveDbPath, resolveInferenceConfig, resolveSnapshotSalesConfig } from './config.js';
 import { openState } from './state/db.js';
 import { registerInferenceRoutes } from './payments/inference.js';
+import { registerSnapshotRoutes } from './payments/snapshots.js';
 import { registerBenchmarkRoutes } from './benchmark/routes.js';
 import { initBenchmarkStore } from './benchmark/store.js';
 import { initHedgeStore } from './agent/store.js';
@@ -25,17 +26,13 @@ app.get('/healthz', (c) =>
   c.json({ status: 'ok', app: PRODUCT_NAME, chainId: HEDERA_TESTNET_CHAIN_ID })
 );
 
-// Paid inference + read-only public index: registered before the /v1
-// fallback. The state DB opens unconditionally (default local data/, already
-// gitignored) so read routes never depend on payment or HCS credentials.
-// Inference answers an explicit 503 when unconfigured; a partial inference
-// configuration refuses to boot at all. The server never calls HCS or any
-// write path on request.
 const inferenceConfig = resolveInferenceConfig(process.env);
+const snapshotConfig = resolveSnapshotSalesConfig(process.env);
 const stateDb = openState(resolveDbPath(process.env));
 initBenchmarkStore(stateDb);
 initHedgeStore(stateDb);
 registerInferenceRoutes(app, inferenceConfig ? stateDb : null, inferenceConfig);
+registerSnapshotRoutes(app, stateDb, snapshotConfig);
 registerBenchmarkRoutes(app, stateDb);
 registerProofRoutes(app, stateDb);
 app.get('/v1/*', (c) => c.json({ error: 'Not found' }, 404));

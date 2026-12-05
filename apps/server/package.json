@@ -11,7 +11,8 @@
     "test": "tsx --test test/*.test.ts",
     "pay:inference": "tsx src/cli/pay-inference.ts",
     "publish:index": "tsx src/cli/publish-index.ts",
-    "market": "tsx src/cli/market.ts"
+    "market": "tsx src/cli/market.ts",
+    "quote": "tsx src/cli/quote.ts"
   },
   "dependencies": {
     "@hedgent/shared": "workspace:*",

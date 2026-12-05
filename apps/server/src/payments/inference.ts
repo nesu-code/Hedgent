@@ -23,16 +23,13 @@ import {
   inWriteTransaction,
   type PaymentRow,
 } from '../state/db.js';
-import { confirmHederaPayment } from './hedera-settlement.js';
 import {
   challengeHeaders,
   exactUsdcTerms,
-  readSignedPayment,
   settlementHeaders,
-  submitSignedPayment,
-  verifySignedPayment,
 } from './x402.js';
 import { runFixedInference } from '../inference/openai.js';
+import { defaultRail, type PaymentRail } from './rail.js';
 
 // Lowercase-only canonical UUIDs: uppercase input is rejected, not normalized.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -71,7 +68,9 @@ function matchesStored(row: PaymentRow, transactionId: string, payer: string, co
 export function registerInferenceRoutes(
   app: Hono,
   db: DatabaseSync | null,
-  config: InferenceConfig | null
+  config: InferenceConfig | null,
+  rail: PaymentRail = defaultRail,
+  provider: typeof runFixedInference = runFixedInference
 ): void {
   app.post('/v1/inference/:jobId', async (c) => {
     c.header('cache-control', 'no-store');
@@ -99,9 +98,9 @@ export function registerInferenceRoutes(
       return c.json({ error: 'payment_required' }, 402);
     }
 
-    let parsed: { payload: Parameters<typeof verifySignedPayment>[0]; transactionId: string };
+    let parsed: { payload: Parameters<PaymentRail['verifySignedPayment']>[0]; transactionId: string };
     try {
-      parsed = readSignedPayment(header, resourceUrl, terms);
+      parsed = rail.readSignedPayment(header, resourceUrl, terms);
     } catch {
       return c.json({ error: 'invalid_payment' }, 400);
     }
@@ -116,7 +115,7 @@ export function registerInferenceRoutes(
       // write transaction with a re-read so a concurrent winner is honored.
       let payer: string;
       try {
-        payer = await verifySignedPayment(parsed.payload, terms);
+        payer = await rail.verifySignedPayment(parsed.payload, terms);
       } catch {
         return c.json({ error: 'payment_verification_failed' }, 402);
       }
@@ -157,7 +156,7 @@ export function registerInferenceRoutes(
       // Winner of the reservation: exactly one settlement submission. Any error
       // or timeout is ambiguous — never retry; resolve via the Mirror Node.
       try {
-        await submitSignedPayment(parsed.payload, terms, parsed.transactionId, row.payer);
+        await rail.submitSignedPayment(parsed.payload, terms, parsed.transactionId, row.payer);
       } catch {
         // ambiguous outcome; the Mirror Node is the source of truth from here
       }
@@ -167,7 +166,7 @@ export function registerInferenceRoutes(
 
     let confirmed;
     try {
-      confirmed = await confirmHederaPayment(row.txId, {
+      confirmed = await rail.confirmHederaPayment(row.txId, {
         payerAccountId: row.payer,
         payeeAccountId: row.payee,
         amountMicros: row.amountMicros,
@@ -197,7 +196,7 @@ export function registerInferenceRoutes(
     // Only the CAS winner reaches the provider, exactly once.
     let usage;
     try {
-      usage = await runFixedInference(config.model, config.openaiApiKey);
+      usage = await provider(config.model, config.openaiApiKey);
     } catch {
       // Keep RUNNING: no second bill, no second provider call, no fake usage.
       return c.json({ error: 'provider_incomplete' }, 503);

@@ -58,3 +58,25 @@ Retry semantics:
 The x402 per-job price is what the buyer pays this service — it is not the
 upstream provider's separate fee. Spend is booked only when the payment is
 confirmed on chain; provider failures never mint usage or refunds.
+
+## Snapshot buyer pilot
+
+`GET /v1/index/snapshots/:round` sells a payment-bound packaged artifact of an
+anchored benchmark snapshot to a single allowlisted buyer account
+(`SNAPSHOT_BUYER_ID`). The paid product is a packaged artifact / paid service:
+the underlying benchmark data remains independently public and verifiable at
+`/v1/index/evidence/:hash`. A completed sale is not, by itself, proof of a
+profitable agent — verify outside-party provenance manually before claiming
+external revenue.
+
+Buyer side: use the x402 SDK independently (the private `pay:inference` CLI is
+inference-only). `signChallenge` in `x402.ts` validates advertised terms in
+full and produces the exact header; repeat the exact same header bytes on
+retry — a fulfilled sale replays the same receipt with no re-debit.
+
+`GET /v1/books` is the seller ledger: FULFILLED snapshot revenue payable to
+the configured seller, plus CONFIRMED-or-later inference costs debited by the
+same account (consensus timestamp required). It is labeled
+`period: 'all-recorded'`, `scope: 'confirmed-testnet-usdc-only'`,
+`qualification: 'not-assessed'` — no HBAR estimates, no builder funding, no
+profit claim.

@@ -130,6 +130,21 @@ export function markRunning(db: DatabaseSync, txId: string): boolean {
 }
 
 /** Writes FULFILLED only from RUNNING, recording usage and fulfillment time. */
+/**
+ * CAS SETTLING -> FULFILLED for snapshot sales only: records consensus
+ * timestamp and fulfillment time. There is no token usage for an artifact
+ * sale — never write fake usage here.
+ */
+export function completeSnapshotSale(db: DatabaseSync, txId: string, consensusTimestamp: string, fulfilledAt: number): boolean {
+  const result = db
+    .prepare(
+      `UPDATE payments SET state = 'FULFILLED', consensus_timestamp = ?, fulfilled_at = ?
+       WHERE tx_id = ? AND kind = 'snapshot' AND state = 'SETTLING'`
+    )
+    .run(consensusTimestamp, fulfilledAt, txId);
+  return Number(result.changes) === 1;
+}
+
 export function completeInference(
   db: DatabaseSync,
   txId: string,

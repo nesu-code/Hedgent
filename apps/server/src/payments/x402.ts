@@ -22,11 +22,15 @@ export const MAX_TIMEOUT_SECONDS = 120;
 const HEADER_BYTES_CAP = 32 * 1024;
 const FACILITATOR_DEADLINE_MS = 10_000;
 
-const RESOURCE_DESCRIPTION = 'Hedgent paid inference job';
+const RESOURCE_DESCRIPTION = 'Hedgent paid resource';
 const RESOURCE_MIME_TYPE = 'application/json';
 const ACCOUNT_ID_RE = /^0\.0\.[1-9]\d*$/;
 
 export function exactUsdcTerms(payTo: string, amountMicros: bigint): PaymentRequirements {
+  if (!ACCOUNT_ID_RE.test(payTo)) throw new TypeError('payTo must be a canonical 0.0.<id> account');
+  if (amountMicros <= 0n || amountMicros > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new TypeError('amountMicros must be a positive safe integer');
+  }
   return {
     scheme: 'exact',
     network: HEDERA_TESTNET,
@@ -132,6 +136,10 @@ export function readSignedPayment(
   const txId = transaction.transactionId;
   if (!txId || !txId.accountId || !txId.validStart) {
     throw new Error('transaction ID incomplete');
+  }
+  if (txId.scheduled) throw new Error('scheduled transactions are not accepted');
+  if (txId.nonce !== null && txId.nonce !== undefined && txId.nonce.toNumber() !== 0) {
+    throw new Error('nonzero-nonce child transactions are not accepted');
   }
   const account = txId.accountId.toString();
   if (account !== FACILITATOR_FEE_PAYER) {
