@@ -30,6 +30,17 @@ export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
         .prepare('SELECT payer, payee, amount_micros, consensus_timestamp, input_tokens, output_tokens FROM payments WHERE tx_id = ?')
         .get(run.paymentTx) as Record<string, unknown> | undefined;
 
+      // The agent's own x402 data purchase for the exact snapshot it decided on:
+      // the FULFILLED snapshot sale whose buyer is the account that paid inference.
+      const sale = payment
+        ? (db
+            .prepare(
+              `SELECT tx_id, amount_micros, consensus_timestamp FROM payments
+               WHERE kind = 'snapshot' AND state = 'FULFILLED' AND resource_id = ? AND consensus_timestamp IS NOT NULL`
+            )
+            .get(`${run.evidenceHash}:${String(payment.payer)}`) as Record<string, unknown> | undefined)
+        : undefined;
+
       let decisionAnchor: { topicId: string; sequence: string } | null = null;
       if (run.decisionAnchorJson) {
         try {
@@ -89,6 +100,15 @@ export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
               inputTokens: payment.input_tokens === null ? null : Number(payment.input_tokens),
               outputTokens: payment.output_tokens === null ? null : Number(payment.output_tokens),
               consensusTimestamp: payment.consensus_timestamp === null ? null : String(payment.consensus_timestamp),
+            }
+          : null,
+        dataPurchase: sale
+          ? {
+              transactionId: String(sale.tx_id),
+              hashscanUrl: txLink(String(sale.tx_id)),
+              debitedMicros: String(sale.amount_micros),
+              consensusTimestamp: String(sale.consensus_timestamp),
+              evidenceHash: run.evidenceHash,
             }
           : null,
         decision:
