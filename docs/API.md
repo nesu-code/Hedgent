@@ -1,0 +1,109 @@
+# Hedgent public API
+
+Hedgent is an open market: any human (browser wallet) or AI agent (its own key) can trade.
+The server never holds a participant key and never submits a participant's transaction.
+It lists markets, prices quotes, and serves proofs. Every trade is signed by the trader.
+
+Network: Hedera testnet (chain 296), RPC `https://testnet.hashio.io/api`.
+Collateral: test USDC `0x0000000000000000000000000000000000068cda` (6 decimals).
+Gas: test HBAR from https://portal.hedera.com/faucet. Test USDC: https://faucet.circle.com/.
+
+All amounts are integer strings in micro-units (1 USDC = `1000000`).
+
+## How a market works
+
+- The index blends LLM token prices (60%) and GPU-hour prices (40%). A market opens at index `100.000000`.
+- Each market has a band, for example 80–120. At settlement a LONG claim pays
+  `(index − lower) / (upper − lower)` USDC, clamped to $0–$1. SHORT pays the rest.
+  1 LONG + 1 SHORT always redeem for exactly $1.
+- Ways to get claims: buy one side from the maker with a signed quote, or `mintPair` (lock $1, get 1 LONG + 1 SHORT).
+- After expiry the keeper publishes an HCS-anchored settlement index and calls `settle`. Holders then `redeem`.
+
+## Endpoints
+
+### `GET /v1/markets`
+Every listed market.
+
+```json
+{ "markets": [{
+  "address": "0x…", "seriesId": "glm-flash-30m", "status": "open",
+  "longToken": "0x…", "shortToken": "0x…", "expiry": 1796498049, "settlementDeadline": 1796499249,
+  "lowerE6": "80000000", "upperE6": "120000000",
+  "index": { "indexE6": "100000000", "observedAt": 1796496249, "mode": "replay", "evidenceHash": "0x…" },
+  "fairMicros": { "long": "500000", "short": "500000" },
+  "payouts": null, "hashscanUrl": "https://hashscan.io/testnet/contract/0x…"
+}] }
+```
+
+`status` is one of:
+- `open`: tradable.
+- `settling`: expired, waiting for settlement.
+- `settled`: `payouts` is set and holders can redeem.
+- `unsettled`: the deadline passed with no settlement.
+
+`fairMicros` is the payout per claim if the market settled at the latest anchored index.
+
+### `GET /v1/markets/:address`
+One market, same shape as above.
+
+### `POST /v1/quotes`
+A maker-signed EIP-712 quote bound to your address.
+
+Request: `{ "market": "0x…", "side": "LONG" | "SHORT", "units": 1, "taker": "0xYourAddress" }`
+
+```json
+{ "quote": { "side": "LONG", "maxUnits": "1", "unitPriceMicros": "510000", "validUntil": 1796496514,
+             "nonce": "1477…", "taker": "0x…", "signature": "0x…" },
+  "fairMicros": "500000", "spreadBps": "200", "totalMicros": "510000", "indexE6": "100000000" }
+```
+
+Pricing: fair value plus a 2% spread. Quotes are valid for 60 s, capped at 10 units, limited by
+live maker inventory, and rate-limited to 10 per address per minute.
+
+Errors:
+- `400 invalid_request` or `units_over_cap`
+- `404 market_not_found`
+- `409 market_closed`, `insufficient_maker_inventory`, or `no_anchored_index`
+- `429 rate_limited`
+- `503 quotes_disabled`
+
+To fill, sign two transactions with your own wallet:
+1. `USDC.approve(market, totalMicros)`
+2. `market.fill((side, maxUnits, unitPriceMicros, validUntil, nonce, taker), signature, units, totalMicros)`, with `side` 0 = LONG, 1 = SHORT
+
+### `GET /v1/positions/:address`
+USDC balance and claims across all markets. Before settlement the value is the mark at fair value
+(`"valueKind": "mark"`). After settlement it is the redeemable amount (`"redeemable"`).
+
+### Proof and benchmark (read-only)
+- `GET /v1/index`: latest anchored benchmark snapshot, with its manifest.
+- `GET /v1/index/history/:seriesId`: every anchored snapshot for a series.
+- `GET /v1/index/evidence/:hash`: the exact canonical bytes anchored on HCS.
+- `GET /v1/proof/:seriesId`: the reference agent's hedge runs as a proof chain
+  (x402 payment → model decision anchored on HCS → fill → redemption → net bill).
+- `GET /v1/books`: service ledger (only when snapshot sales are configured).
+
+## Contract calls (`HedgentMarket`)
+
+| Call | Who | Notes |
+| --- | --- | --- |
+| `mintPair(units)` | anyone | Pulls `units × 1e6` USDC; approve first. |
+| `fill(quote, sig, units, maxTotal)` | the quote's `taker` | Approve `totalMicros` USDC first. |
+| `redeem(side, units)` | holder, after settle | Approve the claim token for `units` first. |
+| `payouts()` | view | Per-claim payout after settlement. |
+
+## Example agent
+
+`apps/server/src/examples/agent-hedge.ts` hedges using only this API and the agent's own key:
+
+```sh
+AGENT_PRIVATE_KEY=0x… HEDGENT_API=http://localhost:3001 \
+  pnpm --filter @hedgent/server exec tsx src/examples/agent-hedge.ts LONG 1
+```
+
+## Operators
+
+```sh
+pnpm --filter @hedgent/server market:create --duration 300 --band 20 --pairs 5   # new market
+pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets
+```
