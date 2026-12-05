@@ -2,9 +2,13 @@
  * Settlement keeper: settles every registered market once it expires, so no
  * market strands collateral after its settlement deadline.
  *
- *   tsx src/cli/keeper.ts [--once] [--interval 30]
+ *   tsx src/cli/keeper.ts [--once] [--interval 30] [--feed 60]
  *
- * Settlement reading: READING_FILE (JSON {inputRateMicros, outputRateMicros,
+ * GPU-only (H100) series: while open, the live H100 composite is re-anchored
+ * whenever it changes (checked every --feed seconds, heartbeat every 5 min),
+ * and settlement uses a fresh live reading.
+ *
+ * Other series settle on READING_FILE (JSON {inputRateMicros, outputRateMicros,
  * gpuHourlyMicros, sourceObservedAt}) when set — the operator's latest recorded
  * price — otherwise the series' latest anchored rates carried forward. Each
  * settle goes through the same reserve → sign → reconcile path as
@@ -15,7 +19,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import type { IndexObservation } from '../benchmark/index.js';
+import { readH100 } from '../benchmark/gpu-feed.js';
+import type { BenchmarkManifest, IndexObservation } from '../benchmark/index.js';
 import { PublishError, publishSnapshot } from '../benchmark/publish.js';
 import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
 import { resolvePublicOrigin } from '../config.js';
@@ -27,8 +32,41 @@ import { fail, nowSeconds, openOperatorDb, requiredEnv } from './common.js';
 const MARKET_CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'market.ts');
 const TSX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../node_modules/.bin/tsx');
 const EXPIRY_GRACE_SECONDS = 5;
+const FEED_HEARTBEAT_SECONDS = 300;
 
-type Rates = Pick<IndexObservation, 'inputRateMicros' | 'outputRateMicros' | 'gpuHourlyMicros' | 'sourceObservedAt'>;
+type Rates = Pick<IndexObservation, 'inputRateMicros' | 'outputRateMicros' | 'gpuHourlyMicros' | 'sourceObservedAt' | 'gpuQuotes'>;
+
+const isGpuOnly = (m: BenchmarkManifest) => m.v === 2 && m.llmPercent === 0;
+
+async function liveH100(): Promise<Rates> {
+  const gpu = await readH100();
+  return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: gpu.gpuHourlyMicros, sourceObservedAt: gpu.observedAt, gpuQuotes: gpu.quotes };
+}
+
+async function publishRates(db: DatabaseSync, manifest: BenchmarkManifest, rates: Rates, origin: string) {
+  const observedAt = nowSeconds();
+  const { snapshot } = await publishSnapshot(db, manifest, {
+    ...rates,
+    observedAt,
+    sourceObservedAt: Math.min(rates.sourceObservedAt, manifest.mode === 'replay' ? observedAt - 1 : observedAt),
+  }, process.env, origin);
+  return snapshot;
+}
+
+/** Re-anchor the live H100 price of an open GPU market when it moved (or on heartbeat). */
+async function refreshFeed(db: DatabaseSync, market: MarketRecord, origin: string, feedSeconds: number): Promise<void> {
+  const now = nowSeconds();
+  if (now >= market.expiry) return;
+  const manifest = readManifest(db, market.seriesId);
+  if (!manifest || !isGpuOnly(manifest)) return;
+  const latest = latestAnchoredSnapshot(db, market.seriesId);
+  if (latest && now - latest.observedAt < feedSeconds) return;
+  const rates = await liveH100();
+  const last = latest && carriedForward(db, market.seriesId);
+  if (last && last.gpuHourlyMicros === rates.gpuHourlyMicros && now - latest.observedAt < FEED_HEARTBEAT_SECONDS) return;
+  const snapshot = await publishRates(db, manifest, rates, origin);
+  log(`feed ${market.seriesId}`, { indexE6: snapshot.indexE6, gpuHourlyMicros: rates.gpuHourlyMicros });
+}
 
 function log(message: string, detail?: unknown) {
   console.log(`[${new Date().toISOString()}] ${message}${detail === undefined ? '' : ` ${JSON.stringify(detail)}`}`);
@@ -92,16 +130,12 @@ async function settleIfDue(db: DatabaseSync, market: MarketRecord, origin: strin
     if (now > market.expiry + manifest.observationWindowSeconds) {
       return log('MISSED observation window; settle needs an in-window reading', { seriesId: market.seriesId });
     }
-    const rates = process.env.READING_FILE ? readingFromFile(process.env.READING_FILE) : carriedForward(db, market.seriesId);
+    const rates = isGpuOnly(manifest)
+      ? await liveH100()
+      : process.env.READING_FILE ? readingFromFile(process.env.READING_FILE) : carriedForward(db, market.seriesId);
     if (!rates) return log('skip: no reading for settlement', { seriesId: market.seriesId });
-    const observedAt = nowSeconds();
-    const observation: IndexObservation = {
-      ...rates,
-      observedAt,
-      sourceObservedAt: Math.min(rates.sourceObservedAt, manifest.mode === 'replay' ? observedAt - 1 : observedAt),
-    };
     try {
-      const { snapshot } = await publishSnapshot(db, manifest, observation, process.env, origin);
+      const snapshot = await publishRates(db, manifest, rates, origin);
       log(`published settlement index ${market.seriesId}`, { indexE6: snapshot.indexE6 });
     } catch (err) {
       return log(`publish failed ${market.seriesId}`, err instanceof PublishError ? err.message : String(err));
@@ -120,11 +154,14 @@ async function main(): Promise<void> {
   const once = process.argv.includes('--once');
   const i = process.argv.indexOf('--interval');
   const intervalMs = (i === -1 ? 30 : Number(process.argv[i + 1])) * 1000;
+  const f = process.argv.indexOf('--feed');
+  const feedSeconds = f === -1 ? 60 : Number(process.argv[f + 1]);
   const db = openOperatorDb(env);
 
   for (;;) {
     for (const market of listMarkets(db)) {
       try {
+        await refreshFeed(db, market, origin, feedSeconds);
         await settleIfDue(db, market, origin);
       } catch (err) {
         log(`error ${market.seriesId}`, err instanceof Error ? err.message : String(err));
