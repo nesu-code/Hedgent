@@ -13,7 +13,8 @@
     "publish:index": "tsx src/cli/publish-index.ts",
     "market": "tsx src/cli/market.ts",
     "quote": "tsx src/cli/quote.ts",
-    "sim:e2e": "tsx src/sim/e2e.ts"
+    "sim:e2e": "tsx src/sim/e2e.ts",
+    "market:create": "tsx src/cli/market-create.ts"
   },
   "dependencies": {
     "@hedgent/shared": "workspace:*",
