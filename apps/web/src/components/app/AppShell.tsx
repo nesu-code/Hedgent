@@ -71,7 +71,7 @@ export default function AppShell({ active, markets, right }: { active: '/app' | 
         <Marquee markets={markets} />
         <div className="gut">
           <div className="top-in max">
-            <Link to="/" className="brand" aria-label="Hedgent home">hedgent<i>.</i></Link>
+            <Link to="/" className="brand" aria-label="Hedgent home">hedgent<i>.</i><span className="brand-tag">testnet</span></Link>
             <nav className="t-nav" aria-label="App">
               {NAV.map((n) => <Link key={n.href} to={n.href} aria-current={active === n.href ? 'page' : undefined}>{n.label}</Link>)}
               <a href="https://github.com/nesu-code/Hedgent/blob/main/docs/API.md" target="_blank" rel="noreferrer">API</a>
