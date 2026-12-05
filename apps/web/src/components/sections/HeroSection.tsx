@@ -26,17 +26,13 @@ export default function HeroSection({ inert = false, onOpenPanel }: HeroSectionP
         <br /> Hedge token &amp; GPU costs onchain before spikes eat your margin.
       </p>
       <div className="ctas">
-        <a
-          className="btn btn--primary"
-          href="#markets"
-          onClick={(event) => handleActionClick(event, 'markets')}
-        >
-          Explore Markets
+        <a className="btn btn--primary" href="/app">
+          Trade Now
         </a>
         <a
           className="btn btn--ghost dash-box"
-          href="#protocol"
-          onClick={(event) => handleActionClick(event, 'protocol')}
+          href="#markets"
+          onClick={(event) => handleActionClick(event, 'markets')}
         >
           How It Works
         </a>

@@ -245,7 +245,7 @@ export const DOCS_FAQ_ITEMS: readonly FaqItem[] = [
   {
     question: 'Is this live on mainnet?',
     answer:
-      'Not yet — this is our ETHGlobal Agentic Markets preview running on Hedera testnet. No real funds or wallet connections are active on this page.',
+      'Not yet. Hedgent runs on Hedera testnet with test USDC: connect a wallet in the app to trade, but nothing here uses real funds.',
   },
 ];
 
