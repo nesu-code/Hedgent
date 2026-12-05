@@ -162,8 +162,14 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
 
   const manifest = readManifest(db, seriesId);
   if (!manifest) fail(`no frozen manifest for series ${seriesId}`);
-  const snapshot = latestAnchoredSnapshot(db, seriesId);
-  if (!snapshot) fail('no anchored snapshot for series');
+  // The agent buys a snapshot over x402 first and pins the decision to exactly
+  // that purchased round; otherwise the latest anchored snapshot is used.
+  const pinned = env.HEDGE_SNAPSHOT_EVIDENCE_HASH?.trim();
+  const found = pinned ? readSnapshot(db, pinned) : latestAnchoredSnapshot(db, seriesId);
+  if (!found || !found.anchor || (pinned && found.seriesId !== seriesId)) {
+    fail(pinned ? 'purchased snapshot is not an anchored snapshot of this series' : 'no anchored snapshot for series');
+  }
+  const snapshot = { ...found, anchor: found.anchor };
   try {
     validateSnapshotFreshness(manifest, snapshot, nowSeconds());
   } catch (err) {

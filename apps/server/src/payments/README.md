@@ -77,10 +77,21 @@ the underlying benchmark data remains independently public and verifiable at
 profitable agent — verify outside-party provenance manually before claiming
 external revenue.
 
-Buyer side: use the x402 SDK independently (the private `pay:inference` CLI is
-inference-only). `signChallenge` in `x402.ts` validates advertised terms in
-full and produces the exact header; repeat the exact same header bytes on
-retry — a fulfilled sale replays the same receipt with no re-debit.
+Buyer side: `pnpm --filter @hedgent/server buy:snapshot <evidenceHash>`
+(`src/cli/buy-snapshot.ts`, logic in `snapshot-buyer.ts`) is the sibling of
+`pay:inference`. It validates the advertised terms via `signChallenge`, persists
+the exact signed bytes (0o600, `signatures/snapshot-<hash>.payment-signature`)
+before the first signed GET, and reuses them on every rerun; a changed-terms
+mismatch, 202 or timeout means stop, and a different payment is never generated
+automatically. It prints one JSON line: `transactionId`, `amountMicros`,
+`evidenceHash`, `indexE6`. Env: `HEDGENT_PUBLIC_ORIGIN`, `SNAPSHOT_BUYER_ID`,
+`SNAPSHOT_PAYEE_ID`, `SNAPSHOT_PRICE_MICROS`, `HEDGER_PRIVATE_KEY`.
+
+The hedger agent uses it to pay for its own data: each cycle it buys the latest
+anchored snapshot, then pins `market hedge` to that round. With
+`SNAPSHOT_BUYER_ID` set to the hedger account, `/v1/proof/:seriesId` shows the
+FULFILLED purchase as `dataPurchase` on each hedge run. Unit tests cover this
+with mocks only; a live testnet purchase has not been run yet.
 
 `GET /v1/books` is the seller ledger: FULFILLED snapshot revenue payable to
 the configured seller, plus CONFIRMED-or-later inference costs debited by the
