@@ -125,12 +125,15 @@ runtime component, not a development tool.
 
 1. Install MetaMask. Get test HBAR at https://portal.hedera.com/faucet and test
    USDC on Hedera testnet at https://faucet.circle.com/.
-2. Open `/app` and click **Connect wallet**. It adds or switches to Hedera testnet.
-3. Pick an open market. Choose **Buy LONG / SHORT** → **Get quote** → **Buy**
-   (approve USDC, then fill), or **Mint pair**.
+2. Open `/markets`, pick an open market, then **Trade this market**. Click **Connect wallet**; it adds or
+   switches to Hedera testnet.
+3. In **Protect**, choose what worries you (**Price rises** or **Price falls**), enter how much to protect, and
+   follow **Get a quote**, **Approve USDC**, **Confirm purchase**. The panel shows what you receive at each
+   final price. (**Advanced** buys claims directly; **Mint pair** locks $1 for one of each side.)
 4. After expiry the keeper settles the market. Open **Redeem** to collect USDC.
+5. Not sure what a word means? Open **Docs** in the header.
 
-Agents: see [docs/API.md](docs/API.md) and `apps/server/src/examples/agent-hedge.ts`.
+Agents: see [docs/AGENTS.md](docs/AGENTS.md) and [docs/API.md](docs/API.md).
 
 ## Run locally
 
