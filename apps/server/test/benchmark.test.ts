@@ -204,6 +204,19 @@ test('live and replay series never mix: separate series ids, separate manifests'
   assert.notEqual(rsnap.manifestHash, live.snapshot.manifestHash);
 });
 
+test('gold evidence says PAXG is tokenized gold used as a proxy, in its units', () => {
+  const m = parseManifest({ ...manifestInput, v: 3, underlying: 'paxg-usd', gpuSku: 'PAXG/USD, tokenized gold, a proxy for the gold price',
+    baselineGpuHourlyMicros: '3750000000', lowerE6: '95000000', upperE6: '105000000' });
+  const obs = { observedAt: NOW - 10, sourceObservedAt: NOW - 10, inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: '3787500000',
+    gpuQuotes: [{ source: 'coinbase', micros: '3787500000' }] };
+  assert.equal(computeIndexE6(m, obs), '101000000');
+  const canon = JSON.parse(createSnapshot(m, obs, NOW).canonicalSnapshot);
+  assert.equal(canon.underlying, 'paxg-usd');
+  assert.equal(canon.underlyingLabel, 'PAXG/USD, tokenized gold, a proxy for the gold price');
+  assert.equal(canon.sources.price.units, 'micro-usd-per-paxg');
+  assert.match(canon.sources.price.sku, /proxy for the gold price/);
+});
+
 test('v3 spot manifest indexes on one price and labels its evidence with the real units', () => {
   const m = parseManifest({ ...manifestInput, v: 3, underlying: 'hbar-usd', baselineGpuHourlyMicros: '50000', lowerE6: '75000000', upperE6: '125000000' });
   const obs = { observedAt: NOW - 10, sourceObservedAt: NOW - 10, inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: '55000',
@@ -216,5 +229,5 @@ test('v3 spot manifest indexes on one price and labels its evidence with the rea
   assert.equal(canon.observation.gpuHourlyMicros, undefined);
   assert.equal(canon.sources.gpu, undefined);
   assert.throws(() => parseManifest({ ...manifestInput, v: 3 }), /unexpected keys|missing key/);
-  assert.throws(() => parseManifest({ ...manifestInput, v: 3, underlying: 'btc-usd' }), /underlying/);
+  assert.throws(() => parseManifest({ ...manifestInput, v: 3, underlying: 'doge-usd' }), /underlying/);
 });

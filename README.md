@@ -1,17 +1,26 @@
 # Hedgent
 
-An open market for AI cost risk on Hedera testnet. Anyone can trade with their own
-wallet: a person in the browser, or an AI agent with its own key. If your
-LLM or GPU bill can spike, buy LONG. If you expect compute to get cheaper, buy
-SHORT. Every claim is fully collateralized in USDC: no leverage, no liquidation.
+Hedgent protects against any number that hurts you. It is an open market on Hedera testnet where
+anyone can trade with their own wallet, a person in the browser or an AI agent with its own key. Pick a
+number you are exposed to; buy LONG if you are hurt when it rises, SHORT if you are hurt when it falls.
+Every claim is fully collateralized in USDC: no leverage, no liquidation.
 
-- **Markets:** three kinds, each opening at index 100 and published to Hedera Consensus Service.
-  - **H100 GPU price:** the live H100 SXM rental price, the median of Vast.ai, RunPod, Verda and
-    Shadeform with a 3-of-4 quorum. It is re-anchored whenever it moves, so prices change through the day.
-  - **HBAR/USD:** the price of the gas token, the median of Coinbase, Kraken, Binance and CoinGecko
-    (3-of-4 quorum). It shows the market engine is not compute-only. HBAR/USD only roughly proxies an
-    agent's gas exposure, since fees are fixed in USD and the exposure depends on how much HBAR it holds.
-  - **AI cost blend:** LLM token price (60%) plus GPU-hour (40%). This one moves rarely.
+- **Markets:** every market opens at index 100 and is published to Hedera Consensus Service. The
+  engine is generic: a market is an underlying (a public number), a band and an expiry.
+  - **Easy to understand (spot prices):**
+    - **Crypto:** BTC/USD, ETH/USD and HBAR/USD.
+    - **Gold:** PAXG/USD. PAXG is tokenized gold, used as a proxy for the gold price; it can trade at a
+      premium or discount to gold itself.
+    - **Stablecoin:** USDT/USD, a de-peg hedge. The index is relative to the price at market open.
+    - Each is the median of Coinbase, Kraken, Binance and CoinGecko with a 3-of-4 quorum and a
+      5-minute rolling median. Binance quotes USDT, treated as USD, so USDT depeg risk is part of the
+      basis. HBAR/USD only roughly proxies an agent's gas exposure.
+  - **The AI-agent use case:**
+    - **H100 GPU price:** the live H100 SXM rental price, the median of Vast.ai, RunPod, Verda and
+      Shadeform with a 3-of-4 quorum.
+    - **AI cost blend:** LLM token price (60%) plus GPU-hour (40%). This one moves rarely.
+  - The keeper re-anchors live indexes whenever they move. Every index is a proxy for your real
+    exposure, so a hedge has basis risk (see [Known limits](#known-limits)).
 - **Claims:** at expiry a LONG pays $0–$1 along the market's band, and SHORT pays the rest.
   1 LONG + 1 SHORT always redeem for exactly $1.
 - **Trading:** buy one side from the maker agent's signed quote, or mint a pair.
@@ -27,9 +36,9 @@ synthetic. What is proven and what is not is listed under [Evidence](#evidence-o
 ## Why it exists: runway risk for agents
 
 An agent that pays for its own compute has a hidden short position on compute prices: when GPU and
-token prices spike, its runway shrinks. Hedgent lets the agent close that position itself. The market
-engine is generic (an index, a band, an expiry, fully collateralized claims, HCS-anchored evidence);
-GPU-hours are the first index, HBAR/USD the second.
+token prices spike, its runway shrinks. Hedgent lets the agent close that position itself. The same
+engine (an index, a band, an expiry, fully collateralized claims, HCS-anchored evidence) serves any
+public number, from BTC/USD to gold; H100 GPU-hours and the AI cost blend are the AI-agent markets.
 
 LONG and SHORT claims are a call spread and a put spread that are paid in full up front, so nothing can
 be liquidated and the most you can lose is what you paid.
@@ -50,7 +59,7 @@ How the hedger decides is written out in [`apps/server/src/agent/README.md`](app
 | Requirement or extra point | Status |
 |---|---|
 | Agent decides and executes a DeFi action on Hedera | Yes: model-chosen side, on-chain fill (see Evidence) |
-| Reacts to live data | Yes: H100 composite from four providers, HBAR/USD from four sources |
+| Reacts to live data | Yes: H100 composite from four providers, spot kinds from four exchanges |
 | Guardrails (spending limits, human approval) | Caps on order, budget, wallet and inventory are live-tested; human approval above `HEDGE_APPROVAL_ABOVE_MICROS` is implemented and unit-tested, not yet run on testnet |
 | Decision audit trail on HCS | Yes: every decision is anchored before any fill |
 | Multiple agents | Hedger, maker and speculator; the speculator loop is implemented, not yet run on testnet |
@@ -76,11 +85,11 @@ How the hedger decides is written out in [`apps/server/src/agent/README.md`](app
   run by us. There are no outside counterparties yet, so liquidity is not evidence of demand.
 - **Settlement is operator-published.** One publisher key calls `settle` with an HCS-anchored index; if
   it misses the deadline the collateral stays locked. The next step is a quorum of publishers.
-- **Index quality.** H100 and HBAR/USD are public-feed composites. A real agent's bill follows its own
-  models and providers, so the hedge has basis risk. HBAR/USD only roughly proxies gas exposure.
+- **Index quality.** H100 and the spot kinds are public-feed composites. A real agent's bill follows its own
+  models and providers, so the hedge has basis risk. HBAR/USD only roughly proxies gas exposure, and PAXG/USD is a token that proxies the gold price.
 - **Simulation markets use synthetic rates** and are labeled so.
 - **Not yet run on testnet:** the autonomous loop (`pnpm agent`), `buy:snapshot`, human approval,
-  the speculator loop, `agent:register` and the HBAR/USD keeper path. They are implemented and covered by
+  the speculator loop, `agent:register` and the keeper path for the spot kinds. They are implemented and covered by
   unit tests with mocks.
 - **Databases created before the approval guardrail** need to be recreated to use it (the run-state
   `CHECK` constraint changed).
@@ -114,8 +123,8 @@ pnpm install --frozen-lockfile
 set -a && . ./.env && set +a                     # commands do not auto-load .env
 pnpm --filter @hedgent/server dev                # API on :3001 (MAKER_PRIVATE_KEY enables quotes)
 pnpm --filter @hedgent/web dev                   # app on :5173 → /app, /console
-pnpm --filter @hedgent/server market:create --kind h100 --duration 300   # open a 5-minute H100 market (or --kind hbar)
-pnpm --filter @hedgent/server keeper             # stream the H100/HBAR feeds + settle markets after expiry
+pnpm --filter @hedgent/server market:create --kind h100 --duration 300   # open a 5-minute H100 market (or --kind btc|eth|hbar|gold|usdt-peg)
+pnpm --filter @hedgent/server keeper             # stream the live feeds + settle markets after expiry
 pnpm --filter @hedgent/server sim:e2e            # full lifecycle on testnet in ~5 min
 ```
 

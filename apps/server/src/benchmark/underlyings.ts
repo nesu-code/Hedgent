@@ -1,0 +1,90 @@
+/**
+ * Registry of the single-asset spot underlyings a v3 manifest can name. One
+ * entry per market kind: what it measures, how it is fed, what it pays, and
+ * the basis risk that is stated wherever the market is shown. Adding a spot
+ * asset is one entry here plus a CLI alias in KIND_ALIASES.
+ *
+ * Every price is reduced to one positive integer ("micros", micro-USD per
+ * unit). The index is 100 * price / baseline price, so the baseline is index
+ * 100 for every kind.
+ */
+
+export interface SpotSpec {
+  /** Plain-language name, used verbatim in evidence and the API. */
+  label: string;
+  units: string;
+  /** Short phrase for the UI: "Pays more if ...". */
+  paysMoreIf: string;
+  /** Operator-facing source description stored in the manifest (`gpuSku`). */
+  sku: string;
+  /** Primary source URL stored in the manifest (`gpuSource`, https). */
+  sourceUrl: string;
+  /** Honest basis risk, repeated in docs and the API. */
+  basisRisk: string;
+  /** Default +/- band around index 100, in percent. */
+  defaultBandPct: number;
+  /** Plausible bounds in USD per unit; anything outside is a parse error. */
+  minUsd: number;
+  maxUsd: number;
+  /** Per-source symbols. */
+  coinbase: string;
+  kraken: string;
+  binance: string;
+  coingecko: string;
+}
+
+const SPOT_BASIS = 'Exchange last-trade prices; Binance quotes USDT, treated as USD, so USDT depeg risk is part of the basis.';
+const sku = (pair: string, unit: string) => `${pair} spot per ${unit}: 5-min rolling median of Coinbase, Kraken, Binance, CoinGecko`;
+
+export const UNDERLYINGS = {
+  'hbar-usd': {
+    label: 'HBAR/USD', units: 'micro-usd-per-hbar', paysMoreIf: 'HBAR/USD rises',
+    sku: sku('HBAR/USD', 'HBAR'),
+    sourceUrl: 'https://api.coinbase.com/v2/prices/HBAR-USD/spot', defaultBandPct: 25, minUsd: 0.005, maxUsd: 2,
+    coinbase: 'HBAR-USD', kraken: 'HBARUSD', binance: 'HBARUSDT', coingecko: 'hedera-hashgraph',
+    basisRisk: `${SPOT_BASIS} HBAR/USD only roughly proxies an agent's gas exposure: fees are fixed in USD and paid in HBAR.`,
+  },
+  'btc-usd': {
+    label: 'BTC/USD', units: 'micro-usd-per-btc', paysMoreIf: 'BTC/USD rises',
+    sku: sku('BTC/USD', 'BTC'),
+    sourceUrl: 'https://api.coinbase.com/v2/prices/BTC-USD/spot', defaultBandPct: 15, minUsd: 1_000, maxUsd: 10_000_000,
+    coinbase: 'BTC-USD', kraken: 'XBTUSD', binance: 'BTCUSDT', coingecko: 'bitcoin',
+    basisRisk: SPOT_BASIS,
+  },
+  'eth-usd': {
+    label: 'ETH/USD', units: 'micro-usd-per-eth', paysMoreIf: 'ETH/USD rises',
+    sku: sku('ETH/USD', 'ETH'),
+    sourceUrl: 'https://api.coinbase.com/v2/prices/ETH-USD/spot', defaultBandPct: 20, minUsd: 50, maxUsd: 1_000_000,
+    coinbase: 'ETH-USD', kraken: 'ETHUSD', binance: 'ETHUSDT', coingecko: 'ethereum',
+    basisRisk: SPOT_BASIS,
+  },
+  'usdt-usd': {
+    label: 'USDT/USD, the Tether stablecoin price in dollars', units: 'micro-usd-per-usdt',
+    paysMoreIf: 'USDT trades higher against the dollar than when the market opened',
+    sku: sku('USDT/USD', 'USDT'),
+    sourceUrl: 'https://api.coinbase.com/v2/prices/USDT-USD/spot', defaultBandPct: 3, minUsd: 0.5, maxUsd: 1.5,
+    coinbase: 'USDT-USD', kraken: 'USDTUSD', binance: 'USDTUSD', coingecko: 'tether',
+    basisRisk: 'Exchange last-trade prices of USDT against USD (Binance via its USDTUSD pair). The index is relative to the price at market open, not to exactly $1: a stablecoin that opens at $0.9987 starts at index 100. It tracks de-pegging, but trades on thin dollar books can print wide spikes; the 5-minute median damps single prints.',
+  },
+  'paxg-usd': {
+    label: 'PAXG/USD, tokenized gold, a proxy for the gold price', units: 'micro-usd-per-paxg',
+    paysMoreIf: 'gold (via PAXG/USD) rises',
+    sku: `PAXG/USD, tokenized gold, a proxy for the gold price: 5-min rolling median of Coinbase, Kraken, Binance, CoinGecko`,
+    sourceUrl: 'https://api.coinbase.com/v2/prices/PAXG-USD/spot', defaultBandPct: 5, minUsd: 200, maxUsd: 100_000,
+    coinbase: 'PAXG-USD', kraken: 'PAXGUSD', binance: 'PAXGUSDT', coingecko: 'pax-gold',
+    basisRisk: `${SPOT_BASIS} PAXG is a token backed by one fine troy ounce of gold, not the gold spot or futures price: it can trade at a premium or discount to it, and it keeps trading when gold markets are shut.`,
+  },
+} as const satisfies Record<string, SpotSpec>;
+
+export type UnderlyingKind = keyof typeof UNDERLYINGS;
+
+export const UNDERLYING_KINDS = Object.keys(UNDERLYINGS) as UnderlyingKind[];
+
+export const isUnderlyingKind = (v: unknown): v is UnderlyingKind => typeof v === 'string' && Object.hasOwn(UNDERLYINGS, v);
+
+export const underlyingSpec = (k: UnderlyingKind): SpotSpec => UNDERLYINGS[k];
+
+/** CLI `--kind` aliases (`--kind btc` selects `btc-usd`). */
+export const KIND_ALIASES: Record<string, UnderlyingKind> = {
+  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd',
+};

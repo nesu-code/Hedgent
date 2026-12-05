@@ -132,6 +132,8 @@ export interface Books {
 
 export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
 
+export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd';
+
 export interface Market {
   address: `0x${string}`;
   seriesId: string;
@@ -157,7 +159,11 @@ export interface Market {
     llmSource: string;
     baselineGpuHourlyMicros: string;
   } | {
-    kind: 'hbar-usd';
+    kind: SpotKind;
+    label: string;
+    /** Plain language: "Pays more if ...". */
+    paysMoreIf: string;
+    basisRisk: string;
     mode: string;
     priceSku: string;
     priceSource: string;

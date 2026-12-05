@@ -1,0 +1,150 @@
+/**
+ * Spot price of one asset (see underlyings.ts) from four public exchange or
+ * aggregator APIs, no keys. Each source is reduced to one USD-per-unit number;
+ * the composite is the median of the sources that answered, and fewer than
+ * MIN_SOURCES valid answers is an error. Same quorum, stale-reuse and
+ * rolling-median discipline as the H100 feed.
+ *
+ * Probed without keys for BTC, ETH, HBAR and PAXG: all four sources list all
+ * four assets, so the quorum stays 3-of-4 for every kind. Were a source to
+ * drop an asset, it must be removed from that asset's spec and the quorum
+ * lowered in the docs, never faked.
+ *
+ * Cadence: Coinbase, Kraken and Binance are last-trade tickers that move every
+ * few seconds; CoinGecko's aggregate refreshes roughly every 1-2 minutes.
+ * The Hedera mirror node /network/exchangerate is deliberately NOT a source for
+ * HBAR: it is the network's fee-conversion rate, updated hourly and lagging
+ * spot by several percent.
+ */
+import { median } from './gpu-feed.js';
+import type { GpuQuote } from './index.js';
+import { UNDERLYINGS, underlyingSpec, type UnderlyingKind } from './underlyings.js';
+import { isRecord } from '../lib/guards.js';
+
+export const MIN_SOURCES = 3;
+const TIMEOUT_MS = 12_000;
+
+export const SPOT_SOURCES = ['coinbase', 'kraken', 'binance', 'coingecko'] as const;
+export type SpotSource = (typeof SPOT_SOURCES)[number];
+
+const toMicros = (usd: number) => BigInt(Math.round(usd * 1_000_000));
+
+/** Bounds for one asset; anything outside is a parse error. */
+export interface Bounds { min: number; max: number }
+
+function inBounds(usd: number, b: Bounds): number {
+  if (!Number.isFinite(usd) || usd < b.min || usd > b.max) throw new Error(`price ${usd} out of bounds`);
+  return usd;
+}
+
+export function parseCoinbase(body: unknown, b: Bounds): number {
+  if (!isRecord(body) || !isRecord(body.data)) throw new Error('coinbase: no data');
+  return inBounds(Number(body.data.amount), b);
+}
+
+/** Last trade price. Kraken keys the result by its own internal pair name (e.g. XXBTZUSD), so take the single entry. */
+export function parseKraken(body: unknown, b: Bounds): number {
+  const pair = isRecord(body) && isRecord(body.result) ? Object.values(body.result)[0] : null;
+  if (!isRecord(pair) || !Array.isArray(pair.c)) throw new Error('kraken: no ticker');
+  return inBounds(Number(pair.c[0]), b);
+}
+
+/** Quoted in USDT, treated as USD (USDT peg risk is part of the basis noted in the docs). */
+export function parseBinance(body: unknown, b: Bounds): number {
+  if (!isRecord(body)) throw new Error('binance: not an object');
+  return inBounds(Number(body.price), b);
+}
+
+export function parseCoingecko(body: unknown, id: string, b: Bounds): number {
+  const row = isRecord(body) ? body[id] : null;
+  if (!isRecord(row)) throw new Error(`coingecko: no ${id}`);
+  return inBounds(Number(row.usd), b);
+}
+
+export function sourceUrls(kind: UnderlyingKind): Record<SpotSource, string> {
+  const s = UNDERLYINGS[kind];
+  return {
+    coinbase: `https://api.coinbase.com/v2/prices/${s.coinbase}/spot`,
+    kraken: `https://api.kraken.com/0/public/Ticker?pair=${s.kraken}`,
+    binance: `https://api.binance.com/api/v3/ticker/price?symbol=${s.binance}`,
+    coingecko: `https://api.coingecko.com/api/v3/simple/price?ids=${s.coingecko}&vs_currencies=usd`,
+  };
+}
+
+async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typeof fetch): Promise<number> {
+  const spec = underlyingSpec(kind);
+  const b = { min: spec.minUsd, max: spec.maxUsd };
+  const res = await fetcher(sourceUrls(kind)[source], { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error' });
+  if (!res.ok) throw new Error(`${source}: HTTP ${res.status}`);
+  const body: unknown = await res.json();
+  switch (source) {
+    case 'coinbase': return parseCoinbase(body, b);
+    case 'kraken': return parseKraken(body, b);
+    case 'binance': return parseBinance(body, b);
+    case 'coingecko': return parseCoingecko(body, spec.coingecko, b);
+  }
+}
+
+/** The composite reuses GpuQuote's {source, micros} shape; micros are micro-USD per unit of the asset. */
+export interface SpotReading {
+  priceMicros: string;
+  quotes: GpuQuote[];
+  failures: string[];
+  observedAt: number;
+}
+
+export interface SpotFeedOptions {
+  /** How long a source's last good price may stand in when it fails. */
+  sourceTtlSeconds?: number;
+  /** Rolling window of composite readings whose median is published. */
+  windowSeconds?: number;
+  fetcher?: typeof fetch;
+  clock?: () => number;
+}
+
+/**
+ * Stateful feed for streaming: a failed source reuses its last good price for
+ * up to `sourceTtlSeconds` (tagged `<source>:cached`), and the published value
+ * is the median of composites seen over `windowSeconds`.
+ */
+export function createSpotFeed(kind: UnderlyingKind, opts: SpotFeedOptions = {}) {
+  const ttl = opts.sourceTtlSeconds ?? 600;
+  const window = opts.windowSeconds ?? 300;
+  const clock = opts.clock ?? (() => Math.floor(Date.now() / 1000));
+  const fetcher = opts.fetcher ?? fetch;
+  const label = underlyingSpec(kind).label;
+  const lastGood = new Map<string, { micros: string; at: number }>();
+  const history: { at: number; micros: number }[] = [];
+
+  return async function read(): Promise<SpotReading> {
+    const now = clock();
+    const results = await Promise.allSettled(SPOT_SOURCES.map((s) => readSource(kind, s, fetcher)));
+    const quotes: GpuQuote[] = [];
+    const failures: string[] = [];
+    results.forEach((r, i) => {
+      const source = SPOT_SOURCES[i];
+      if (r.status === 'fulfilled') {
+        const micros = toMicros(r.value).toString();
+        lastGood.set(source, { micros, at: now });
+        quotes.push({ source, micros });
+        return;
+      }
+      failures.push(`${source}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+      const cached = lastGood.get(source);
+      if (cached && now - cached.at <= ttl) quotes.push({ source: `${source}:cached`, micros: cached.micros });
+    });
+    if (quotes.length < MIN_SOURCES) {
+      throw new Error(`only ${quotes.length} of ${SPOT_SOURCES.length} ${label} sources usable: ${failures.join('; ')}`);
+    }
+
+    history.push({ at: now, micros: median(quotes.map((q) => Number(q.micros))) });
+    while (history.length && now - history[0].at > window) history.shift();
+    const smoothed = median(history.map((h) => h.micros));
+    return { priceMicros: BigInt(Math.round(smoothed)).toString(), quotes, failures, observedAt: now };
+  };
+}
+
+/** One-shot composite (no smoothing, no stale reuse): used to open a market at its baseline. */
+export function readSpot(kind: UnderlyingKind, fetcher: typeof fetch = fetch): Promise<SpotReading> {
+  return createSpotFeed(kind, { fetcher, windowSeconds: 0, sourceTtlSeconds: 0 })();
+}
