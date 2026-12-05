@@ -193,3 +193,37 @@ export function resolveSnapshotSalesConfig(env: NodeJS.ProcessEnv = process.env)
   };
   return buyerAccountId === null ? { ...base, open: true } : { ...base, buyerAccountId };
 }
+
+export interface AdvisorConfig {
+  payeeAccountId: string;
+  priceMicros: bigint;
+  publicOrigin: string;
+  /** Optional model for the one-line rationales; null serves the deterministic template. */
+  model: string | null;
+  llm: LlmConfig | null;
+}
+
+const ADVISOR_ACTIVATION_KEYS = ['ADVISOR_PAYEE_ID', 'ADVISOR_PRICE_MICROS', 'ADVISOR_MODEL'] as const;
+
+/**
+ * All-or-nothing hedge-advisor configuration. Disabled (null) unless an
+ * ADVISOR_* key is set; ADVISOR_PAYEE_ID, ADVISOR_PRICE_MICROS and
+ * HEDGENT_PUBLIC_ORIGIN are then all required. ADVISOR_MODEL is optional and,
+ * when set, needs the selected provider's key (resolved by the LLM gateway).
+ */
+export function resolveAdvisorConfig(env: NodeJS.ProcessEnv = process.env): AdvisorConfig | null {
+  const isSet = (k: string) => !!env[k] && env[k]!.trim().length > 0;
+  if (!ADVISOR_ACTIVATION_KEYS.some(isSet)) return null;
+  const missing = ['ADVISOR_PAYEE_ID', 'ADVISOR_PRICE_MICROS', 'HEDGENT_PUBLIC_ORIGIN'].filter((k) => !isSet(k));
+  if (missing.length > 0) throw new Error(`Partial advisor configuration; missing: ${missing.join(', ')}`);
+  const payeeAccountId = parseCanonicalAccountId(env.ADVISOR_PAYEE_ID!, 'ADVISOR_PAYEE_ID');
+  if (payeeAccountId === FACILITATOR_FEE_PAYER_ID) throw new Error('advisor payee must be distinct from the facilitator fee payer');
+  const model = isSet('ADVISOR_MODEL') ? env.ADVISOR_MODEL!.trim() : null;
+  return {
+    payeeAccountId,
+    priceMicros: parsePositiveMicros(env.ADVISOR_PRICE_MICROS!, 'ADVISOR_PRICE_MICROS'),
+    publicOrigin: resolvePublicOrigin(env.HEDGENT_PUBLIC_ORIGIN!),
+    model,
+    llm: model ? resolveLlmConfig(env) : null,
+  };
+}

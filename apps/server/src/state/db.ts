@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-export type PaymentKind = 'inference' | 'snapshot';
+export type PaymentKind = 'inference' | 'snapshot' | 'advice';
 export type PaymentState = 'SETTLING' | 'CONFIRMED' | 'RUNNING' | 'FULFILLED';
 
 export interface PaymentRow {
@@ -19,9 +19,9 @@ export interface PaymentRow {
   fulfilledAt: number | null;
 }
 
-const SCHEMA = `CREATE TABLE IF NOT EXISTS payments (
+const PAYMENTS_DDL = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (
   tx_id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL CHECK(kind IN ('inference','snapshot')),
+  kind TEXT NOT NULL CHECK(kind IN ('inference','snapshot','advice')),
   resource_id TEXT NOT NULL,
   payer TEXT NOT NULL,
   payee TEXT NOT NULL,
@@ -40,8 +40,35 @@ export function openState(dbPath: string): DatabaseSync {
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 5000');
-  db.exec(SCHEMA);
+  db.exec(PAYMENTS_DDL('payments'));
+  migratePaymentKinds(db);
+  db.exec(ADVICE_RESULTS_DDL);
   return db;
+}
+
+// Stored advice bodies, keyed by the sale's tx id: a replay returns this row
+// and never recomputes the plan or calls the model again.
+const ADVICE_RESULTS_DDL = `CREATE TABLE IF NOT EXISTS advice_results (
+  tx_id TEXT PRIMARY KEY,
+  body_json TEXT NOT NULL
+) STRICT`;
+
+/** Databases created before the 'advice' kind carry the old CHECK; rebuild the table once. */
+function migratePaymentKinds(db: DatabaseSync): void {
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments'`).get() as { sql: string } | undefined;
+  if (!row || row.sql.includes("'advice'")) return;
+  // foreign_keys cannot change inside a transaction; other stores reference payments(tx_id).
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    inWriteTransaction(db, () => {
+      db.exec(PAYMENTS_DDL('payments_new'));
+      db.exec('INSERT INTO payments_new SELECT * FROM payments');
+      db.exec('DROP TABLE payments');
+      db.exec('ALTER TABLE payments_new RENAME TO payments');
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
 }
 
 /** Synchronous write transaction: no awaits inside `action`, ever. */
@@ -143,6 +170,37 @@ export function completeSnapshotSale(db: DatabaseSync, txId: string, consensusTi
     )
     .run(consensusTimestamp, fulfilledAt, txId);
   return Number(result.changes) === 1;
+}
+
+/**
+ * CAS SETTLING -> FULFILLED for an advice sale, storing the delivered body in
+ * the same transaction. Tokens are the provider-reported usage of the one model
+ * call, or null when the template fallback served the sale (nothing invented).
+ */
+export function completeAdviceSale(
+  db: DatabaseSync,
+  txId: string,
+  consensusTimestamp: string,
+  fulfilledAt: number,
+  bodyJson: string,
+  usage: { inputTokens: number; outputTokens: number } | null
+): boolean {
+  return inWriteTransaction(db, () => {
+    const result = db
+      .prepare(
+        `UPDATE payments SET state = 'FULFILLED', consensus_timestamp = ?, fulfilled_at = ?, input_tokens = ?, output_tokens = ?
+         WHERE tx_id = ? AND kind = 'advice' AND state = 'SETTLING'`
+      )
+      .run(consensusTimestamp, fulfilledAt, usage?.inputTokens ?? null, usage?.outputTokens ?? null, txId);
+    if (Number(result.changes) !== 1) return false;
+    db.prepare('INSERT INTO advice_results (tx_id, body_json) VALUES (?, ?)').run(txId, bodyJson);
+    return true;
+  });
+}
+
+export function readAdviceBody(db: DatabaseSync, txId: string): string | null {
+  const row = db.prepare('SELECT body_json FROM advice_results WHERE tx_id = ?').get(txId) as { body_json: string } | undefined;
+  return row ? row.body_json : null;
 }
 
 export function completeInference(
