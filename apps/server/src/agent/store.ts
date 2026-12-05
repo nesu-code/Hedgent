@@ -12,7 +12,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { inWriteTransaction } from '../state/db.js';
 import { isRecord } from '../lib/guards.js';
 
-export type HedgeRunState = 'DECIDING' | 'HOLD' | 'REJECTED' | 'RESERVED' | 'SUBMITTED' | 'FILLED' | 'REVERTED';
+export type HedgeRunState = 'DECIDING' | 'HOLD' | 'REJECTED' | 'RESERVED' | 'SUBMITTED' | 'FILLED' | 'REVERTED' | 'PENDING_APPROVAL' | 'APPROVED';
 
 export interface HedgeRun {
   paymentTx: string;
@@ -50,6 +50,7 @@ export interface MarketAction {
   resultJson: string | null;
 }
 
+export const HUMAN_DENIED = 'human denied';
 const ACTIVE_RUN_STATES = "'DECIDING','RESERVED','SUBMITTED'";
 const ACTIVE_ACTION_STATES = "'RESERVED','SUBMITTED'";
 
@@ -64,7 +65,7 @@ export function initHedgeStore(db: DatabaseSync): void {
       market_address TEXT NOT NULL,
       taker TEXT NOT NULL,
       maker TEXT NOT NULL,
-      state TEXT NOT NULL CHECK(state IN ('DECIDING','HOLD','REJECTED','RESERVED','SUBMITTED','FILLED','REVERTED')),
+      state TEXT NOT NULL CHECK(state IN ('DECIDING','HOLD','REJECTED','RESERVED','SUBMITTED','FILLED','REVERTED','PENDING_APPROVAL','APPROVED')),
       side TEXT CHECK(side IN ('LONG','SHORT','HOLD') OR side IS NULL),
       reason TEXT,
       units INTEGER CHECK(units IS NULL OR units >= 0),
@@ -248,7 +249,7 @@ export function recordRejection(
     .prepare(
       `UPDATE hedge_runs SET state = 'REJECTED', error = ?,
          side = COALESCE(?, side), reason = COALESCE(?, reason)
-       WHERE job_id = ? AND state IN ('DECIDING','RESERVED')`
+       WHERE job_id = ? AND state IN ('DECIDING','RESERVED','APPROVED')`
     )
     .run(sanitized, decision?.side ?? null, decision?.reason ?? null, jobId);
   if (Number(result.changes) !== 1) throw new Error(`rejection record failed for job ${jobId}`);
@@ -267,6 +268,58 @@ export function reserveRun(
     )
     .run(input.units, input.totalMicros, input.quoteNonce, jobId);
   return Number(result.changes) === 1;
+}
+
+/**
+ * Human-approval guardrail. An order above the operator threshold parks in
+ * PENDING_APPROVAL with the exact decided side/units/total. It is not an
+ * active state and holds no budget; the job is never freed for replay.
+ */
+export function recordPendingApproval(
+  db: DatabaseSync,
+  jobId: string,
+  input: { side: 'LONG' | 'SHORT'; reason: string; units: bigint; totalMicros: bigint; quoteNonce: string; anchorJson: string }
+): void {
+  const result = db
+    .prepare(
+      `UPDATE hedge_runs SET state = 'PENDING_APPROVAL', side = ?, reason = ?, units = ?, total_micros = ?, quote_nonce = ?, decision_anchor_json = ?
+       WHERE job_id = ? AND state = 'DECIDING'`
+    )
+    .run(input.side, input.reason, input.units, input.totalMicros, input.quoteNonce, input.anchorJson, jobId);
+  if (Number(result.changes) !== 1) throw new Error(`pending approval record failed for job ${jobId}`);
+}
+
+/** PENDING_APPROVAL -> APPROVED. Idempotent for APPROVED; any other state throws. */
+export function approveRun(db: DatabaseSync, jobId: string): 'approved' | 'already_approved' {
+  const result = db.prepare(`UPDATE hedge_runs SET state = 'APPROVED' WHERE job_id = ? AND state = 'PENDING_APPROVAL'`).run(jobId);
+  if (Number(result.changes) === 1) return 'approved';
+  if (readRun(db, jobId)?.state === 'APPROVED') return 'already_approved';
+  throw new Error(`job ${jobId} is not awaiting approval`);
+}
+
+/** PENDING_APPROVAL or APPROVED -> terminal REJECTED. Idempotent for an earlier denial. */
+export function denyRun(db: DatabaseSync, jobId: string): 'denied' | 'already_denied' {
+  const result = db
+    .prepare(`UPDATE hedge_runs SET state = 'REJECTED', error = ? WHERE job_id = ? AND state IN ('PENDING_APPROVAL','APPROVED')`)
+    .run(HUMAN_DENIED, jobId);
+  if (Number(result.changes) === 1) return 'denied';
+  const run = readRun(db, jobId);
+  if (run?.state === 'REJECTED' && run.error === HUMAN_DENIED) return 'already_denied';
+  throw new Error(`job ${jobId} is not awaiting approval`);
+}
+
+/**
+ * APPROVED -> RESERVED for the approved fill, under the same admission rules
+ * as a fresh claim: no other active run or market action. Stored side/units/
+ * total are kept; the caller revalidates them first.
+ */
+export function reserveApprovedRun(db: DatabaseSync, jobId: string): boolean {
+  return inWriteTransaction(db, () => {
+    if (db.prepare(`SELECT payment_tx FROM hedge_runs WHERE state IN (${ACTIVE_RUN_STATES}) LIMIT 1`).get()) return false;
+    if (hasActiveAction(db)) return false;
+    const result = db.prepare(`UPDATE hedge_runs SET state = 'RESERVED' WHERE job_id = ? AND state = 'APPROVED'`).run(jobId);
+    return Number(result.changes) === 1;
+  });
 }
 
 /** Persist tx hash + sender nonce BEFORE broadcast. */
