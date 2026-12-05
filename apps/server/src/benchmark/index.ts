@@ -26,7 +26,8 @@ import { SLUG_RE, isRecord } from '../lib/guards.js';
 export type BenchmarkMode = 'live' | 'replay';
 
 export interface BenchmarkManifest {
-  v: 1;
+  /** v1: fixed 60/40 LLM/GPU blend. v2: adds `llmPercent` (0 = GPU-only, e.g. an H100 market). */
+  v: 1 | 2;
   seriesId: string;
   mode: BenchmarkMode;
   modelSku: string;
@@ -43,6 +44,13 @@ export interface BenchmarkManifest {
   maxAgeSeconds: number;
   lowerE6: string;
   upperE6: string;
+  llmPercent?: number;
+}
+
+/** One provider's price behind a composite GPU reading. */
+export interface GpuQuote {
+  source: string;
+  micros: string;
 }
 
 export interface IndexObservation {
@@ -51,6 +59,8 @@ export interface IndexObservation {
   inputRateMicros: string;
   outputRateMicros: string;
   gpuHourlyMicros: string;
+  /** Per-provider prices when gpuHourlyMicros is a median of public feeds. */
+  gpuQuotes?: GpuQuote[];
 }
 
 export interface BenchmarkSnapshot {
@@ -126,8 +136,11 @@ const MANIFEST_KEYS = [
 
 export function parseManifest(value: unknown): BenchmarkManifest {
   if (!isRecord(value)) throw new TypeError('manifest must be an object');
-  expectKeys(value, MANIFEST_KEYS);
-  if (value.v !== 1) throw new TypeError('manifest v must be 1');
+  if (value.v !== 1 && value.v !== 2) throw new TypeError('manifest v must be 1 or 2');
+  expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent'] : MANIFEST_KEYS);
+  if (value.v === 2 && !(Number.isInteger(value.llmPercent) && (value.llmPercent as number) >= 0 && (value.llmPercent as number) <= 100)) {
+    throw new TypeError('llmPercent must be an integer 0..100');
+  }
   if (typeof value.seriesId !== 'string' || !SLUG_RE.test(value.seriesId)) {
     throw new TypeError('seriesId must match the slug format');
   }
@@ -141,7 +154,7 @@ export function parseManifest(value: unknown): BenchmarkManifest {
   const upperE6 = intString(value.upperE6, 'upperE6', true);
   if (!(BigInt(upperE6) > BigInt(lowerE6))) throw new TypeError('upperE6 must exceed lowerE6');
   return {
-    v: 1,
+    v: value.v,
     seriesId: value.seriesId,
     mode: value.mode,
     modelSku: boundedSku(value.modelSku, 'modelSku'),
@@ -158,15 +171,27 @@ export function parseManifest(value: unknown): BenchmarkManifest {
     maxAgeSeconds: windowSeconds(value.maxAgeSeconds, 'maxAgeSeconds'),
     lowerE6,
     upperE6,
+    ...(value.v === 2 ? { llmPercent: value.llmPercent as number } : {}),
   };
 }
 
 const OBSERVATION_KEYS = ['observedAt', 'sourceObservedAt', 'inputRateMicros', 'outputRateMicros', 'gpuHourlyMicros'] as const;
 
+function parseGpuQuotes(value: unknown): GpuQuote[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 16) throw new TypeError('gpuQuotes must be a non-empty array');
+  return value.map((q, i) => {
+    if (!isRecord(q) || typeof q.source !== 'string' || q.source.length === 0 || q.source.length > 64) {
+      throw new TypeError(`gpuQuotes[${i}].source invalid`);
+    }
+    return { source: q.source, micros: intString(q.micros, `gpuQuotes[${i}].micros`, true) };
+  });
+}
+
 export function parseObservation(value: unknown): IndexObservation {
   if (!isRecord(value)) throw new TypeError('observation must be an object');
-  expectKeys(value, OBSERVATION_KEYS);
+  expectKeys(value, 'gpuQuotes' in value ? [...OBSERVATION_KEYS, 'gpuQuotes'] : OBSERVATION_KEYS);
   return {
+    ...('gpuQuotes' in value ? { gpuQuotes: parseGpuQuotes(value.gpuQuotes) } : {}),
     observedAt: unixSeconds(value.observedAt, 'observedAt'),
     sourceObservedAt: unixSeconds(value.sourceObservedAt, 'sourceObservedAt'),
     inputRateMicros: intString(value.inputRateMicros, 'inputRateMicros', true),
@@ -218,12 +243,17 @@ function weightedLlmCost(inputRateMicros: bigint, outputRateMicros: bigint): big
   return inputRateMicros * 1000n + outputRateMicros * 500n;
 }
 
+export function llmPercentOf(manifest: BenchmarkManifest): number {
+  return manifest.v === 2 ? manifest.llmPercent ?? 60 : 60;
+}
+
 export function computeIndexE6(manifest: BenchmarkManifest, obs: IndexObservation): string {
   const llm = weightedLlmCost(BigInt(obs.inputRateMicros), BigInt(obs.outputRateMicros));
   const llmBase = weightedLlmCost(BigInt(manifest.baselineInputRateMicros), BigInt(manifest.baselineOutputRateMicros));
   const gpu = BigInt(obs.gpuHourlyMicros);
   const gpuBase = BigInt(manifest.baselineGpuHourlyMicros);
-  const numerator = 100_000_000n * (60n * llm * gpuBase + 40n * gpu * llmBase);
+  const l = BigInt(llmPercentOf(manifest));
+  const numerator = 100_000_000n * (l * llm * gpuBase + (100n - l) * gpu * llmBase);
   const denominator = 100n * llmBase * gpuBase;
   return (numerator / denominator).toString();
 }
@@ -233,7 +263,8 @@ export function llmWeightedNumerator(manifest: BenchmarkManifest, obs: IndexObse
   const llmBase = weightedLlmCost(BigInt(manifest.baselineInputRateMicros), BigInt(manifest.baselineOutputRateMicros));
   const gpu = BigInt(obs.gpuHourlyMicros);
   const gpuBase = BigInt(manifest.baselineGpuHourlyMicros);
-  return (60n * llm * gpuBase + 40n * gpu * llmBase).toString();
+  const l = BigInt(llmPercentOf(manifest));
+  return (l * llm * gpuBase + (100n - l) * gpu * llmBase).toString();
 }
 
 export function createSnapshot(manifest: BenchmarkManifest, obs: IndexObservation, now: number): BenchmarkSnapshot {
@@ -271,15 +302,16 @@ export function createSnapshot(manifest: BenchmarkManifest, obs: IndexObservatio
       inputRateMicros: obs.inputRateMicros,
       outputRateMicros: obs.outputRateMicros,
       gpuHourlyMicros: obs.gpuHourlyMicros,
+      ...(obs.gpuQuotes ? { gpuQuotes: obs.gpuQuotes } : {}),
     },
     sources: {
       llm: { url: manifest.llmSource, sku: manifest.modelSku, units: 'micro-usd-per-million-tokens' },
       gpu: { url: manifest.gpuSource, sku: manifest.gpuSku, units: 'micro-usd-per-hour' },
     },
-    weights: { inputTokens: manifest.inputTokens, outputTokens: manifest.outputTokens, llmPercent: 60, gpuPercent: 40 },
+    weights: { inputTokens: manifest.inputTokens, outputTokens: manifest.outputTokens, llmPercent: llmPercentOf(manifest), gpuPercent: 100 - llmPercentOf(manifest) },
     llmWeightedNumerator: llmWeightedNumerator(manifest, obs),
     indexE6,
-    retrieval: 'operator-recorded',
+    retrieval: obs.gpuQuotes ? 'public-api-median' : 'operator-recorded',
   };
   const canonicalSnapshot = canonicalJson(evidenceDocument);
   return {
