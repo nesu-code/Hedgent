@@ -1,19 +1,21 @@
 /**
  * Autonomous hedger loop. It watches every open market and, on its own
- * cadence, runs one full cycle per market: pay for inference over x402, ask
- * the model for a decision on live signals, and fill within hard caps.
+ * cadence, runs one full cycle per market: buy the current index snapshot and
+ * pay for inference over x402, ask the model for a decision on live signals,
+ * and fill within hard caps.
  *
  *   tsx src/cli/agent.ts [--once] [--interval 120] [--cooldown 600]
  *
- * It composes the audited one-shot commands (`pay-inference`, `market hedge`,
+ * It composes the audited one-shot commands (`buy-snapshot`, `pay-inference`, `market hedge`,
  * `market reconcile`) as child processes, exactly like the keeper does, so every
  * guard they enforce still holds: the budget lock, HCS-anchored decisions,
  * exactly-once fills and fail-closed reconciliation. The loop adds only the
  * schedule, quote fetching and a USDC allowance capped at one order.
  *
- * Env: the `market hedge` variables plus HEDGENT_PUBLIC_ORIGIN (API for quotes).
+ * Env: the `market hedge` variables, the `buy-snapshot` variables (SNAPSHOT_BUYER_ID
+ * must be the hedger account) and HEDGENT_PUBLIC_ORIGIN (API for quotes and sales).
  * A market is skipped inside its last 2 minutes and for --cooldown seconds after
- * each attempt, which also bounds how much inference the agent buys.
+ * each attempt, which also bounds how much data and inference the agent buys.
  */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -85,12 +87,20 @@ async function fetchQuotes(origin: string, market: Address, taker: Address, unit
 
 async function cycle(db: ReturnType<typeof openOperatorDb>, market: MarketRecord, origin: string, hedgerKey: Hex, maxOrderMicros: bigint, maxOrderUnits: number): Promise<void> {
   const seriesId = market.seriesId;
-  if (!latestAnchoredSnapshot(db, seriesId)) return log('skip: no anchored index yet', { seriesId });
+  const latest = latestAnchoredSnapshot(db, seriesId);
+  if (!latest) return log('skip: no anchored index yet', { seriesId });
   const taker = privateKeyToAccount(hedgerKey).address;
   const quotes = await fetchQuotes(origin, market.address as Address, taker, maxOrderUnits);
   if (quotes.length === 0) return log('skip: maker offers no quote', { seriesId });
 
   await ensureAllowance(hedgerKey, market.address as Address, maxOrderMicros);
+
+  // The agent pays for its own data: buy the current snapshot over x402 first
+  // (exactly once per round; a rerun reuses the persisted signature) and anchor
+  // the decision to that purchased round. The spend is logged with the inference spend.
+  const bought = await runUntil('buy-snapshot', [latest.evidenceHash], {}, (o) => o.includes('"status":200'));
+  if (!bought.ok) return log('snapshot purchase did not complete; no hedge this cycle', { seriesId, round: latest.evidenceHash, out: bought.out });
+  log('bought snapshot', { seriesId, purchase: bought.out });
 
   const jobId = randomUUID();
   const paid = await runUntil('pay-inference', [jobId], {}, (o) => o.includes('"status":200'));
@@ -101,7 +111,7 @@ async function cycle(db: ReturnType<typeof openOperatorDb>, market: MarketRecord
   const quotesFile = path.join(dir, `${jobId}.quotes.json`);
   writeFileSync(quotesFile, JSON.stringify(quotes));
 
-  const hedge = runCli('market', ['hedge', seriesId, jobId, quotesFile], { HEDGENT_MARKET_ADDRESS: market.address });
+  const hedge = runCli('market', ['hedge', seriesId, jobId, quotesFile], { HEDGENT_MARKET_ADDRESS: market.address, HEDGE_SNAPSHOT_EVIDENCE_HASH: latest.evidenceHash });
   log(`hedge ${seriesId}`, hedge.out);
   if (hedge.ok && hedge.out.includes('"outcome":"submitted"')) {
     const settled = await runUntil('market', ['reconcile', jobId], {}, (o) => o.includes('"outcome":"filled"'));
