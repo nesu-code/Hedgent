@@ -22,7 +22,7 @@ export default function HowItWorks() {
           $1 and keep or sell one side.
         </li>
         <li>
-          <b>Collect after expiry.</b> Once the final <Hint term="index">index</Hint> is set, <Hint term="redeem">redeem</Hint> for USDC.
+          <b>Collect after expiry.</b> Once the final <Hint term="price">price</Hint> is set, <Hint term="redeem">redeem</Hint> for USDC.
           You can never lose more than you paid.
         </li>
       </ol>

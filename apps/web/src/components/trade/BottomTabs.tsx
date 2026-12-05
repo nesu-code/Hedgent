@@ -3,7 +3,8 @@ import type { Market, Positions, Trade } from '../../lib/api';
 import { formatDuration, formatUtc, shortId } from '../../lib/format';
 import HowItWorks from '../app/HowItWorks';
 import { Hint, InfoTip } from '../ui/Hint';
-import { band, claimPrice, marketName, marketTicker, usd } from '../../lib/market';
+import { claimPrice, indexValue, marketName, marketTicker, usd } from '../../lib/market';
+import { bandRule, fmtCurrent, formatPrice, priceOf } from '../../lib/price';
 
 type Tab = 'positions' | 'trades' | 'info';
 
@@ -21,7 +22,8 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
   const [tab, setTab] = useState<Tab>('positions');
   const rows = positions?.positions ?? [];
   const byAddress = new Map<string, Market>(markets.map((m) => [m.address, m]));
-  const { lower, upper } = band(market);
+  const price = priceOf(market);
+  const idx = indexValue(market);
 
   const rowsSkeleton = (
     <div className="fb" style={{ display: 'grid', gap: 12 }} aria-label="Loading">
@@ -99,8 +101,10 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
       {tab === 'info' && (
         <dl className="info">
           <div><dt><Hint term="market">Market</Hint></dt><dd>{marketName(market)} <span className="dim">({market.seriesId})</span></dd></div>
-          <div><dt><Hint term="index">Underlying (index)</Hint></dt><dd>{market.underlying ? ('priceSku' in market.underlying ? market.underlying.priceSku : market.underlying.kind === 'gpu' ? market.underlying.gpuSku : `${market.underlying.llmPercent}% ${market.underlying.modelSku} + ${100 - market.underlying.llmPercent}% ${market.underlying.gpuSku}`) : '—'}</dd></div>
-          <div><dt><Hint term="pairRule">Payout</Hint></dt><dd>LONG pays $0 at index ≤ {lower}, $1 at ≥ {upper}, linear between. SHORT pays the rest. Fully collateralized.</dd></div>
+          <div><dt><Hint term={price ? 'price' : 'index'}>{price ? 'Underlying' : 'Underlying (index)'}</Hint></dt><dd>{market.underlying ? ('priceSku' in market.underlying ? market.underlying.priceSku : market.underlying.kind === 'gpu' ? market.underlying.gpuSku : `${market.underlying.llmPercent}% ${market.underlying.modelSku} + ${100 - market.underlying.llmPercent}% ${market.underlying.gpuSku}`) : '—'}</dd></div>
+          {price && <div><dt><Hint term="price">Price</Hint></dt><dd className="num">{fmtCurrent(market)} <span className="dim">(opened at {formatPrice(price, price.baseline)})</span></dd></div>}
+          {idx !== null && <div><dt><Hint term="index">Index (100 at open)</Hint></dt><dd className="num">{idx.toFixed(2)}</dd></div>}
+          <div><dt><Hint term="pairRule">Payout</Hint></dt><dd>{bandRule(market)} Fully collateralized.</dd></div>
           <div><dt><Hint term="fairValue">Fair value</Hint> LONG / SHORT</dt><dd className="num">{claimPrice(market, 'LONG') === null ? '—' : `${usd(claimPrice(market, 'LONG') ?? 0, 3)} / ${usd(claimPrice(market, 'SHORT') ?? 0, 3)}`}</dd></div>
           <div><dt><Hint term="expiry">Expiry</Hint></dt><dd>{formatUtc(market.expiry)} {market.status === 'open' && <span className="dim">({formatDuration(market.expiry - now)})</span>}</dd></div>
           <div><dt><Hint term="settlementDeadline">Settlement deadline</Hint></dt><dd>{formatUtc(market.settlementDeadline)}</dd></div>
