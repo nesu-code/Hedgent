@@ -58,6 +58,14 @@ export const UNDERLYINGS = {
     coinbase: 'ETH-USD', kraken: 'ETHUSD', binance: 'ETHUSDT', coingecko: 'ethereum',
     basisRisk: SPOT_BASIS,
   },
+  'usdt-usd': {
+    label: 'USDT/USD, the Tether stablecoin price in dollars', units: 'micro-usd-per-usdt',
+    paysMoreIf: 'USDT trades higher against the dollar than when the market opened',
+    sku: sku('USDT/USD', 'USDT'),
+    sourceUrl: 'https://api.coinbase.com/v2/prices/USDT-USD/spot', defaultBandPct: 3, minUsd: 0.5, maxUsd: 1.5,
+    coinbase: 'USDT-USD', kraken: 'USDTUSD', binance: 'USDTUSD', coingecko: 'tether',
+    basisRisk: 'Exchange last-trade prices of USDT against USD (Binance via its USDTUSD pair). The index is relative to the price at market open, not to exactly $1: a stablecoin that opens at $0.9987 starts at index 100. It tracks de-pegging, but trades on thin dollar books can print wide spikes; the 5-minute median damps single prints.',
+  },
   'paxg-usd': {
     label: 'PAXG/USD, tokenized gold, a proxy for the gold price', units: 'micro-usd-per-paxg',
     paysMoreIf: 'gold (via PAXG/USD) rises',
@@ -78,5 +86,5 @@ export const underlyingSpec = (k: UnderlyingKind): SpotSpec => UNDERLYINGS[k];
 
 /** CLI `--kind` aliases (`--kind btc` selects `btc-usd`). */
 export const KIND_ALIASES: Record<string, UnderlyingKind> = {
-  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd',
+  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd',
 };

@@ -2,7 +2,7 @@
  * Operator CLI: create and list a tradable market.
  *
  *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
- *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar [--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
+ *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|usdt-peg[--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
  *

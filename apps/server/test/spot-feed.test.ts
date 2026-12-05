@@ -26,7 +26,7 @@ test('registry: every kind has four source symbols and an https source; aliases 
     assert.ok(u.sourceUrl.startsWith('https://'));
     assert.ok(u.minUsd < u.maxUsd);
   }
-  assert.deepEqual(Object.keys(KIND_ALIASES).sort(), ['btc', 'eth', 'gold', 'hbar']);
+  assert.deepEqual(Object.keys(KIND_ALIASES).sort(), ['btc', 'eth', 'gold', 'hbar', 'usdt-peg']);
   assert.match(UNDERLYINGS['paxg-usd'].label, /tokenized gold, a proxy for the gold price/);
   assert.match(UNDERLYINGS['paxg-usd'].sku, /tokenized gold, a proxy for the gold price/);
   assert.equal(sourceUrls('btc-usd').kraken, 'https://api.kraken.com/0/public/Ticker?pair=XBTUSD');
