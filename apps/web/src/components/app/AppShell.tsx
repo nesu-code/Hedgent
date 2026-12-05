@@ -53,6 +53,15 @@ export function useDismiss<T extends HTMLElement>(open: boolean, close: () => vo
   return ref;
 }
 
+/** Simplified Hedera mark (the ℏ glyph: an H with two crossbars); swap in the official asset if brand-exact art is needed. */
+function HederaMark() {
+  return (
+    <svg className="hedera-mark" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square">
+      <path d="M7 4v16M17 4v16M7 9.5h10M7 14.5h10" />
+    </svg>
+  );
+}
+
 /** Sticky app header: market marquee, brand, nav, network pill and a right-hand slot (wallet). */
 export default function AppShell({ active, markets, right }: { active: '/app' | '/console'; markets?: Market[]; right?: ReactNode }) {
   return (
@@ -68,7 +77,7 @@ export default function AppShell({ active, markets, right }: { active: '/app' | 
               <a href="https://github.com/nesu-code/Hedgent/blob/main/docs/API.md" target="_blank" rel="noreferrer">API</a>
             </nav>
             <div className="top-right">
-              <span className="pill net"><span className="dot" />Hedera testnet</span>
+              <span className="pill net"><HederaMark />Hedera testnet</span>
               {right}
             </div>
           </div>
