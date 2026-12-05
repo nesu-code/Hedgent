@@ -8,6 +8,8 @@ import {
   markConfirmed,
   markRunning,
   completeInference,
+  completeAdviceSale,
+  readAdviceBody,
 } from '../src/state/db.js';
 
 function memDb() {
@@ -79,4 +81,40 @@ test('snapshot rows share the table with buyer-scoped resource ids', () => {
   const snapshot = { ...base, kind: 'snapshot' as const, resourceId: 'round7:0.0.7326075' };
   assert.equal(startPayment(db, snapshot), true);
   assert.equal(readPayment(db, 'snapshot', 'round7:0.0.7326075')?.payer, base.payer);
+});
+
+test('advice kind: a pre-advice database is migrated in place, keeping rows and referencing tables', async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { DatabaseSync } = await import('node:sqlite');
+  const file = `${mkdtempSync(`${tmpdir()}/hedgent-mig-`)}/old.sqlite`;
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE payments (
+    tx_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('inference','snapshot')),
+    resource_id TEXT NOT NULL, payer TEXT NOT NULL, payee TEXT NOT NULL,
+    amount_micros INTEGER NOT NULL CHECK(amount_micros > 0),
+    state TEXT NOT NULL CHECK(state IN ('SETTLING','CONFIRMED','RUNNING','FULFILLED')),
+    consensus_timestamp TEXT, input_tokens INTEGER, output_tokens INTEGER, fulfilled_at INTEGER,
+    UNIQUE(kind, resource_id)) STRICT`);
+  old.exec(`CREATE TABLE child (payment_tx TEXT PRIMARY KEY REFERENCES payments(tx_id)) STRICT`);
+  old.exec(`INSERT INTO payments (tx_id, kind, resource_id, payer, payee, amount_micros, state) VALUES ('t1','snapshot','r','0.0.1','0.0.2',5,'SETTLING')`);
+  old.exec(`INSERT INTO child VALUES ('t1')`);
+  old.close();
+
+  const db = openState(file);
+  assert.equal(readPayment(db, 'snapshot', 'r')?.amountMicros, 5n);
+  assert.equal(startPayment(db, { ...base, kind: 'advice', resourceId: 'h:0.0.7326075' }), true);
+  assert.equal((db.prepare('SELECT count(*) AS n FROM child').get() as { n: number }).n, 1);
+  assert.throws(() => db.prepare(`INSERT INTO child VALUES ('missing')`).run(), /FOREIGN KEY/);
+});
+
+test('completeAdviceSale: once only, stores the body, nulls tokens without a model call', () => {
+  const db = memDb();
+  startPayment(db, { ...base, kind: 'advice', resourceId: 'h:0.0.7326075' });
+  assert.equal(completeAdviceSale(db, base.txId, '1.2', 10, '{"a":1}', null), true);
+  assert.equal(completeAdviceSale(db, base.txId, '1.2', 11, '{"a":2}', null), false);
+  assert.equal(readAdviceBody(db, base.txId), '{"a":1}');
+  const row = readPayment(db, 'advice', 'h:0.0.7326075');
+  assert.equal(row?.state, 'FULFILLED');
+  assert.equal(row?.inputTokens, null);
 });
