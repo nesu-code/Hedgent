@@ -122,3 +122,65 @@ export interface Books {
   revenue: BookEntry[];
   expenses: BookEntry[];
 }
+
+export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
+
+export interface Market {
+  address: `0x${string}`;
+  seriesId: string;
+  longToken: `0x${string}`;
+  shortToken: `0x${string}`;
+  maker: string;
+  expiry: number;
+  settlementDeadline: number;
+  lowerE6: string;
+  upperE6: string;
+  status: MarketStatus;
+  hashscanUrl: string;
+  index: { indexE6: string; observedAt: number; mode: string; evidenceHash: string } | null;
+  fairMicros: { long: string; short: string } | null;
+  payouts: { longMicros: string; shortMicros: string } | null;
+}
+
+export type ClaimSide = 'LONG' | 'SHORT';
+
+export interface SignedQuote {
+  side: ClaimSide;
+  maxUnits: string;
+  unitPriceMicros: string;
+  validUntil: number;
+  nonce: string;
+  taker: `0x${string}`;
+  signature: `0x${string}`;
+}
+
+export interface QuoteResponse {
+  market: string;
+  quote: SignedQuote;
+  fairMicros: string;
+  spreadBps: string;
+  totalMicros: string;
+  indexE6: string;
+}
+
+export interface Positions {
+  address: string;
+  usdcMicros: string;
+  positions: {
+    market: string;
+    seriesId: string;
+    status: MarketStatus;
+    longUnits: string;
+    shortUnits: string;
+    valueMicros: string | null;
+    valueKind: 'redeemable' | 'mark';
+  }[];
+}
+
+/** POST /v1/quotes; throws with the server's error code on failure. */
+export async function requestQuote(body: { market: string; side: ClaimSide; units: number; taker: string }): Promise<QuoteResponse> {
+  const res = await fetch('/v1/quotes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const json = (await res.json()) as QuoteResponse & { error?: string; detail?: string };
+  if (!res.ok) throw new Error(json.detail ?? json.error ?? `quote failed (${res.status})`);
+  return json;
+}
