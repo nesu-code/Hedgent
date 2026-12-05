@@ -104,7 +104,7 @@ export async function decideSide(
       // Reasoning models spend completion tokens on thinking before the JSON; the signal-rich prompt needs real headroom.
       // An operator-wide LLM_MAX_OUTPUT_TOKENS may be tuned for inference; a decision never gets less than the headroom it needs.
       const budgeted = { ...llm, maxOutputTokens: Math.max(llm.maxOutputTokens ?? 0, DECISION_MAX_TOKENS) };
-      const { text } = await requestLlm(budgeted, model, promptFor(input), DECISION_MAX_TOKENS, fetcher, OPENAI_DECISION_FORMAT);
+      const { text } = await requestLlm(budgeted, model, promptFor(input), DECISION_MAX_TOKENS, fetcher, OPENAI_DECISION_FORMAT, { reasoningEffort: 'low' });
       const decision = strictDecision(JSON.parse(text));
       if (input.allowedSide && decision.side !== 'HOLD' && decision.side !== input.allowedSide) {
         return { side: 'HOLD', reason: `Model chose ${decision.side}, opposite the allowed ${input.allowedSide} side; converted to HOLD` };

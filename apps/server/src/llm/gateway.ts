@@ -46,14 +46,19 @@ export async function requestLlm(
   input: string,
   maxTokens: number,
   fetcher: typeof fetch = fetch,
-  openaiText?: object
+  openaiText?: object,
+  options: { reasoningEffort?: 'low' } = {}
 ): Promise<{ text: string; usage: unknown }> {
   const chat = llm.provider !== 'openai';
   // GLM-5.3-Flash counts mandatory reasoning against the completion limit.
   const needsReasoningRoom = llm.provider === 'tokenrouter' && model === 'z-ai/glm-5.3-flash';
   const budget = llm.maxOutputTokens ?? (needsReasoningRoom ? Math.max(maxTokens, 512) : maxTokens);
   const payload = chat
-    ? { model, messages: [{ role: 'user', content: input }], max_tokens: budget, stream: false }
+    ? {
+        model, messages: [{ role: 'user', content: input }], max_tokens: budget, stream: false,
+        // TokenRouter honours reasoning_effort; measured on GLM-5.3-Flash: ~1,000 reasoning tokens -> ~60 at 'low'.
+        ...(options.reasoningEffort && llm.provider === 'tokenrouter' ? { reasoning_effort: options.reasoningEffort } : {}),
+      }
     : { model, input, max_output_tokens: budget, store: false, ...(openaiText ? { text: openaiText } : {}) };
   const url = PROVIDERS[llm.provider].url;
 

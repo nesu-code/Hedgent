@@ -272,6 +272,8 @@ test('TokenRouter GLM reserves output tokens for reasoning without accepting tru
   assert.deepEqual(decision, { side: 'HOLD', reason: 'No safe quote' });
   assert.equal(decisionFetcher.calls[0].body.model, GLM);
   assert.equal(decisionFetcher.calls[0].body.max_tokens, 3000, 'decisions get reasoning headroom regardless of the inference limit');
+  assert.equal(decisionFetcher.calls[0].body.reasoning_effort, 'low', 'decisions ask TokenRouter for low reasoning effort');
+  assert.ok(!('reasoning_effort' in calls[0].body), 'inference requests are unchanged');
 
   const truncated = fakeFetcher({
     choices: [
