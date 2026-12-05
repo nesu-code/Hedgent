@@ -9,12 +9,8 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
+import type { IndexPoint } from '../../lib/api';
 
-export interface IndexPoint {
-  evidenceHash: string;
-  observedAt: number;
-  indexE6: string;
-}
 
 const E6 = 1_000_000;
 

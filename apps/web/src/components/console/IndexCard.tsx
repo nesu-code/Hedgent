@@ -1,0 +1,100 @@
+import { useMemo } from 'react';
+import type { CanonicalSnapshot, Evidence, IndexPoint, IndexSnapshot } from '../../lib/api';
+import { formatMicros, formatRate, formatUtc, shortId } from '../../lib/format';
+import type { ResourceStatus } from '../../hooks/useResource';
+import IndexChart from './IndexChart';
+import { Card, CardState, ExtLink } from './primitives';
+
+function parseCanonical(evidence: Evidence | undefined): CanonicalSnapshot | null {
+  if (!evidence) return null;
+  try {
+    return JSON.parse(evidence.canonicalSnapshot) as CanonicalSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+function inBand(index: IndexSnapshot): boolean | null {
+  const m = index.manifest;
+  if (!m) return null;
+  const value = BigInt(index.indexE6);
+  return value >= BigInt(m.lowerE6) && value <= BigInt(m.upperE6);
+}
+
+export default function IndexCard({ index, status, evidence, history, hcsTopicUrl }: {
+  index: IndexSnapshot | undefined;
+  status: ResourceStatus;
+  evidence: Evidence | undefined;
+  history: IndexPoint[];
+  hcsTopicUrl: string | null;
+}) {
+  const canon = useMemo(() => parseCanonical(evidence), [evidence]);
+
+  return (
+    <Card
+      id="term-index-h"
+      title="Compute cost index"
+      className="term-card--index"
+      aside={index && <ExtLink href={hcsTopicUrl}>HCS anchor</ExtLink>}
+    >
+      {index ? (
+        <>
+          <div className="term-index-row">
+            <strong className="term-index-value">{formatMicros(index.indexE6)}</strong>
+            <div className="term-index-tags">
+              <span className={`term-chip term-chip--${index.mode === 'live' ? 'ok' : 'warn'}`}>
+                {index.mode === 'live' ? 'LIVE OBSERVATION' : 'REPLAY · HISTORICAL'}
+              </span>
+              {inBand(index) !== null && (
+                <span className={`term-chip term-chip--${inBand(index) ? 'ok' : 'bad'}`}>
+                  {inBand(index) ? 'IN BAND' : 'OUT OF BAND'}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <IndexChart points={history} lowerE6={index.manifest?.lowerE6} upperE6={index.manifest?.upperE6} />
+
+          {canon && (
+            <div className="term-legs">
+              <Leg
+                head={`LLM leg · ${canon.weights.llmPercent}%`}
+                sku={canon.sources.llm.sku}
+                value={`in ${formatRate(canon.observation.inputRateMicros)} · out ${formatRate(canon.observation.outputRateMicros)}`}
+                url={canon.sources.llm.url}
+              />
+              <Leg
+                head={`GPU leg · ${canon.weights.gpuPercent}%`}
+                sku={canon.sources.gpu.sku}
+                value={`${formatRate(canon.observation.gpuHourlyMicros)}/hr`}
+                url={canon.sources.gpu.url}
+              />
+            </div>
+          )}
+
+          <dl className="term-meta">
+            <div><dt>Observed</dt><dd>{formatUtc(index.observedAt)}</dd></div>
+            <div><dt>Source reading</dt><dd>{formatUtc(index.sourceObservedAt)}</dd></div>
+            <div><dt>Evidence</dt><dd>
+              <a className="term-link" href={`/v1/index/evidence/${encodeURIComponent(index.evidenceHash)}`}>
+                {shortId(index.evidenceHash)} ↗
+              </a>
+            </dd></div>
+            <div><dt>Anchor</dt><dd className="term-mono">{index.anchor.topicId}#{index.anchor.sequence}</dd></div>
+          </dl>
+        </>
+      ) : <CardState status={status} empty="No benchmark snapshot anchored yet." />}
+    </Card>
+  );
+}
+
+function Leg({ head, sku, value, url }: { head: string; sku: string; value: string; url: string }) {
+  return (
+    <div className="term-leg">
+      <span className="term-leg-head">{head}</span>
+      <span className="term-leg-sku">{sku}</span>
+      <span className="term-leg-val">{value}</span>
+      <a className="term-link" href={url} target="_blank" rel="noreferrer">source ↗</a>
+    </div>
+  );
+}

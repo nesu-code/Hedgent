@@ -1,72 +1,9 @@
-export interface HedgeRun {
-  jobId: string;
-  state: string;
-  guardReason: string | null;
-  payment: {
-    transactionId: string;
-    hashscanUrl: string | null;
-    debitedMicros: string;
-    inputTokens: number | null;
-    outputTokens: number | null;
-    consensusTimestamp: string | null;
-  } | null;
-  decision: {
-    side: string;
-    reason: string;
-    hcsTopicId: string | null;
-    hcsSequence: string | null;
-    hcsTopicUrl: string | null;
-  } | null;
-  fill: {
-    transactionHash: string;
-    hashscanUrl: string | null;
-    units: string | null;
-    totalMicros: string | null;
-    gasFeeWeiDecimal: string | null;
-    networkFeeTinybars: string | null;
-  } | null;
-  submission: { state: string; hashscanUrl: string | null } | null;
-  redemption: {
-    transactionHash: string | null;
-    hashscanUrl: string | null;
-    side: number | null;
-    units: string | null;
-    payoutMicros: string | null;
-  } | null;
-  billComparisonMicros: string | null;
-  billComparisonMode: string | null;
-}
+import type { ReactNode } from 'react';
+import type { HedgeRun } from '../../lib/api';
+import { formatMicros, shortId } from '../../lib/format';
+import { ExtLink as Ext, StateChip, sideClass } from './primitives';
 
-export function decimal(value: string) {
-  const n = BigInt(value);
-  return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, '0')}`;
-}
-
-export function shortId(id: string) {
-  return id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
-}
-
-const STATE_TONE: Record<string, string> = {
-  FILLED: 'ok',
-  CONFIRMED: 'ok',
-  SUBMITTED: 'warn',
-  RESERVED: 'warn',
-  DECIDING: 'warn',
-  REVERTED: 'bad',
-  REJECTED: 'bad',
-  HOLD: 'idle',
-};
-
-export function StateChip({ state }: { state: string }) {
-  return <span className={`term-chip term-chip--${STATE_TONE[state] ?? 'idle'}`}>{state}</span>;
-}
-
-function Ext({ href, children }: { href: string | null; children: React.ReactNode }) {
-  if (!href) return <span className="term-dim">—</span>;
-  return <a className="term-link" href={href} target="_blank" rel="noreferrer">{children} ↗</a>;
-}
-
-function Step({ label, done, children }: { label: string; done: boolean; children: React.ReactNode }) {
+function Step({ label, done, children }: { label: string; done: boolean; children: ReactNode }) {
   return (
     <li className={`term-step${done ? ' is-done' : ''}`}>
       <span className="term-step-label">{label}</span>
@@ -80,17 +17,17 @@ function Step({ label, done, children }: { label: string; done: boolean; childre
  * decision (HCS-anchored) → fill → redemption → bill comparison.
  */
 export default function HedgeRunItem({ run }: { run: HedgeRun }) {
-  const paid = run.payment ? decimal(run.payment.debitedMicros) : null;
-  const entry = run.fill?.totalMicros ? decimal(run.fill.totalMicros) : null;
-  const payout = run.redemption?.payoutMicros ? decimal(run.redemption.payoutMicros) : null;
-  const billNet = run.billComparisonMicros ? decimal(run.billComparisonMicros) : null;
+  const paid = run.payment ? formatMicros(run.payment.debitedMicros) : null;
+  const entry = run.fill?.totalMicros ? formatMicros(run.fill.totalMicros) : null;
+  const payout = run.redemption?.payoutMicros ? formatMicros(run.redemption.payoutMicros) : null;
+  const billNet = run.billComparisonMicros ? formatMicros(run.billComparisonMicros) : null;
 
   return (
     <details className="term-run">
       <summary className="term-run-head">
         <span className="term-mono" title={run.jobId}>{shortId(run.jobId)}</span>
         <StateChip state={run.state} />
-        <span className={run.decision?.side === 'LONG' ? 'term-long' : run.decision?.side === 'SHORT' ? 'term-short' : 'term-dim'}>
+        <span className={sideClass(run.decision?.side)}>
           {run.decision?.side ?? '—'}
         </span>
         <span className="term-run-reason">{run.decision?.reason ?? run.guardReason ?? ''}</span>
@@ -112,7 +49,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
         <Step label="02 / Model decision" done={!!run.decision}>
           {run.decision ? (
             <>
-              <span className={run.decision.side === 'LONG' ? 'term-long' : 'term-short'}>{run.decision.side}</span>
+              <span className={sideClass(run.decision.side)}>{run.decision.side}</span>
               <span>{run.decision.reason}</span>
               {run.decision.hcsTopicId && (
                 <Ext href={run.decision.hcsTopicUrl}>
