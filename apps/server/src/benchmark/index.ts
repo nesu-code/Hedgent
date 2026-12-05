@@ -26,8 +26,13 @@ import { SLUG_RE, isRecord } from '../lib/guards.js';
 export type BenchmarkMode = 'live' | 'replay';
 
 export interface BenchmarkManifest {
-  /** v1: fixed 60/40 LLM/GPU blend. v2: adds `llmPercent` (0 = GPU-only, e.g. an H100 market). */
-  v: 1 | 2;
+  /**
+   * v1: fixed 60/40 LLM/GPU blend. v2: adds `llmPercent` (0 = GPU-only, e.g. an H100 market).
+   * v3: single-asset spot index; `underlying` names the asset. Its price leg reuses the
+   * `gpu*` fields (gpuSku/gpuSource/baselineGpuHourlyMicros) as "price of the underlying",
+   * and the LLM leg is unused (0%). Evidence for v3 labels the leg with its real units.
+   */
+  v: 1 | 2 | 3;
   seriesId: string;
   mode: BenchmarkMode;
   modelSku: string;
@@ -45,7 +50,12 @@ export interface BenchmarkManifest {
   lowerE6: string;
   upperE6: string;
   llmPercent?: number;
+  underlying?: SpotUnderlying;
 }
+
+/** Spot underlyings supported by v3 manifests. Micro USD per one HBAR. */
+export const SPOT_UNDERLYINGS = { 'hbar-usd': 'micro-usd-per-hbar' } as const;
+export type SpotUnderlying = keyof typeof SPOT_UNDERLYINGS;
 
 /** One provider's price behind a composite GPU reading. */
 export interface GpuQuote {
@@ -136,8 +146,11 @@ const MANIFEST_KEYS = [
 
 export function parseManifest(value: unknown): BenchmarkManifest {
   if (!isRecord(value)) throw new TypeError('manifest must be an object');
-  if (value.v !== 1 && value.v !== 2) throw new TypeError('manifest v must be 1 or 2');
-  expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent'] : MANIFEST_KEYS);
+  if (value.v !== 1 && value.v !== 2 && value.v !== 3) throw new TypeError('manifest v must be 1, 2 or 3');
+  expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent'] : value.v === 3 ? [...MANIFEST_KEYS, 'underlying'] : MANIFEST_KEYS);
+  if (value.v === 3 && !(typeof value.underlying === 'string' && value.underlying in SPOT_UNDERLYINGS)) {
+    throw new TypeError(`underlying must be one of ${Object.keys(SPOT_UNDERLYINGS).join(', ')}`);
+  }
   if (value.v === 2 && !(Number.isInteger(value.llmPercent) && (value.llmPercent as number) >= 0 && (value.llmPercent as number) <= 100)) {
     throw new TypeError('llmPercent must be an integer 0..100');
   }
@@ -172,6 +185,7 @@ export function parseManifest(value: unknown): BenchmarkManifest {
     lowerE6,
     upperE6,
     ...(value.v === 2 ? { llmPercent: value.llmPercent as number } : {}),
+    ...(value.v === 3 ? { underlying: value.underlying as SpotUnderlying } : {}),
   };
 }
 
@@ -244,6 +258,7 @@ function weightedLlmCost(inputRateMicros: bigint, outputRateMicros: bigint): big
 }
 
 export function llmPercentOf(manifest: BenchmarkManifest): number {
+  if (manifest.v === 3) return 0;
   return manifest.v === 2 ? manifest.llmPercent ?? 60 : 60;
 }
 
@@ -265,6 +280,27 @@ export function llmWeightedNumerator(manifest: BenchmarkManifest, obs: IndexObse
   const gpuBase = BigInt(manifest.baselineGpuHourlyMicros);
   const l = BigInt(llmPercentOf(manifest));
   return (l * llm * gpuBase + (100n - l) * gpu * llmBase).toString();
+}
+
+/** v3 evidence: the price leg is named for what it is, never as a GPU or LLM field. */
+function spotEvidence(manifest: BenchmarkManifest, obs: IndexObservation, indexE6: string) {
+  const underlying = manifest.underlying as SpotUnderlying;
+  return {
+    v: 1,
+    seriesId: manifest.seriesId,
+    mode: manifest.mode,
+    underlying,
+    observation: {
+      observedAt: obs.observedAt,
+      sourceObservedAt: obs.sourceObservedAt,
+      priceMicros: obs.gpuHourlyMicros,
+      ...(obs.gpuQuotes ? { quotes: obs.gpuQuotes } : {}),
+    },
+    sources: { price: { url: manifest.gpuSource, sku: manifest.gpuSku, units: SPOT_UNDERLYINGS[underlying] } },
+    baselinePriceMicros: manifest.baselineGpuHourlyMicros,
+    indexE6,
+    retrieval: obs.gpuQuotes ? 'public-api-median' : 'operator-recorded',
+  };
 }
 
 export function createSnapshot(manifest: BenchmarkManifest, obs: IndexObservation, now: number): BenchmarkSnapshot {
@@ -292,7 +328,7 @@ export function createSnapshot(manifest: BenchmarkManifest, obs: IndexObservatio
   }
 
   const indexE6 = computeIndexE6(manifest, obs);
-  const evidenceDocument = {
+  const evidenceDocument = manifest.v === 3 ? spotEvidence(manifest, obs, indexE6) : {
     v: 1,
     seriesId: manifest.seriesId,
     mode: manifest.mode,
