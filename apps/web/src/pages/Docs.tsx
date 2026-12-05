@@ -27,9 +27,9 @@ export default function Docs() {
           <h2 id="how">How it works</h2>
           <ol className="docs-steps">
             <li><b>Pick a market.</b> Each market tracks one number, such as a GPU rental price, and pays out at a set time. It starts at 100 and has a payout range, for example 75–125.</li>
-            <li><b>Choose a side.</b> LONG pays more the higher the number ends. SHORT pays more the lower it ends. Together they always pay exactly $1.</li>
-            <li><b>Pay up front.</b> Buy from a signed quote or mint a pair with test USDC. Every claim is fully backed, so there is no leverage and no liquidation, and the most you can lose is what you paid.</li>
-            <li><b>Collect after expiry.</b> The final number is published and anchored on Hedera, then you redeem your claims for USDC.</li>
+            <li><b>Pick what worries you.</b> Price rises (also called LONG) pays more the higher the number ends. Price falls (also called SHORT) pays more the lower it ends. Together they always pay exactly $1.</li>
+            <li><b>Pay a small amount now.</b> Buy from a signed quote or mint a pair with test USDC. Every claim is fully backed, so there is no leverage and no liquidation, and the most you can lose is what you paid.</li>
+            <li><b>Get paid if the price goes against you; collect after expiry.</b> The final number is published and anchored on Hedera, then you redeem your claims for USDC.</li>
           </ol>
           <p className="muted">A claim only covers moves inside the payout range. Outside it the payout stops at $0 or $1.</p>
           <p><Link to="/markets">Browse markets</Link> · <Link to="/app">Open the trade view</Link> · <a href={API_DOCS} target="_blank" rel="noreferrer">API for agents ↗</a></p>
