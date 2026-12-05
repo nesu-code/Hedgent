@@ -8,7 +8,7 @@
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { latestAnchoredSnapshot } from '../benchmark/store.js';
-import { listRuns, listActions } from './store.js';
+import { listRuns, listActions, HUMAN_DENIED } from './store.js';
 import { SLUG_RE, isRecord } from '../lib/guards.js';
 import { topicLink, txLink } from '../chain/explorer.js';
 
@@ -81,6 +81,17 @@ export function registerProofRoutes(app: Hono, db: DatabaseSync): void {
         evidenceHash: run.evidenceHash,
         manifestHash: run.manifestHash,
         guardReason: run.error,
+        // PENDING_APPROVAL / APPROVED show the exact order awaiting a human; denial is REJECTED + guardReason.
+        approval:
+          run.state === 'PENDING_APPROVAL' || run.state === 'APPROVED'
+            ? {
+                status: run.state === 'APPROVED' ? 'approved' : 'pending',
+                units: run.units === null ? null : run.units.toString(),
+                totalMicros: run.totalMicros === null ? null : run.totalMicros.toString(),
+              }
+            : run.state === 'REJECTED' && run.error === HUMAN_DENIED
+              ? { status: 'denied', units: null, totalMicros: null }
+              : null,
         payment: payment
           ? {
               transactionId: run.paymentTx,
