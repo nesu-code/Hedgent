@@ -196,6 +196,28 @@ export const GLOSSARY = {
     label: 'Settlement move',
     short: 'A hypothetical change in the index by expiry. Slide it to see how the payout changes.',
   },
+  exposure: {
+    label: 'Exposure',
+    short: 'A cost or asset whose price move would hurt you, with its dollar size. The agent hedges each one.',
+    long: 'Example: $12,000 a month of GPU rental hurts when GPU prices rise.',
+  },
+  hedgeRatio: {
+    label: 'Hedge ratio',
+    short: 'How much of an exposure you want covered. 50% means the agent aims to offset half of the possible loss.',
+  },
+  coverage: {
+    label: 'Coverage',
+    short: 'How much of the target hedge the agent already holds. It only pays inside the market range, not beyond it.',
+  },
+  runway: {
+    label: 'Runway',
+    short: 'One screen showing if the agent is protected: what it is exposed to, what it hedged, spent and got paid.',
+  },
+  scenario: {
+    label: 'Simulation',
+    short: 'A what-if using a made-up price move. It is not a forecast and not a real result.',
+    long: 'It shows roughly what the hedge would pay if the price moved that far, within the market payout range.',
+  },
 } satisfies Record<string, GlossaryEntry>;
 
 export type GlossaryTerm = keyof typeof GLOSSARY;
@@ -206,7 +228,7 @@ export const GLOSSARY_ORDER: GlossaryTerm[] = [
   'collateral', 'leverage', 'maxLoss', 'maxPayout', 'maxProfit', 'breakEven', 'mintPair', 'redeem', 'settlement',
   'settlementDeadline', 'evidence', 'anchor', 'replay', 'live', 'inBand', 'x402', 'hedgeRun', 'decision', 'guardrail',
   'order', 'payments', 'proofChain', 'netBill', 'ledger', 'positions', 'activity', 'marketInfo', 'wallet', 'usdc',
-  'positionPreview', 'costMove',
+  'positionPreview', 'costMove', 'runway', 'exposure', 'hedgeRatio', 'coverage', 'scenario',
 ];
 
 /** Plain-English one-liner per market, from the underlying kind the API returns. Never invents data. */
