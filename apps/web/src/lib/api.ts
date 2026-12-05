@@ -132,7 +132,7 @@ export interface Books {
 
 export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
 
-export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd';
+export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd';
 
 export interface Market {
   address: `0x${string}`;

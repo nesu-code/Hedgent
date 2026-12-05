@@ -9,6 +9,7 @@ const SPOT_NAMES: Record<SpotKind, { name: string; ticker: string }> = {
   'btc-usd': { name: 'BTC / USD', ticker: 'BTC' },
   'eth-usd': { name: 'ETH / USD', ticker: 'ETH' },
   'paxg-usd': { name: 'Gold (PAXG / USD)', ticker: 'GOLD' },
+  'usdt-usd': { name: 'USDT / USD', ticker: 'USDT' },
 };
 
 const spotKind = (m: Market): SpotKind | null => (m.underlying && m.underlying.kind in SPOT_NAMES ? (m.underlying.kind as SpotKind) : null);
