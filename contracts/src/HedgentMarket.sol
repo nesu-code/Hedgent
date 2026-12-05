@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.30;
+
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {IHederaTokenService} from "./IHederaTokenService.sol";
+
+/// @notice Single-series, fully collateralized LONG/SHORT claims market on a cost index,
+/// settled once by a publisher observation. Claims are externally provisioned zero-decimal
+/// native HTS tokens whose treasury is this vault and whose sole supply key is this contract.
+/// There is no upgrade path, no arbitrary withdrawal and no silent fallback: if no qualifying
+/// observation arrives before the settlement deadline, collateral stays locked in the vault.
+/// This is a testnet proof-of-concept, not a production system.
+contract HedgentMarket is EIP712, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    enum Side {
+        LONG,
+        SHORT
+    }
+
+    struct Quote {
+        Side side;
+        uint256 maxUnits;
+        uint256 unitPriceMicros;
+        uint64 validUntil;
+        uint256 nonce;
+        address taker;
+    }
+
+    bytes32 private constant QUOTE_TYPEHASH = keccak256(
+        "Quote(uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker)"
+    );
+
+    int64 private constant HTS_SUCCESS = 22;
+    int64 private constant HTS_ALREADY_ASSOCIATED = 194;
+    uint256 private constant MICROS_PER_UNIT = 1_000_000;
+
+    IHederaTokenService private constant HTS = IHederaTokenService(address(0x167));
+
+    IERC20 public immutable collateral;
+    address public immutable maker;
+    address public immutable publisher;
+    address public immutable provisioner;
+    uint64 public immutable expiry;
+    uint64 public immutable settlementDeadline;
+    uint256 public immutable lowerE6;
+    uint256 public immutable upperE6;
+
+    address public longToken;
+    address public shortToken;
+    bool public claimsInitialized;
+
+    mapping(uint256 nonce => bool consumed) public makerNonces;
+
+    bool public settled;
+    uint256 public settledIndexE6;
+    uint256 public longMicros;
+    uint256 public shortMicros;
+
+    event ClaimsInitialized(address indexed longToken, address indexed shortToken);
+    event PairMinted(address indexed account, uint256 units);
+    event TradeFilled(
+        address indexed taker,
+        address indexed maker,
+        uint256 indexed nonce,
+        Side side,
+        uint256 units,
+        uint256 totalMicros
+    );
+    event QuoteCancelled(uint256 indexed nonce);
+    event Settled(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash, uint256 longMicros, uint256 shortMicros);
+    event Redeemed(address indexed account, Side side, uint256 units, uint256 payoutMicros);
+
+    error HtsError(int64 code);
+    error UnexpectedMintSerials();
+    error ZeroAddress();
+    error InvalidBounds();
+    error InvalidSchedule();
+    error InvalidCollateralDecimals();
+    error ClaimsAlreadyInitialized();
+    error ClaimsNotInitialized();
+    error InvalidClaimToken();
+    error MarketExpired();
+    error QuoteExpired();
+    error WrongTaker();
+    error TakerIsMaker();
+    error InvalidUnits();
+    error InvalidPrice();
+    error NonceConsumed();
+    error InvalidMakerSignature();
+    error MaxTotalExceeded();
+    error CollateralDeltaMismatch();
+    error NotPublisher();
+    error NotProvisioner();
+    error NotMaker();
+    error AlreadySettled();
+    error NotSettled();
+    error InvalidObservationTime();
+    error SettlementDeadlinePassed();
+    error EmptyEvidenceHash();
+
+    constructor(
+        address collateral_,
+        address maker_,
+        address publisher_,
+        uint64 expiry_,
+        uint64 settlementDeadline_,
+        uint256 lowerE6_,
+        uint256 upperE6_
+    ) EIP712("HedgentMarket", "1") {
+        if (collateral_ == address(0) || maker_ == address(0) || publisher_ == address(0)) {
+            revert ZeroAddress();
+        }
+        if (IERC20Metadata(collateral_).decimals() != 6) revert InvalidCollateralDecimals();
+        if (lowerE6_ >= upperE6_) revert InvalidBounds();
+        if (block.timestamp >= expiry_ || expiry_ >= settlementDeadline_) revert InvalidSchedule();
+
+        collateral = IERC20(collateral_);
+        maker = maker_;
+        publisher = publisher_;
+        provisioner = msg.sender;
+        expiry = expiry_;
+        settlementDeadline = settlementDeadline_;
+        lowerE6 = lowerE6_;
+        upperE6 = upperE6_;
+    }
+
+    /// @notice One-shot wiring of the externally provisioned claim tokens. Operational trust
+    /// requirement (documented in the README): both tokens must be zero-decimal native HTS
+    /// tokens with this vault as treasury, this contract as sole supply key, no admin key,
+    /// no custom fees. Treasury, supply key and metadata must be verified on testnet before
+    /// any funding; this function only checks what is checkable on chain.
+    function initializeClaims(address long_, address short_) external nonReentrant {
+        if (msg.sender != provisioner) revert NotProvisioner();
+        if (claimsInitialized) revert ClaimsAlreadyInitialized();
+        if (block.timestamp >= expiry) revert MarketExpired();
+        if (
+            long_ == address(0) || short_ == address(0) || long_ == short_ || long_ == address(collateral)
+                || short_ == address(collateral)
+        ) {
+            revert InvalidClaimToken();
+        }
+        if (IERC20Metadata(long_).decimals() != 0 || IERC20Metadata(short_).decimals() != 0) {
+            revert InvalidClaimToken();
+        }
+        if (IERC20(long_).totalSupply() != 0 || IERC20(short_).totalSupply() != 0) {
+            revert InvalidClaimToken();
+        }
+
+        int64 code = HTS.associateToken(address(this), address(collateral));
+        if (code != HTS_SUCCESS && code != HTS_ALREADY_ASSOCIATED) revert HtsError(code);
+
+        longToken = long_;
+        shortToken = short_;
+        claimsInitialized = true;
+        emit ClaimsInitialized(long_, short_);
+    }
+
+    /// @notice Mint a matched LONG+SHORT pair, fully backed by collateral.
+    /// `units` whole zero-decimal claims of each side cost `units * 1e6` collateral micros.
+    function mintPair(uint256 units) external nonReentrant {
+        if (!claimsInitialized) revert ClaimsNotInitialized();
+        if (block.timestamp >= expiry) revert MarketExpired();
+        int64 amount = _toInt64(units);
+        uint256 total = units * MICROS_PER_UNIT;
+
+        uint256 before = collateral.balanceOf(address(this));
+        collateral.safeTransferFrom(msg.sender, address(this), total);
+        if (collateral.balanceOf(address(this)) != before + total) revert CollateralDeltaMismatch();
+
+        _htsMint(longToken, amount);
+        _htsMint(shortToken, amount);
+        _htsTransfer(longToken, msg.sender, amount);
+        _htsTransfer(shortToken, msg.sender, amount);
+
+        emit PairMinted(msg.sender, units);
+    }
+
+    function hashQuote(Quote calldata q) public view returns (bytes32) {
+        return _hashTypedDataV4(
+            keccak256(abi.encode(QUOTE_TYPEHASH, q.side, q.maxUnits, q.unitPriceMicros, q.validUntil, q.nonce, q.taker))
+        );
+    }
+
+    /// @notice Fill one signed maker quote once, at any size up to `q.maxUnits`. The nonce is
+    /// consumed before transfers; any failure reverts the whole fill including consumption.
+    function fill(Quote calldata q, bytes calldata makerSig, uint256 units, uint256 maxTotalMicros)
+        external
+        nonReentrant
+    {
+        if (!claimsInitialized) revert ClaimsNotInitialized();
+        if (block.timestamp >= expiry) revert MarketExpired();
+        if (block.timestamp >= q.validUntil) revert QuoteExpired();
+        if (msg.sender != q.taker) revert WrongTaker();
+        if (msg.sender == maker) revert TakerIsMaker();
+        if (units == 0 || units > q.maxUnits) revert InvalidUnits();
+        if (q.unitPriceMicros == 0 || q.unitPriceMicros > MICROS_PER_UNIT) revert InvalidPrice();
+        if (makerNonces[q.nonce]) revert NonceConsumed();
+        if (ECDSA.recover(hashQuote(q), makerSig) != maker) revert InvalidMakerSignature();
+
+        uint256 totalMicros = units * q.unitPriceMicros;
+        if (totalMicros > maxTotalMicros) revert MaxTotalExceeded();
+
+        makerNonces[q.nonce] = true;
+
+        collateral.safeTransferFrom(msg.sender, maker, totalMicros);
+        IERC20 claim = IERC20(q.side == Side.LONG ? longToken : shortToken);
+        claim.safeTransferFrom(maker, msg.sender, units);
+
+        emit TradeFilled(msg.sender, maker, q.nonce, q.side, units, totalMicros);
+    }
+
+    function cancelQuote(uint256 nonce) external {
+        if (msg.sender != maker) revert NotMaker();
+        makerNonces[nonce] = true;
+        emit QuoteCancelled(nonce);
+    }
+
+    /// @notice One-shot settlement by the publisher against a declared observation time and
+    /// evidence hash. Post-deadline with no qualifying observation, collateral stays locked.
+    function settle(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash) external nonReentrant {
+        if (msg.sender != publisher) revert NotPublisher();
+        if (settled) revert AlreadySettled();
+        if (!claimsInitialized) revert ClaimsNotInitialized();
+        if (block.timestamp < expiry) revert InvalidObservationTime();
+        if (block.timestamp > settlementDeadline) revert SettlementDeadlinePassed();
+        if (observedAt < expiry || observedAt > block.timestamp) revert InvalidObservationTime();
+        if (evidenceHash == bytes32(0)) revert EmptyEvidenceHash();
+
+        settled = true;
+        settledIndexE6 = indexE6;
+        longMicros = indexE6 <= lowerE6
+            ? 0
+            : indexE6 >= upperE6 ? MICROS_PER_UNIT : Math.mulDiv(indexE6 - lowerE6, MICROS_PER_UNIT, upperE6 - lowerE6);
+        shortMicros = MICROS_PER_UNIT - longMicros;
+
+        emit Settled(indexE6, observedAt, evidenceHash, longMicros, shortMicros);
+    }
+
+    /// @notice Burn settled claims back into the treasury and pay out exact collateral micros.
+    /// A zero payout still burns the claims; only the collateral transfer is skipped.
+    function redeem(Side side, uint256 units) external nonReentrant {
+        if (!settled) revert NotSettled();
+        int64 amount = _toInt64(units);
+
+        IERC20 claim = IERC20(side == Side.LONG ? longToken : shortToken);
+        uint256 sideMicros = side == Side.LONG ? longMicros : shortMicros;
+
+        claim.safeTransferFrom(msg.sender, address(this), units);
+        _htsBurn(address(claim), amount);
+
+        uint256 payout = units * sideMicros;
+        if (payout > 0) {
+            collateral.safeTransfer(msg.sender, payout);
+        }
+
+        emit Redeemed(msg.sender, side, units, payout);
+    }
+
+    function payouts() external view returns (uint256 longPayoutMicros, uint256 shortPayoutMicros) {
+        return (longMicros, shortMicros);
+    }
+
+    function _toInt64(uint256 units) internal pure returns (int64) {
+        if (units == 0 || units > uint64(type(int64).max)) revert InvalidUnits();
+        return int64(uint64(units));
+    }
+
+    function _htsMint(address token, int64 amount) internal {
+        (int64 code,, int64[] memory serials) = HTS.mintToken(token, amount, new bytes[](0));
+        if (code != HTS_SUCCESS) revert HtsError(code);
+        if (serials.length != 0) revert UnexpectedMintSerials();
+    }
+
+    function _htsBurn(address token, int64 amount) internal {
+        (int64 code,) = HTS.burnToken(token, amount, new int64[](0));
+        if (code != HTS_SUCCESS) revert HtsError(code);
+    }
+
+    function _htsTransfer(address token, address recipient, int64 amount) internal {
+        int64 code = HTS.transferToken(token, address(this), recipient, amount);
+        if (code != HTS_SUCCESS) revert HtsError(code);
+    }
+}
