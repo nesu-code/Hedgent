@@ -14,8 +14,26 @@ import { listMarkets } from './store.js';
 
 export type BalanceReader = (token: Address, owner: Address) => Promise<bigint>;
 
-export const chainBalance: BalanceReader = (token, owner) =>
-  rpc.readContract({ address: token, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] });
+/**
+ * A Hedera account that never associated with an HTS token makes `balanceOf` revert instead of
+ * returning 0, which would fail a whole positions request for any fresh wallet. A contract revert
+ * is read as a zero balance; transport and other errors still propagate.
+ */
+export function zeroOnRevert(read: BalanceReader): BalanceReader {
+  return async (token, owner) => {
+    try {
+      return await read(token, owner);
+    } catch (err) {
+      const e = err as { name?: string; shortMessage?: string; message?: string };
+      const reverted = e?.name === 'ContractFunctionExecutionError' && /revert/i.test(e.shortMessage ?? e.message ?? '');
+      if (reverted) return 0n;
+      throw err;
+    }
+  };
+}
+
+export const chainBalance: BalanceReader = zeroOnRevert((token, owner) =>
+  rpc.readContract({ address: token, abi: ERC20_ABI, functionName: 'balanceOf', args: [owner] }));
 
 export function registerPositionRoutes(app: Hono, db: DatabaseSync, balanceOf: BalanceReader): void {
   app.get('/v1/positions/:address', async (c) => {
