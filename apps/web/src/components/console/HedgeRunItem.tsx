@@ -38,7 +38,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
       </summary>
 
       <ol className="term-chain">
-        <Step label={<>01 / <Hint term="x402">Metered payment</Hint></>} done={!!run.payment}>
+        <Step label={<>01 / <Hint term="x402">Pay per request</Hint></>} done={!!run.payment}>
           {run.payment ? (
             <>
               <span>${paid} USDC · {run.payment.inputTokens ?? '?'} in / {run.payment.outputTokens ?? '?'} out tokens</span>
@@ -61,7 +61,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
           ) : <span className="term-dim">{run.guardReason ?? 'No decision recorded'}</span>}
         </Step>
 
-        <Step label="03 / Fill" done={!!run.fill}>
+        <Step label={<>03 / <Hint term="order">Purchase</Hint></>} done={!!run.fill}>
           {run.fill ? (
             <>
               <span>{run.fill.units} units · ${entry} premium</span>
@@ -87,7 +87,7 @@ export default function HedgeRunItem({ run }: { run: HedgeRun }) {
           ) : <span className="term-dim">Not redeemed</span>}
         </Step>
 
-        <Step label={<>05 / <Hint term="netBill">Net bill</Hint></>} done={!!run.billComparisonMicros}>
+        <Step label={<>05 / <Hint term="netBill">Net cost</Hint></>} done={!!run.billComparisonMicros}>
           {run.billComparisonMicros ? (
             <>
               <span className="term-mono">${billNet}</span>

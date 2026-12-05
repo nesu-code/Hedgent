@@ -36,7 +36,7 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
       id="term-index-h"
       title={<Hint term="index">Compute cost index</Hint>}
       className="term-card--index"
-      aside={index && <span><ExtLink href={hcsTopicUrl}>HCS anchor</ExtLink><InfoTip term="anchor" /></span>}
+      aside={index && <span><ExtLink href={hcsTopicUrl}>Verify on Hedera</ExtLink><InfoTip term="anchor" /></span>}
     >
       {index ? (
         <>
@@ -44,7 +44,7 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
             <strong className="term-index-value">{formatMicros(index.indexE6)}</strong>
             <div className="term-index-tags">
               <span className={`term-chip term-chip--${index.mode === 'live' ? 'ok' : 'warn'}`}>
-                {index.mode === 'live' ? <Hint term="live">LIVE OBSERVATION</Hint> : <Hint term="replay">REPLAY · HISTORICAL</Hint>}
+                {index.mode === 'live' ? <Hint term="live">LIVE PRICE FEED</Hint> : <Hint term="replay">REPLAY · NOT LIVE</Hint>}
               </span>
               {inBand(index) !== null && (
                 <span className={`term-chip term-chip--${inBand(index) ? 'ok' : 'bad'}`}>
@@ -74,14 +74,14 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
           )}
 
           <dl className="term-meta">
-            <div><dt>Observed</dt><dd>{formatUtc(index.observedAt)}</dd></div>
-            <div><dt>Source reading</dt><dd>{formatUtc(index.sourceObservedAt)}</dd></div>
-            <div><dt><Hint term="evidence">Evidence</Hint></dt><dd>
+            <div><dt>Recorded at</dt><dd>{formatUtc(index.observedAt)}</dd></div>
+            <div><dt>Source price read at</dt><dd>{formatUtc(index.sourceObservedAt)}</dd></div>
+            <div><dt><Hint term="evidence">Evidence record</Hint></dt><dd>
               <a className="term-link" href={`/v1/index/evidence/${encodeURIComponent(index.evidenceHash)}`}>
                 {shortId(index.evidenceHash)} ↗
               </a>
             </dd></div>
-            <div><dt><Hint term="anchor">Anchor</Hint></dt><dd className="term-mono">{index.anchor.topicId}#{index.anchor.sequence}</dd></div>
+            <div><dt><Hint term="anchor">Hedera message</Hint></dt><dd className="term-mono">{index.anchor.topicId}#{index.anchor.sequence}</dd></div>
           </dl>
         </>
       ) : <CardState status={status} empty="No benchmark snapshot anchored yet." />}

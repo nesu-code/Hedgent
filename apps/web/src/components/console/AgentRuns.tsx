@@ -22,7 +22,7 @@ export default function AgentRuns({ runs }: { runs: HedgeRun[] }) {
   return (
     <div className="tbl-wrap">
       <table className="tbl num agents-tbl">
-        <thead><tr><th><Hint term="hedgeRun">Run</Hint></th><th><Hint term="decision">Decision</Hint></th><th><Hint term="guardrail">Guardrail</Hint></th><th><Hint term="order">Order</Hint></th><th><Hint term="payments">x402 payments</Hint></th></tr></thead>
+        <thead><tr><th><Hint term="hedgeRun">Agent run</Hint></th><th><Hint term="decision">Decision</Hint></th><th><Hint term="guardrail">Spend check (guardrail)</Hint></th><th><Hint term="order">Purchase</Hint></th><th><Hint term="payments">Payments (x402)</Hint></th></tr></thead>
         <tbody>
           {runs.map((r) => {
             const g = guardrail(r);

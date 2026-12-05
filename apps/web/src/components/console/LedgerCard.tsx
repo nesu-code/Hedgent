@@ -17,17 +17,17 @@ export default function LedgerCard({ books, status }: { books: Books | undefined
       {books ? (
         <>
           <dl className="term-books">
-            <div><dt>Snapshot revenue</dt><dd>{formatMicros(books.revenueMicros)} <span>USDC</span></dd></div>
-            <div><dt>Inference expense</dt><dd>{formatMicros(books.expenseMicros)} <span>USDC</span></dd></div>
+            <div><dt>Earned from index sales</dt><dd>{formatMicros(books.revenueMicros)} <span>USDC</span></dd></div>
+            <div><dt>Spent on AI calls</dt><dd>{formatMicros(books.expenseMicros)} <span>USDC</span></dd></div>
             <div><dt>Net</dt><dd className={net !== null && net >= 0n ? 'term-long' : 'term-short'}>
               {net !== null ? formatMicros(net) : '—'} <span>USDC</span>
             </dd></div>
             <div><dt>Seller</dt><dd className="term-mono">{books.sellerAccountId}</dd></div>
           </dl>
           <div className="term-ledger-cols">
-            <LedgerList title="Revenue" entries={books.revenue} empty="No snapshot sales yet." detail={(e) => `from ${e.payerAccountId}`} />
+            <LedgerList title="Earned" entries={books.revenue} empty="No snapshot sales yet." detail={(e) => `from ${e.payerAccountId}`} />
             <LedgerList
-              title="Inference spend"
+              title="AI spend"
               entries={books.expenses}
               empty="No paid inputs yet."
               detail={(e) => `${e.inputTokens ?? '?'}/${e.outputTokens ?? '?'} tok → ${e.payeeAccountId}`}

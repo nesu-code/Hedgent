@@ -54,6 +54,7 @@ export default function Dashboard() {
           <button type="button" className="t-btn sm" onClick={() => setRevision((v) => v + 1)}>Refresh</button>
         </div>
       </div>
+      <p className="term-note">What the AI agent paid for, decided and bought, each with a link to its record on Hedera so you can check it.</p>
 
       <div className="term-grid">
         <IndexCard
