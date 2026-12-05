@@ -7,9 +7,10 @@ import IndexCard from '../components/console/IndexCard';
 import LedgerCard from '../components/console/LedgerCard';
 import MarketCard from '../components/console/MarketCard';
 import PositionPreview from '../components/console/PositionPreview';
+import RunwayPanel from '../components/console/RunwayPanel';
 import SettlementCard from '../components/console/SettlementCard';
 import { useResource } from '../hooks/useResource';
-import type { Books, Evidence, IndexHistory, IndexPoint, IndexSnapshot, Market, Proof } from '../lib/api';
+import type { Books, Evidence, IndexHistory, IndexPoint, IndexSnapshot, Market, Proof, Runway } from '../lib/api';
 import './dashboard.css';
 
 const CLOCK_TICK_MS = 30_000;
@@ -40,6 +41,7 @@ export default function Dashboard() {
   const proof = useResource<Proof>(seriesUrl('/v1/proof', seriesId), revision);
   const books = useResource<Books>('/v1/books', revision);
   const markets = useResource<{ markets: Market[] }>('/v1/markets', revision);
+  const runway = useResource<Runway>('/v1/runway', revision);
   const manifest = index.data?.manifest ?? null;
 
   return (
@@ -57,6 +59,7 @@ export default function Dashboard() {
       <p className="term-note">What the AI agent paid for, decided and bought, each with a link to its record on Hedera so you can check it.</p>
 
       <div className="term-grid">
+        <div className="term-wide"><RunwayPanel runway={runway.data} status={runway.status} onRetry={() => setRevision((v) => v + 1)} /></div>
         <IndexCard
           index={index.data}
           status={index.status}

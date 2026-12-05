@@ -174,6 +174,47 @@ export interface Market {
 
 export type ClaimSide = 'LONG' | 'SHORT';
 
+export interface RunwayDecision {
+  side: 'LONG' | 'SHORT' | 'HOLD';
+  reason: string;
+  at: number;
+  hcsUrl: string | null;
+  txUrl: string | null;
+}
+
+/** A hypothetical price move. Always a simulation, never a realised result. */
+export interface RunwayScenario {
+  label: string;
+  shiftPct: number;
+  exposureChangeUsd: number;
+  hedgePayoutUsd: number;
+  netUsd: number;
+}
+
+export interface RunwayExposure {
+  id: string;
+  label: string;
+  valueUsd: number;
+  hurtsWhen: 'up' | 'down';
+  hedgeRatioPct: number;
+  kind: string;
+  side: ClaimSide;
+  market: { address: string; seriesId: string; status: string } | null;
+  targetUnits: number;
+  hedgedUnits: number;
+  coveragePct: number;
+  spentMicros: string;
+  paidOutMicros: string | null;
+  lastDecision: RunwayDecision | null;
+  scenario: RunwayScenario | null;
+}
+
+export interface Runway {
+  profile: { configured: boolean };
+  exposures: RunwayExposure[];
+  totals: { exposureUsd: number; hedgedPct: number; spentUsd: number; paidOutUsd: number | null };
+}
+
 export interface SignedQuote {
   side: ClaimSide;
   maxUnits: string;
