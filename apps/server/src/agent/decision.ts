@@ -89,6 +89,8 @@ const OPENAI_DECISION_FORMAT = {
 };
 
 export const DECISION_ATTEMPTS = 3;
+// Measured on the live provider: the signal-rich prompt spends 1,000-1,400 reasoning tokens before the JSON.
+const DECISION_MAX_TOKENS = 3000;
 
 export async function decideSide(
   input: DecisionInput,
@@ -99,7 +101,10 @@ export async function decideSide(
   let lastError: unknown;
   for (let attempt = 0; attempt < DECISION_ATTEMPTS; attempt++) {
     try {
-      const { text } = await requestLlm(llm, model, promptFor(input), 200, fetcher, OPENAI_DECISION_FORMAT);
+      // Reasoning models spend completion tokens on thinking before the JSON; the signal-rich prompt needs real headroom.
+      // An operator-wide LLM_MAX_OUTPUT_TOKENS may be tuned for inference; a decision never gets less than the headroom it needs.
+      const budgeted = { ...llm, maxOutputTokens: Math.max(llm.maxOutputTokens ?? 0, DECISION_MAX_TOKENS) };
+      const { text } = await requestLlm(budgeted, model, promptFor(input), DECISION_MAX_TOKENS, fetcher, OPENAI_DECISION_FORMAT);
       const decision = strictDecision(JSON.parse(text));
       if (input.allowedSide && decision.side !== 'HOLD' && decision.side !== input.allowedSide) {
         return { side: 'HOLD', reason: `Model chose ${decision.side}, opposite the allowed ${input.allowedSide} side; converted to HOLD` };
