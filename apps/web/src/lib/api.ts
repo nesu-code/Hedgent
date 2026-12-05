@@ -148,6 +148,8 @@ export interface PriceInfo {
 
 export interface Market {
   address: `0x${string}`;
+  /** HedgentMarket contract version; 2 = any account may quote. Absent on older servers means 1. */
+  version?: 1 | 2;
   seriesId: string;
   longToken: `0x${string}`;
   shortToken: `0x${string}`;
@@ -236,16 +238,21 @@ export interface SignedQuote {
   validUntil: number;
   nonce: string;
   taker: `0x${string}`;
+  /** v2 quotes only: the account that signed and will fill the order. */
+  maker?: `0x${string}`;
   signature: `0x${string}`;
 }
 
 export interface QuoteResponse {
   market: string;
   quote: SignedQuote;
-  fairMicros: string;
-  spreadBps: string;
+  /** Where the best price came from; absent on older servers. */
+  source?: 'house' | 'book';
+  maker?: string;
+  fairMicros: string | null;
+  spreadBps: string | null;
   totalMicros: string;
-  indexE6: string;
+  indexE6: string | null;
 }
 
 export interface Positions {
@@ -277,6 +284,7 @@ export interface Trade {
   unitPriceMicros: string;
   totalMicros: string;
   taker: string;
+  maker?: string;
   txHash: string;
   hashscanUrl: string | null;
 }

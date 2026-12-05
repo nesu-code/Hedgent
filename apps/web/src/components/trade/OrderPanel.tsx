@@ -4,7 +4,8 @@ import { useTx } from '../../hooks/useTx';
 import { publicClient, type Wallet } from '../../hooks/useWallet';
 import { useNow } from '../../hooks/useClock';
 import { requestQuote, type ClaimSide, type Market, type Positions, type QuoteResponse } from '../../lib/api';
-import { ERC20_ABI, FAUCETS, MARKET_ABI, txUrl, USDC } from '../../lib/chain';
+import { ERC20_ABI, FAUCETS, MARKET_ABI, MARKET_ABI_V2, accountUrl, txUrl, USDC } from '../../lib/chain';
+import { shortId } from '../../lib/format';
 import { band, claimPrice, SPREAD, usd } from '../../lib/market';
 import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
 import { bandWidth, DEFAULT_EXPOSURE, MIN_EXPOSURE, protectSize, payoutRows } from '../../lib/protect';
@@ -113,14 +114,26 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
     if (!client) return;
     const q = res.quote;
     const total = BigInt(res.totalMicros);
-    await finish(`Buy ${n} ${SIDE_CHIP[side]} @ ${usd(Number(q.unitPriceMicros) / 1e6, 3)}`, () => client.writeContract({
-      address: market.address,
-      abi: MARKET_ABI,
-      functionName: 'fill',
-      args: [{
-        side: SIDE_INDEX[q.side], maxUnits: BigInt(q.maxUnits), unitPriceMicros: BigInt(q.unitPriceMicros),
-        validUntil: BigInt(q.validUntil), nonce: BigInt(q.nonce), taker: q.taker,
-      }, q.signature, BigInt(q.maxUnits), total],
+    // The tuple is exactly what the maker signed. A book quote can be larger than the order, so fill the
+    // size asked for, never the quote's maxUnits (the total was priced for n claims).
+    const terms = {
+      side: SIDE_INDEX[q.side], maxUnits: BigInt(q.maxUnits), unitPriceMicros: BigInt(q.unitPriceMicros),
+      validUntil: BigInt(q.validUntil), nonce: BigInt(q.nonce), taker: q.taker,
+    };
+    const label = `Buy ${n} ${SIDE_CHIP[side]} @ ${usd(Number(q.unitPriceMicros) / 1e6, 3)}`;
+    if (market.version === 2) {
+      // v2: the fill pays and takes claims from the quote's own maker, so it must be named.
+      if (!q.maker) { await tx.run('Get quote', () => Promise.reject(new Error('quote has no maker'))); return; }
+      const maker = q.maker;
+      await finish(label, () => client.writeContract({
+        address: market.address, abi: MARKET_ABI_V2, functionName: 'fill',
+        args: [{ ...terms, maker }, q.signature, BigInt(n), total],
+      }));
+      return;
+    }
+    await finish(label, () => client.writeContract({
+      address: market.address, abi: MARKET_ABI, functionName: 'fill',
+      args: [terms, q.signature, BigInt(n), total],
     }));
   }
 
@@ -270,6 +283,9 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
                 <div className="protect-sum">
                   <p>You pay about <b className="num">{usd(protectCost)}</b> now (includes the ~{SPREAD * 100}% <Hint term="spread">spread</Hint>).</p>
                   <p>The <Hint term="maxLoss">most you can lose</Hint> is <b className="num">{usd(protectCost)}</b>.</p>
+                  {market.version === 2 && live?.res.quote.maker && (
+                    <p>Quoted by <a className="link num" href={accountUrl(live.res.quote.maker)} target="_blank" rel="noreferrer">{shortId(live.res.quote.maker)}</a> (market maker).</p>
+                  )}
                 </div>
                 <table className="tbl num protect-tbl">
                   <thead><tr><th>If the final {what} is…</th><th>you receive</th></tr></thead>
