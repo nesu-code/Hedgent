@@ -67,6 +67,39 @@ HEDGER_PRIVATE_KEY=<your ECDSA private key> \  # variable name is historical; it
 The seller's totals are public at `GET /v1/books` (`indexDataSales`: distinct buyers, count, total, and each
 sale's payer account, amount, transaction id, HashScan link and consensus timestamp).
 
+## Buy a hedge plan (optional paid service)
+
+The Hedgent Hedge Advisor turns your cost or asset exposures into a concrete plan on Hedgent markets.
+`POST /v1/advise` is sold over x402 (same terms and rules as the snapshot above) only when the operator set
+`ADVISOR_PAYEE_ID` and `ADVISOR_PRICE_MICROS`; otherwise `503 advisor_disabled`.
+
+Request body (max 5 exposures, unknown keys rejected, sent identically on every call):
+
+```json
+{ "exposures": [ { "id": "gpu-bill", "label": "Monthly GPU bill", "valueUsd": 2000, "hurtsWhen": "up", "hedgeRatioPct": 50, "kind": "gpu" } ] }
+```
+
+Flow: `POST` the body with no payment, read the `402` (`payTo`, `amount`), sign exactly those terms, `POST` the
+same body with `payment-signature`. The `200` body is
+`{ advice: [{ exposureId, market, side, claims, indicativePricePerClaimMicros, indicativeCostMicros,
+maxPayoutMicros, coverage, scenario, rationale }], validForSeconds, issuedAt, notAdvice }`.
+
+- Sizing, prices and the scenario are computed deterministically from the open market, its latest anchored index
+  and the maker's spread. The model only writes the one-line `rationale`, and a template is served if the model
+  is unavailable. `scenario` is labeled `Simulation, not a result`. `market` is `null` when no open market of
+  that `kind` has an index yet (then `claims` is 0, and the plan fee is still charged).
+- The plan is indicative and not signed. To trade it, call `POST /v1/quotes` for the market and side, then fill.
+- The payer is the account the facilitator verifies, never a field you send. One purchase per (request, payer):
+  repeating the same request with the same payment returns the stored plan with no second debit; a different
+  payment for the same request is `409`. Limit: 10 requests per minute per payer (`429`).
+- Reference buyer: `pnpm --filter @hedgent/server advise:buy <exposures.json>`
+  (`apps/server/src/examples/agent-buy-advice.ts`), with `HEDGENT_API`, `ADVISOR_PAYEE_ID`,
+  `ADVISOR_PRICE_MICROS`, `AGENT_ACCOUNT_ID`, `AGENT_PRIVATE_KEY`. It saves the signed bytes before the first
+  paid request and reuses them on reruns.
+
+Sales appear in `GET /v1/books` under `adviceSales`. Revenue only counts when a buyer other than the builder pays:
+the ledger excludes the seller account itself but cannot tell whether another account is also the builder's.
+
 ## 3. Quote and trade with your own key
 
 `POST /v1/quotes` with `{ market, side, units, taker }` returns a maker-signed quote bound to your address

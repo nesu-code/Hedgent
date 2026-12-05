@@ -102,6 +102,31 @@ anchored snapshot, then pins `market hedge` to that round. With
 FULFILLED purchase as `dataPurchase` on each hedge run. Unit tests cover this
 with mocks only; a live testnet purchase has not been run yet.
 
+## Hedge Advisor (`POST /v1/advise`)
+
+A service agent that sells a hedge plan over x402 (`payments/advisor.ts`, plan math in `advisor/plan.ts`).
+Enabled only when `ADVISOR_PAYEE_ID` and `ADVISOR_PRICE_MICROS` are both set (with `HEDGENT_PUBLIC_ORIGIN`);
+a partial group is a boot error. `ADVISOR_MODEL` is optional; when set the selected provider key is required.
+
+- Open-mode semantics like `SNAPSHOT_OPEN`: the payer is the facilitator-verified account, every request
+  (replays included) is verified, and one purchase exists per `(sha256 of the validated request, payer)`
+  (`payments` kind `advice`, `resource_id = <hash>:<payer>`). The tx id is unique, so a payment cannot be reused
+  for another request or payer (`409`). Limit: 10 requests per minute per verified payer.
+- The body is validated (max 8 KiB, 1 to 5 exposures, unknown keys rejected) before any 402 is issued.
+- After the transfer is confirmed on the Mirror Node, the plan is computed from `targetUnits`, `fairMicros`/
+  `askMicros` and the runway `scenario`. The model (one call, `reasoning_effort: low`, sees only numbers and
+  enums, never labels or ids) writes the rationales; invalid or failed output serves the template, so a paid
+  call never fails on the model. The delivered body is stored in `advice_results` in the same transaction that
+  marks the sale FULFILLED, and replays return it byte for byte.
+- Quotes are not signed here; they are taker-bound and come from `POST /v1/quotes`.
+- Ledger: `adviceSales` in `/v1/books`. Token usage is recorded when the provider reports it for the sale; the
+  USDC cost of those tokens is not known, so it is shown as "model cost not metered by the provider".
+  Revenue only counts when a buyer other than the builder pays.
+- Known limits: concurrent identical first requests may each call the model once (only one body is stored; the
+  other call's tokens are unrecorded). Tokens of a failed model call are not recorded.
+- Buyer: `pnpm --filter @hedgent/server advise:buy <exposures.json>` (`payments/advice-buyer.ts`).
+- Unit tests use mocks only; no live testnet payment or LLM call has been run.
+
 `GET /v1/books` is the seller ledger: FULFILLED snapshot revenue payable to
 the configured seller, plus CONFIRMED-or-later inference costs debited by the
 same account (consensus timestamp required). It is labeled

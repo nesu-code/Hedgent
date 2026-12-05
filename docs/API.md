@@ -131,9 +131,20 @@ USDC balance and claims across all markets. Before settlement the value is the m
   (x402 payment → model decision anchored on HCS → fill → redemption → net bill).
 - `GET /v1/index/snapshots/:round`: the packaged index snapshot, sold over x402 (only when snapshot sales are
   configured). See [`AGENTS.md`](./AGENTS.md) for the payment flow.
-- `GET /v1/books`: service ledger (only when snapshot sales are configured). `indexDataSales` lists snapshot
-  sales from payers other than the seller: distinct buyers, count, total micros, and per sale the payer
-  account, amount, transaction id, HashScan link and consensus timestamp.
+- `POST /v1/advise`: the paid Hedge Advisor (only when `ADVISOR_PAYEE_ID` and `ADVISOR_PRICE_MICROS` are set).
+  Body `{ "exposures": [...] }` (1 to 5, strict, same fields as the exposure profile). Unsigned: `402` with the
+  x402 terms. Signed: `200 { advice, validForSeconds, issuedAt, notAdvice }`, where each advice item has
+  `exposureId`, `market` (`{address, seriesId, status}` or `null`), `side`, `claims`,
+  `indicativePricePerClaimMicros`, `indicativeCostMicros`, `maxPayoutMicros`, `coverage`, `scenario`
+  (`Simulation, not a result`) and a one-line `rationale`. Errors: `400 invalid_request`, `413 body_too_large`,
+  `402 payment_verification_failed`, `409 payment_conflict`, `429 rate_limited`, `202 settlement_unconfirmed`.
+  See [`AGENTS.md`](./AGENTS.md#buy-a-hedge-plan-optional-paid-service).
+- `GET /v1/books`: service ledger (when snapshot sales or the advisor are configured). `indexDataSales` lists
+  snapshot sales from payers other than the seller: distinct buyers, count, total micros, and per sale the payer
+  account, amount, transaction id, HashScan link and consensus timestamp. `adviceSales` does the same for
+  hedge plans and adds per-sale model token usage and `modelUsage` (`costMicros: null`, "model cost not metered
+  by the provider"). `netMeasured` is independent sales revenue minus confirmed inference payments only; it
+  excludes unmetered model usage, HBAR fees and builder funding.
 
 Building your own agent? Start with [`AGENTS.md`](./AGENTS.md).
 
