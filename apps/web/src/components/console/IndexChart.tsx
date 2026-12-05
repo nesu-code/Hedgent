@@ -3,6 +3,7 @@ import {
   AreaSeries,
   createChart,
   createSeriesMarkers,
+  type AutoscaleInfo,
   type IChartApi,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
@@ -94,28 +95,45 @@ export default function IndexChart({ points, lowerE6, upperE6 }: {
           }]
         : []
     );
-    if (lowerE6) {
-      series.createPriceLine({
-        price: Number(lowerE6) / E6,
-        color: 'rgba(255,255,255,0.3)',
-        lineWidth: 1,
-        lineStyle: 2,
-        axisLabelVisible: true,
-        title: 'LOWER',
-      });
-    }
-    if (upperE6) {
-      series.createPriceLine({
-        price: Number(upperE6) / E6,
-        color: 'rgba(224,101,58,0.5)',
-        lineWidth: 1,
-        lineStyle: 2,
-        axisLabelVisible: true,
-        title: 'UPPER',
-      });
-    }
     chart.timeScale().fitContent();
-  }, [points, lowerE6, upperE6]);
+  }, [points]);
+
+  // Settlement band reference lines. Removed on change so they never stack.
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    const band = [
+      { e6: lowerE6, title: 'LOWER', color: 'rgba(255,255,255,0.3)' },
+      { e6: upperE6, title: 'UPPER', color: 'rgba(224,101,58,0.5)' },
+    ];
+    const lines = band
+      .filter((b): b is typeof b & { e6: string } => !!b.e6)
+      .map((b) => series.createPriceLine({
+        price: Number(b.e6) / E6,
+        color: b.color,
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title: b.title,
+      }));
+    // Keep the whole band on screen so the index reads relative to its settlement range.
+    const lo = lowerE6 ? Number(lowerE6) / E6 : null;
+    const hi = upperE6 ? Number(upperE6) / E6 : null;
+    series.applyOptions({
+      autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
+        const info = base();
+        if (!info?.priceRange || lo === null || hi === null) return info;
+        return {
+          ...info,
+          priceRange: {
+            minValue: Math.min(info.priceRange.minValue, lo),
+            maxValue: Math.max(info.priceRange.maxValue, hi),
+          },
+        };
+      },
+    });
+    return () => lines.forEach((line) => series.removePriceLine(line));
+  }, [lowerE6, upperE6]);
 
   return (
     <div

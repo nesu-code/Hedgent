@@ -7,10 +7,11 @@ import MarketCard from '../components/console/MarketCard';
 import PositionPreview from '../components/console/PositionPreview';
 import SettlementCard from '../components/console/SettlementCard';
 import { useResource } from '../hooks/useResource';
-import type { Books, Evidence, IndexHistory, IndexSnapshot, Proof } from '../lib/api';
+import type { Books, Evidence, IndexHistory, IndexPoint, IndexSnapshot, Proof } from '../lib/api';
 import './dashboard.css';
 
 const CLOCK_TICK_MS = 30_000;
+const NO_POINTS: IndexPoint[] = [];
 
 function useNowSeconds(): number {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -55,7 +56,7 @@ export default function Dashboard() {
           index={index.data}
           status={index.status}
           evidence={evidence.data}
-          history={history.data?.points ?? []}
+          history={history.data?.points ?? NO_POINTS}
           hcsTopicUrl={proof.data?.index.hcsTopicUrl ?? null}
         />
         <div className="term-sidecol">
