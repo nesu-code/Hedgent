@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import AppShell from '../components/app/AppShell';
+import { ToastProvider } from '../components/app/Toasts';
 import BottomTabs from '../components/trade/BottomTabs';
 import MarketChart from '../components/trade/MarketChart';
 import MarketHeader from '../components/trade/MarketHeader';
@@ -39,7 +40,7 @@ function ordered(markets: Market[]): Market[] {
   return [...open, ...markets.filter((m) => m.status !== 'open')];
 }
 
-export default function Trade() {
+function TradeApp() {
   const wallet = useWallet();
   const now = useNow();
   const [revision, refresh] = useRevision(REFRESH_MS);
@@ -56,38 +57,53 @@ export default function Trade() {
 
   return (
     <div className="px">
-      <header className="px-top">
-        <Link to="/" className="px-logo">Hedgent</Link>
-        <nav className="px-nav" aria-label="App">
-          <Link to="/app" className="is-active">Trade</Link>
-          <Link to="/console">Agent proof</Link>
-          <a href="https://github.com/nesu-code/Hedgent/blob/main/docs/API.md" target="_blank" rel="noreferrer">API</a>
-        </nav>
-        <span className="px-net">Hedera testnet</span>
-        <WalletButton wallet={wallet} usdcMicros={positions.data?.usdcMicros} />
-      </header>
-      {wallet.error && <p role="alert" className="px-banner">{wallet.error}</p>}
+      <AppShell active="/app" markets={markets.data?.markets} right={<WalletButton wallet={wallet} usdcMicros={positions.data?.usdcMicros} />} />
+      {wallet.error && <p role="alert" className="banner gut">{wallet.error}</p>}
 
       {!market ? (
-        <main className="px-empty px-loading">{markets.status === 'loading' ? 'Loading markets…' : markets.status === 'error' ? 'Could not reach the Hedgent API.' : 'No markets listed yet.'}</main>
+        <main className="gut max page">
+          {markets.status === 'loading' ? (
+            <>
+              <div className="t-frame" style={{ height: 76 }}><span className="skel block" aria-label="Loading markets" /></div>
+              <div className="perps">
+                <div className="t-frame chart-box"><span className="skel block" /></div>
+                <div className="t-frame" style={{ height: 520 }}><span className="skel block" /></div>
+              </div>
+            </>
+          ) : (
+            <section className={`t-frame empty${markets.status === 'error' ? ' err' : ''}`} style={{ padding: '72px 20px' }}>
+              <b>{markets.status === 'error' ? 'Could not reach the Hedgent API' : 'No markets listed yet'}</b>
+              <span>{markets.status === 'error' ? 'Check that the server is running, then retry.' : 'Markets appear here once the operator lists one.'}</span>
+              <button type="button" className="t-btn acc" onClick={refresh}>Retry</button>
+            </section>
+          )}
+        </main>
       ) : (
-        <main className="px-main">
+        <main className="gut max page">
           <MarketHeader markets={list} market={market} onSelect={setSelected} now={now} />
-          <section className="px-chart" aria-label="Price chart">
-            <MarketChart market={market} history={history.data?.points ?? NO_POINTS} trades={trades.data?.trades ?? NO_TRADES} now={now} />
-          </section>
-          <OrderPanel market={market} wallet={wallet} position={position} usdcMicros={positions.data?.usdcMicros} onDone={refresh} />
-          <BottomTabs
-            market={market}
-            markets={list}
-            positions={positions.data}
-            trades={trades.data?.trades ?? NO_TRADES}
-            connected={!!wallet.account}
-            onSelect={setSelected}
-            now={now}
-          />
+          <div className="perps">
+            <div className="col">
+              <MarketChart market={market} history={history.data?.points ?? NO_POINTS} trades={trades.data?.trades ?? NO_TRADES} now={now} loading={history.status === 'loading'} />
+              <BottomTabs
+                market={market}
+                markets={list}
+                positions={positions.data}
+                trades={trades.data?.trades ?? NO_TRADES}
+                tradesLoading={trades.status === 'loading'}
+                positionsLoading={positions.status === 'loading'}
+                connected={!!wallet.account}
+                onSelect={setSelected}
+                now={now}
+              />
+            </div>
+            <OrderPanel market={market} wallet={wallet} position={position} usdcMicros={positions.data?.usdcMicros} onDone={refresh} />
+          </div>
         </main>
       )}
     </div>
   );
+}
+
+export default function Trade() {
+  return <ToastProvider><TradeApp /></ToastProvider>;
 }

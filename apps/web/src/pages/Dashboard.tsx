@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import AppShell from '../components/app/AppShell';
 import HedgeRunsCard from '../components/console/HedgeRunsCard';
 import IndexCard from '../components/console/IndexCard';
 import LedgerCard from '../components/console/LedgerCard';
@@ -7,7 +7,7 @@ import MarketCard from '../components/console/MarketCard';
 import PositionPreview from '../components/console/PositionPreview';
 import SettlementCard from '../components/console/SettlementCard';
 import { useResource } from '../hooks/useResource';
-import type { Books, Evidence, IndexHistory, IndexPoint, IndexSnapshot, Proof } from '../lib/api';
+import type { Books, Evidence, IndexHistory, IndexPoint, IndexSnapshot, Market, Proof } from '../lib/api';
 import './dashboard.css';
 
 const CLOCK_TICK_MS = 30_000;
@@ -37,19 +37,20 @@ export default function Dashboard() {
   const history = useResource<IndexHistory>(seriesUrl('/v1/index/history', seriesId), revision);
   const proof = useResource<Proof>(seriesUrl('/v1/proof', seriesId), revision);
   const books = useResource<Books>('/v1/books', revision);
+  const markets = useResource<{ markets: Market[] }>('/v1/markets', revision);
   const manifest = index.data?.manifest ?? null;
 
   return (
-    <main className="term">
-      <header className="term-topbar">
-        <Link to="/" className="term-logo">Hedgent</Link>
-        <span className="term-topbar-label">Market console</span>
+    <div className="px">
+      <AppShell active="/console" markets={markets.data?.markets} />
+      <main className="term gut max">
+      <div className="term-bar">
+        <h1>Agent proof console</h1>
         <div className="term-topbar-right">
-          {seriesId && <span className="term-badge">{seriesId} · {index.data?.mode === 'live' ? 'LIVE' : 'REPLAY'}</span>}
-          <span className="term-badge term-badge--net">Hedera testnet</span>
-          <button type="button" className="term-btn" onClick={() => setRevision((v) => v + 1)}>Refresh</button>
+          {seriesId && <span className="chip acc">{seriesId} · {index.data?.mode === 'live' ? 'LIVE' : 'REPLAY'}</span>}
+          <button type="button" className="t-btn sm" onClick={() => setRevision((v) => v + 1)}>Refresh</button>
         </div>
-      </header>
+      </div>
 
       <div className="term-grid">
         <IndexCard
@@ -67,6 +68,7 @@ export default function Dashboard() {
         <HedgeRunsCard proof={proof.data} proofStatus={proof.status} indexStatus={index.status} hasSeries={!!seriesId} />
         <LedgerCard books={books.data} status={books.status} />
       </div>
-    </main>
+      </main>
+    </div>
   );
 }

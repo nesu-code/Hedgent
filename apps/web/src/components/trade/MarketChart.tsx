@@ -3,7 +3,7 @@ import { createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimes
 import type { IndexPoint, Market, Trade } from '../../lib/api';
 import { formatMicros, longPayoutUsd } from '../../lib/format';
 
-const COLORS = { long: '#3fcf8e', short: '#f2685b' };
+const COLORS = { long: '#34d399', short: '#f8607a' };
 
 type Point = { time: UTCTimestamp; value: number };
 
@@ -20,11 +20,12 @@ function series(points: Point[]): Point[] {
  * The last fair value is extended to `now` (or settlement) so a sparse index
  * still reads as a line.
  */
-export default function MarketChart({ market, history, trades, now }: {
+export default function MarketChart({ market, history, trades, now, loading = false }: {
   market: Market;
   history: IndexPoint[];
   trades: Trade[];
   now: number;
+  loading?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const refs = useRef<{ chart: IChartApi; lines: ISeriesApi<'Line'>[] } | null>(null);
@@ -34,10 +35,10 @@ export default function MarketChart({ market, history, trades, now }: {
     if (!host) return;
     const chart = createChart(host, {
       autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: '#a4a4a4', fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 10, attributionLogo: false },
-      grid: { vertLines: { color: 'rgba(255,255,255,0.05)' }, horzLines: { color: 'rgba(255,255,255,0.05)' } },
-      rightPriceScale: { borderColor: 'rgba(255,255,255,0.15)', scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: 'rgba(255,255,255,0.15)', timeVisible: true, secondsVisible: false },
+      layout: { background: { color: 'transparent' }, textColor: '#8a8f98', fontFamily: "'Geist', 'Helvetica Neue', sans-serif", fontSize: 11, attributionLogo: false },
+      grid: { vertLines: { color: '#1b1c20' }, horzLines: { color: '#1b1c20' } },
+      rightPriceScale: { borderColor: '#2a2c31', scaleMargins: { top: 0.1, bottom: 0.1 } },
+      timeScale: { borderColor: '#2a2c31', timeVisible: true, secondsVisible: false },
       localization: { priceFormatter: (v: number) => `$${v.toFixed(3)}` },
     });
     const line = (color: string, title: string, dots = false) => chart.addSeries(LineSeries, {
@@ -80,14 +81,23 @@ export default function MarketChart({ market, history, trades, now }: {
 
   const latest = history[history.length - 1];
   return (
-    <div className="trade-chart">
-      <div className="term-chart-legend">
-        <span className="term-chart-key term-chart-key--long">LONG</span>
-        <span className="term-chart-key term-chart-key--short">SHORT</span>
-        <span className="term-dim">lines = fair value · dots = fills on chain</span>
-        {latest && <span className="term-dim">index {formatMicros(latest.indexE6)} · {history.length} anchored readings · {trades.length} fills</span>}
+    <section className="t-frame" aria-label="Price chart">
+      <div className="fh">
+        <h2>Fair value &amp; fills</h2>
+        <div className="chart-legend num">
+          <span className="up"><i />LONG</span>
+          <span className="down"><i />SHORT</span>
+          <span className="dim">lines fair value · dots fills</span>
+        </div>
       </div>
-      <div ref={hostRef} className="trade-chart-host" role="img" aria-label={`LONG and SHORT claim prices over time, ${trades.length} fills`} />
-    </div>
+      <div className="chart-box">
+        {loading && !history.length && <span className="skel block" aria-label="Loading chart" />}
+        <div ref={hostRef} className="chart-host" role="img" aria-label={`LONG and SHORT claim prices over time, ${trades.length} fills`} />
+        {!loading && !history.length && <p className="chart-empty">No anchored index readings yet for this market.</p>}
+      </div>
+      <div className="chart-foot num muted">
+        {latest ? `Index ${formatMicros(latest.indexE6)} · ${history.length} anchored readings · ${trades.length} fills` : 'Waiting for the first anchored reading'}
+      </div>
+    </section>
   );
 }
