@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @hedgent/web --filter @hedgent/server run dev",
+    "build": "pnpm --filter @hedgent/web build && pnpm --filter @hedgent/server build",
+    "typecheck": "pnpm -r typecheck",
+    "start": "pnpm --filter @hedgent/server start"
+  }
+}
