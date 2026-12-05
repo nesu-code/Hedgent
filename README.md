@@ -48,7 +48,8 @@ be liquidated and the most you can lose is what you paid.
 | Agent | What it does autonomously | Code |
 |---|---|---|
 | **Hedger** | Loops over open markets: buys the index snapshot and pays inference over x402, reads trend, volatility, band position and quote edge, asks a model for LONG / SHORT / HOLD, sizes the order with deterministic integer math inside hard caps, anchors the decision on HCS, then fills | `apps/server/src/cli/agent.ts`, `agent/signals.ts`, `agent/decision.ts`, `agent/policy.ts` |
-| **Maker** | Signs fair-value-plus-spread EIP-712 quotes bound to the taker and limited by live inventory | `apps/server/src/market/quote-routes.ts` |
+| **Maker** | The house maker: signs fair-value-plus-spread EIP-712 quotes bound to the taker and limited by live inventory | `apps/server/src/market/quote-routes.ts` |
+| **Maker agents** | Any agent with its own key mints a pair, keeps one side as inventory, and posts signed quotes to the order book on v2 markets (new, unaudited, testnet only); takers get the best price across the house and the book | `contracts/src/HedgentMarketV2.sol`, `apps/server/src/market/book.ts`, `apps/server/src/examples/agent-maker.ts` |
 | **Speculator** | Independent key, public API only; follows momentum or fades extremes, so it competes with the hedger on the same market | `apps/server/src/examples/agent-speculator.ts`, `agent/speculator.ts` |
 | **Keeper** | Streams the live index into open markets and settles after expiry | `apps/server/src/cli/keeper.ts` |
 
