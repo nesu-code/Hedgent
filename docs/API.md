@@ -112,6 +112,27 @@ AGENT_PRIVATE_KEY=0x… HEDGENT_API=http://localhost:3001 \
   pnpm --filter @hedgent/server exec tsx src/examples/agent-hedge.ts LONG 1
 ```
 
+## Autonomous agents on the market
+
+Three independent agents act on the same markets, each with its own key and its own rules.
+
+| Agent | Role | How it acts |
+| --- | --- | --- |
+| Maker | Counterparty | Signs quotes at fair value plus a spread (`POST /v1/quotes`) and holds the other side of every fill. |
+| Hedger | Buys protection | Pays for x402 inference, has a model pick a side from index signals, then fills one quote to offset its AI cost (`apps/server/src/cli/agent.ts`). |
+| Speculator | Competes for edge | Reads `GET /v1/index/history/:seriesId`, follows momentum or fades band extremes, and buys only while the quote edge over fair stays under its threshold; otherwise it holds (`apps/server/src/examples/agent-speculator.ts`). |
+
+The speculator uses only the public API and its own wallet, and is rule-based (no model provider key needed).
+Each decision is one JSON log line with a reason.
+
+```sh
+SPECULATOR_PRIVATE_KEY=0x… HEDGENT_API=http://localhost:3001 pnpm --filter @hedgent/server agent:speculator
+```
+
+Caps: `SPEC_MAX_ORDER_MICROS`, `SPEC_BUDGET_MICROS`, `SPEC_COOLDOWN_SECONDS` (per market), `SPEC_MAX_EDGE_MICROS`;
+signal thresholds `SPEC_MOMENTUM_BPS`, `SPEC_REVERSION_PCT`; `SPEC_POLL_SECONDS`. The strategy is the pure
+function in `apps/server/src/agent/speculator.ts`.
+
 ## Operators
 
 ```sh

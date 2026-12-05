@@ -58,7 +58,8 @@ Run `pnpm install --frozen-lockfile` from the repository root.
 contracts/        HedgentMarket — HTS-backed single-series LONG/SHORT market
 apps/server/      Hono API: markets, maker quotes, positions, benchmark index,
                   HCS anchors, x402 inference, proof; operator CLIs (market:create,
-                  keeper, hedge agent), sim:e2e
+                  keeper, hedge agent), sim:e2e; examples/ has external agents
+                  (hedger, competing speculator: pnpm agent:speculator)
 apps/web/         landing (/), trading app with wallet connect (/app),
                   agent proof console (/console)
 packages/shared/  shared constants
