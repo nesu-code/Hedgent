@@ -8,7 +8,8 @@ import { HEDERA_TESTNET_CHAIN_ID, PRODUCT_NAME } from '@hedgent/shared';
 import { resolveDbPath, resolveInferenceConfig } from './config.js';
 import { openState } from './state/db.js';
 import { registerInferenceRoutes } from './payments/inference.js';
-import type { DatabaseSync } from 'node:sqlite';
+import { registerBenchmarkRoutes } from './benchmark/routes.js';
+import { initBenchmarkStore } from './benchmark/store.js';
 
 // Resolves to apps/web/dist in both dev (src/) and built (dist/) layouts,
 // because esbuild output sits at apps/server/dist/index.js, one level from src/index.ts.
@@ -22,15 +23,17 @@ app.get('/healthz', (c) =>
   c.json({ status: 'ok', app: PRODUCT_NAME, chainId: HEDERA_TESTNET_CHAIN_ID })
 );
 
-// Paid inference: registered before the /v1 fallback. Disabled routes answer
-// an explicit 503 when no runtime credentials are configured; a partial
-// configuration refuses to boot at all.
+// Paid inference + read-only public index: registered before the /v1
+// fallback. The state DB opens unconditionally (default local data/, already
+// gitignored) so read routes never depend on payment or HCS credentials.
+// Inference answers an explicit 503 when unconfigured; a partial inference
+// configuration refuses to boot at all. The server never calls HCS or any
+// write path on request.
 const inferenceConfig = resolveInferenceConfig(process.env);
-let stateDb: DatabaseSync | null = null;
-if (inferenceConfig) {
-  stateDb = openState(resolveDbPath(process.env));
-}
-registerInferenceRoutes(app, stateDb, inferenceConfig);
+const stateDb = openState(resolveDbPath(process.env));
+initBenchmarkStore(stateDb);
+registerInferenceRoutes(app, inferenceConfig ? stateDb : null, inferenceConfig);
+registerBenchmarkRoutes(app, stateDb);
 app.get('/v1/*', (c) => c.json({ error: 'Not found' }, 404));
 app.get('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 

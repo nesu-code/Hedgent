@@ -1,0 +1,300 @@
+/**
+ * Typed canonical benchmark snapshots.
+ *
+ * The index blends an LLM token-cost observation with a GPU hourly-cost
+ * observation at fixed 60/40 weights:
+ *
+ *   llm        = inputRateMicros * 1000 + outputRateMicros * 500   (micro USD)
+ *   gpu        = gpuHourlyMicros                                    (micro USD)
+ *   indexE6    = floor( 1e8 * (60*llm*gpuBase + 40*gpu*llmBase)
+ *                       / (100 * llmBase * gpuBase) )
+ *
+ * Rates are quoted in micro USD per million tokens and micro USD per GPU
+ * hour. The 1e6 token divisor cancels in the ratio, so the blend is computed
+ * directly on the 1000-input/500-output weighted cost. Integer division
+ * floors exactly once, at the final step.
+ *
+ * Snapshots are immutable bytes: there is no signing and no mutability. The
+ * `live`/`replay` mode refers only to who supplies the observation — a
+ * documented operator-recorded source reading (`retrieval: 'operator-recorded'`),
+ * never an automated scrape. Baseline manifest numbers are static series
+ * configuration and are never presented as live data.
+ */
+import { keccak256, stringToHex } from 'viem';
+
+export type BenchmarkMode = 'live' | 'replay';
+
+export interface BenchmarkManifest {
+  v: 1;
+  seriesId: string;
+  mode: BenchmarkMode;
+  modelSku: string;
+  llmSource: string;
+  gpuSku: string;
+  gpuSource: string;
+  inputTokens: 1000;
+  outputTokens: 500;
+  baselineInputRateMicros: string;
+  baselineOutputRateMicros: string;
+  baselineGpuHourlyMicros: string;
+  expiry: number;
+  observationWindowSeconds: number;
+  maxAgeSeconds: number;
+  lowerE6: string;
+  upperE6: string;
+}
+
+export interface IndexObservation {
+  observedAt: number;
+  sourceObservedAt: number;
+  inputRateMicros: string;
+  outputRateMicros: string;
+  gpuHourlyMicros: string;
+}
+
+export interface BenchmarkSnapshot {
+  v: 1;
+  seriesId: string;
+  mode: BenchmarkMode;
+  manifestHash: `0x${string}`;
+  evidenceHash: `0x${string}`;
+  observedAt: number;
+  sourceObservedAt: number;
+  indexE6: string;
+  canonicalSnapshot: string;
+}
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const INT_RE = /^(0|[1-9]\d{0,17})$/; // canonical non-negative integer, <= 18 digits
+const POSITIVE_INT_RE = /^[1-9]\d{0,17}$/;
+const MAX_WINDOW_SECONDS = 86_400;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function expectKeys(value: Record<string, unknown>, keys: readonly string[]): void {
+  const unknown = Object.keys(value).filter((k) => !keys.includes(k));
+  if (unknown.length > 0) throw new TypeError(`unexpected keys: ${unknown.join(',')}`);
+  for (const key of keys) {
+    if (!(key in value)) throw new TypeError(`missing key: ${key}`);
+  }
+}
+
+function intString(value: unknown, name: string, positive: boolean): string {
+  if (typeof value !== 'string' || !(positive ? POSITIVE_INT_RE : INT_RE).test(value)) {
+    throw new TypeError(`${name} must be a canonical ${positive ? 'positive' : 'non-negative'} integer string`);
+  }
+  return value;
+}
+
+function unixSeconds(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throw new TypeError(`${name} must be a positive safe-integer unix timestamp`);
+  }
+  return value;
+}
+
+function httpsUrl(value: unknown, name: string): string {
+  if (typeof value !== 'string') throw new TypeError(`${name} must be an https URL`);
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new TypeError(`${name} must be an https URL`);
+  }
+  if (parsed.protocol !== 'https:') throw new TypeError(`${name} must be an https URL`);
+  return value;
+}
+
+function boundedSku(value: unknown, name: string): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 128) {
+    throw new TypeError(`${name} must be a non-empty string of at most 128 characters`);
+  }
+  return value;
+}
+
+function windowSeconds(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || value > MAX_WINDOW_SECONDS) {
+    throw new TypeError(`${name} must be a positive integer up to ${MAX_WINDOW_SECONDS} seconds`);
+  }
+  return value;
+}
+
+const MANIFEST_KEYS = [
+  'v', 'seriesId', 'mode', 'modelSku', 'llmSource', 'gpuSku', 'gpuSource',
+  'inputTokens', 'outputTokens', 'baselineInputRateMicros', 'baselineOutputRateMicros',
+  'baselineGpuHourlyMicros', 'expiry', 'observationWindowSeconds', 'maxAgeSeconds',
+  'lowerE6', 'upperE6',
+] as const;
+
+export function parseManifest(value: unknown): BenchmarkManifest {
+  if (!isRecord(value)) throw new TypeError('manifest must be an object');
+  expectKeys(value, MANIFEST_KEYS);
+  if (value.v !== 1) throw new TypeError('manifest v must be 1');
+  if (typeof value.seriesId !== 'string' || !SLUG_RE.test(value.seriesId)) {
+    throw new TypeError('seriesId must match the slug format');
+  }
+  if (value.mode !== 'live' && value.mode !== 'replay') {
+    throw new TypeError('mode must be live or replay');
+  }
+  if (value.inputTokens !== 1000) throw new TypeError('inputTokens must be 1000');
+  if (value.outputTokens !== 500) throw new TypeError('outputTokens must be 500');
+  const expiry = unixSeconds(value.expiry, 'expiry');
+  const lowerE6 = intString(value.lowerE6, 'lowerE6', false);
+  const upperE6 = intString(value.upperE6, 'upperE6', true);
+  if (!(BigInt(upperE6) > BigInt(lowerE6))) throw new TypeError('upperE6 must exceed lowerE6');
+  return {
+    v: 1,
+    seriesId: value.seriesId,
+    mode: value.mode,
+    modelSku: boundedSku(value.modelSku, 'modelSku'),
+    llmSource: httpsUrl(value.llmSource, 'llmSource'),
+    gpuSku: boundedSku(value.gpuSku, 'gpuSku'),
+    gpuSource: httpsUrl(value.gpuSource, 'gpuSource'),
+    inputTokens: 1000,
+    outputTokens: 500,
+    baselineInputRateMicros: intString(value.baselineInputRateMicros, 'baselineInputRateMicros', true),
+    baselineOutputRateMicros: intString(value.baselineOutputRateMicros, 'baselineOutputRateMicros', true),
+    baselineGpuHourlyMicros: intString(value.baselineGpuHourlyMicros, 'baselineGpuHourlyMicros', true),
+    expiry,
+    observationWindowSeconds: windowSeconds(value.observationWindowSeconds, 'observationWindowSeconds'),
+    maxAgeSeconds: windowSeconds(value.maxAgeSeconds, 'maxAgeSeconds'),
+    lowerE6,
+    upperE6,
+  };
+}
+
+const OBSERVATION_KEYS = ['observedAt', 'sourceObservedAt', 'inputRateMicros', 'outputRateMicros', 'gpuHourlyMicros'] as const;
+
+export function parseObservation(value: unknown): IndexObservation {
+  if (!isRecord(value)) throw new TypeError('observation must be an object');
+  expectKeys(value, OBSERVATION_KEYS);
+  return {
+    observedAt: unixSeconds(value.observedAt, 'observedAt'),
+    sourceObservedAt: unixSeconds(value.sourceObservedAt, 'sourceObservedAt'),
+    inputRateMicros: intString(value.inputRateMicros, 'inputRateMicros', true),
+    outputRateMicros: intString(value.outputRateMicros, 'outputRateMicros', true),
+    gpuHourlyMicros: intString(value.gpuHourlyMicros, 'gpuHourlyMicros', true),
+  };
+}
+
+/** Deterministic canonical JSON: object keys sorted recursively, arrays in
+ * order, integers only — floats, non-finite numbers and unsupported values
+ * (undefined, bigint, functions, symbols) are rejected. */
+export function canonicalJson(value: unknown): string {
+  if (value === null) return 'null';
+  switch (typeof value) {
+    case 'boolean':
+      return value ? 'true' : 'false';
+    case 'number':
+      if (!Number.isSafeInteger(value)) throw new TypeError('canonical JSON supports safe integers only');
+      return String(value);
+    case 'string':
+      return JSON.stringify(value);
+    case 'object': {
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+      }
+      const entries = Object.keys(value as Record<string, unknown>)
+        .sort()
+        .map((key) => {
+          const item = (value as Record<string, unknown>)[key];
+          if (item === undefined) throw new TypeError('canonical JSON does not support undefined');
+          return `${JSON.stringify(key)}:${canonicalJson(item)}`;
+        });
+      return `{${entries.join(',')}}`;
+    }
+    default:
+      throw new TypeError(`canonical JSON does not support ${typeof value}`);
+  }
+}
+
+function hashCanonical(document: unknown): `0x${string}` {
+  return keccak256(stringToHex(canonicalJson(document)));
+}
+
+export function manifestDigest(m: BenchmarkManifest): `0x${string}` {
+  return hashCanonical(m);
+}
+
+function weightedLlmCost(inputRateMicros: bigint, outputRateMicros: bigint): bigint {
+  return inputRateMicros * 1000n + outputRateMicros * 500n;
+}
+
+export function computeIndexE6(manifest: BenchmarkManifest, obs: IndexObservation): string {
+  const llm = weightedLlmCost(BigInt(obs.inputRateMicros), BigInt(obs.outputRateMicros));
+  const llmBase = weightedLlmCost(BigInt(manifest.baselineInputRateMicros), BigInt(manifest.baselineOutputRateMicros));
+  const gpu = BigInt(obs.gpuHourlyMicros);
+  const gpuBase = BigInt(manifest.baselineGpuHourlyMicros);
+  const numerator = 100_000_000n * (60n * llm * gpuBase + 40n * gpu * llmBase);
+  const denominator = 100n * llmBase * gpuBase;
+  return (numerator / denominator).toString();
+}
+
+export function llmWeightedNumerator(manifest: BenchmarkManifest, obs: IndexObservation): string {
+  const llm = weightedLlmCost(BigInt(obs.inputRateMicros), BigInt(obs.outputRateMicros));
+  const llmBase = weightedLlmCost(BigInt(manifest.baselineInputRateMicros), BigInt(manifest.baselineOutputRateMicros));
+  const gpu = BigInt(obs.gpuHourlyMicros);
+  const gpuBase = BigInt(manifest.baselineGpuHourlyMicros);
+  return (60n * llm * gpuBase + 40n * gpu * llmBase).toString();
+}
+
+export function createSnapshot(manifest: BenchmarkManifest, obs: IndexObservation, now: number): BenchmarkSnapshot {
+  if (!Number.isSafeInteger(now) || now <= 0) throw new TypeError('now must be a positive safe-integer unix timestamp');
+  if (obs.observedAt > now) throw new TypeError('observedAt must not be in the future');
+  if (now - obs.observedAt > manifest.maxAgeSeconds) {
+    throw new TypeError('observation is stale relative to maxAgeSeconds');
+  }
+  if (manifest.mode === 'live') {
+    // Live means operator-recorded at observation time: the source reading and
+    // the observation must both be fresh and consistently ordered.
+    if (!(obs.sourceObservedAt <= obs.observedAt)) {
+      throw new TypeError('live mode requires sourceObservedAt <= observedAt');
+    }
+    if (now - obs.sourceObservedAt > manifest.maxAgeSeconds) {
+      throw new TypeError('live source reading is stale relative to maxAgeSeconds');
+    }
+  } else {
+    // Replay is a backtest-style run over historical source data: the source
+    // reading must strictly precede the observation, but the run itself must
+    // still be fresh relative to now.
+    if (!(obs.sourceObservedAt < obs.observedAt)) {
+      throw new TypeError('replay mode requires sourceObservedAt < observedAt');
+    }
+  }
+
+  const indexE6 = computeIndexE6(manifest, obs);
+  const evidenceDocument = {
+    v: 1,
+    seriesId: manifest.seriesId,
+    mode: manifest.mode,
+    observation: {
+      observedAt: obs.observedAt,
+      sourceObservedAt: obs.sourceObservedAt,
+      inputRateMicros: obs.inputRateMicros,
+      outputRateMicros: obs.outputRateMicros,
+      gpuHourlyMicros: obs.gpuHourlyMicros,
+    },
+    sources: {
+      llm: { url: manifest.llmSource, sku: manifest.modelSku, units: 'micro-usd-per-million-tokens' },
+      gpu: { url: manifest.gpuSource, sku: manifest.gpuSku, units: 'micro-usd-per-hour' },
+    },
+    weights: { inputTokens: manifest.inputTokens, outputTokens: manifest.outputTokens, llmPercent: 60, gpuPercent: 40 },
+    llmWeightedNumerator: llmWeightedNumerator(manifest, obs),
+    indexE6,
+    retrieval: 'operator-recorded',
+  };
+  const canonicalSnapshot = canonicalJson(evidenceDocument);
+  return {
+    v: 1,
+    seriesId: manifest.seriesId,
+    mode: manifest.mode,
+    manifestHash: manifestDigest(manifest),
+    evidenceHash: keccak256(stringToHex(canonicalSnapshot)),
+    observedAt: obs.observedAt,
+    sourceObservedAt: obs.sourceObservedAt,
+    indexE6,
+    canonicalSnapshot,
+  };
+}
