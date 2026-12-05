@@ -177,26 +177,28 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     }
   }
 
+  // The single sizing rule: proportional to the paid bill, then every cap.
+  const sizeFor = (q: VerifiedQuote, committedMicros: bigint): bigint => {
+    const remaining = budgetMicros - committedMicros;
+    return maxHedgeUnits({
+      paidMicros: payment.amountMicros,
+      riskBps,
+      orderSpendMicros: maxOrderMicros,
+      budgetRemainingMicros: remaining > 0n ? remaining : 0n,
+      walletSpendableMicros: q.takerCollateral,
+      orderUnits: maxOrderUnits,
+      quoteMaxUnits: q.quote.maxUnits,
+      availableClaims: q.makerClaims,
+      unitPriceMicros: q.quote.unitPriceMicros,
+    });
+  };
+
   // Pre-model availability: a side is only signalled as available when the
   // deterministic policy would size it above zero with current committed budget.
   const preCommitted = withBudgetLock(db, () => committedSpendMicros(db, seriesId));
-  const preRemaining = budgetMicros - preCommitted;
   const sizable = (side: 'LONG' | 'SHORT'): boolean => {
     const candidate = verified[side];
-    if (!candidate) return false;
-    return (
-      maxHedgeUnits({
-        paidMicros: payment.amountMicros,
-        riskBps,
-        orderSpendMicros: maxOrderMicros,
-        budgetRemainingMicros: preRemaining > 0n ? preRemaining : 0n,
-        walletSpendableMicros: candidate.takerCollateral,
-        orderUnits: maxOrderUnits,
-        quoteMaxUnits: candidate.quote.maxUnits,
-        availableClaims: candidate.makerClaims,
-        unitPriceMicros: candidate.quote.unitPriceMicros,
-      }) > 0n
-    );
+    return candidate !== undefined && sizeFor(candidate, preCommitted) > 0n;
   };
   const longAvailable = sizable('LONG');
   const shortAvailable = sizable('SHORT');
@@ -260,19 +262,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
 
   const unitPrice = candidate!.quote.unitPriceMicros;
   const reservation = withBudgetLock(db, () => {
-    const spent = committedSpendMicros(db, seriesId);
-    const remaining = budgetMicros - spent;
-    const units = maxHedgeUnits({
-      paidMicros: payment.amountMicros,
-      riskBps,
-      orderSpendMicros: maxOrderMicros,
-      budgetRemainingMicros: remaining > 0n ? remaining : 0n,
-      walletSpendableMicros: candidate!.takerCollateral,
-      orderUnits: maxOrderUnits,
-      quoteMaxUnits: candidate!.quote.maxUnits,
-      availableClaims: candidate!.makerClaims,
-      unitPriceMicros: unitPrice,
-    });
+    const units = sizeFor(candidate!, committedSpendMicros(db, seriesId));
     if (units <= 0n) return { units, reserved: false };
     const total = units * unitPrice;
     return { units, reserved: reserveRun(db, jobId, { units, totalMicros: total, quoteNonce: candidate!.quote.nonce.toString() }) };
@@ -307,21 +297,8 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   if (signTime >= Number(config.expiry)) reject('market expired before signing', decision!);
   const recheck = await verifyQuote(client, marketAddress, config, candidate!.quote, hedger, signTime).catch(() => null);
   if (!recheck) reject('quote no longer valid after decision anchoring', decision!);
-  const refreshed = withBudgetLock(db, () => {
-    const spent = committedSpendMicros(db, seriesId) - totalMicros; // exclude own reservation
-    const remaining = budgetMicros - spent;
-    return maxHedgeUnits({
-      paidMicros: payment.amountMicros,
-      riskBps,
-      orderSpendMicros: maxOrderMicros,
-      budgetRemainingMicros: remaining > 0n ? remaining : 0n,
-      walletSpendableMicros: recheck!.takerCollateral,
-      orderUnits: maxOrderUnits,
-      quoteMaxUnits: recheck!.quote.maxUnits,
-      availableClaims: recheck!.makerClaims,
-      unitPriceMicros: unitPrice,
-    });
-  });
+  // Exclude this run's own reservation from the committed budget.
+  const refreshed = withBudgetLock(db, () => sizeFor(recheck!, committedSpendMicros(db, seriesId) - totalMicros));
   if (refreshed !== units) reject('inputs changed after HCS anchoring; refusing to fill a different size', decision!);
 
   const tuple = {
