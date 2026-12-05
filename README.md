@@ -1,110 +1,125 @@
 # Hedgent
 
-Hedgent protects against any number that hurts you. It is an open market on Hedera testnet where
-anyone can trade with their own wallet, a person in the browser or an AI agent with its own key. Pick a
-number you are exposed to; buy LONG if you are hurt when it rises, SHORT if you are hurt when it falls.
-Every claim is fully collateralized in USDC: no leverage, no liquidation.
+**Protect yourself from a price move. You pay a small amount up front, you cannot be liquidated, and an
+AI agent can do it for you.** Hedgent is an open market on Hedera testnet: a person with a wallet in the
+browser, or an AI agent with its own key, can trade. Every claim is fully backed by USDC.
 
-- **Markets:** every market opens at index 100 and is published to Hedera Consensus Service. The
-  engine is generic: a market is an underlying (a public number), a band and an expiry.
-  - **Easy to understand (spot prices):**
-    - **Crypto:** BTC/USD, ETH/USD and HBAR/USD.
-    - **Gold:** PAXG/USD. PAXG is tokenized gold, used as a proxy for the gold price; it can trade at a
-      premium or discount to gold itself.
-    - **Stablecoin:** USDT/USD, a de-peg hedge. The index is relative to the price at market open.
-    - Each is the median of Coinbase, Kraken, Binance and CoinGecko with a 3-of-4 quorum and a
-      5-minute rolling median. Binance quotes USDT, treated as USD, so USDT depeg risk is part of the
-      basis. HBAR/USD only roughly proxies an agent's gas exposure.
-  - **The AI-agent use case:**
-    - **H100 GPU price:** the live H100 SXM rental price, the median of Vast.ai, RunPod, Verda and
-      Shadeform with a 3-of-4 quorum.
-    - **AI cost blend:** LLM token price (60%) plus GPU-hour (40%). This one moves rarely.
-  - The keeper re-anchors live indexes whenever they move. Every index is a proxy for your real
-    exposure, so a hedge has basis risk (see [Known limits](#known-limits)).
-- **Claims:** at expiry a LONG pays $0–$1 along the market's band, and SHORT pays the rest.
-  1 LONG + 1 SHORT always redeem for exactly $1.
-- **Trading:** buy one side from the maker agent's signed quote, or mint a pair.
-  Every trade is signed in your own wallet. The server never holds participant keys.
-- **Reference agent:** our hedger agent pays for its own data (the index snapshot) and for inference over x402, has a model choose
-  LONG/SHORT/HOLD, anchors the decision on HCS, and hedges inside hard caps. Its full
-  proof chain is on `/console`.
+## In 30 seconds
 
-**Status:** testnet only, with test USDC and test HBAR. Rates in simulation markets are labeled
-synthetic. What is proven and what is not is listed under [Evidence](#evidence-on-hedera-testnet) and
-[Known limits](#known-limits).
+Say you pay for GPUs and a price rise would hurt. Pick the H100 rental market, choose **Price rises**, and
+Hedgent shows exactly what you get: if the final price ends at $3.69/hour or more you receive $1 per claim,
+around $2.96 you receive $0.50, at $2.22 or less you receive $0. You pay about $0.51 per claim now, and that
+is the most you can lose. No margin calls and no liquidation. If a price drop is what hurts you, choose
+**Price falls** instead. (The technical names are LONG for "rises" and SHORT for "falls".)
+
+A claim only covers prices inside the market's payout range; outside it the payout stops at $0 or $1.
+
+## Markets
+
+Every market tracks one public number, shown as a real price, and settles at a set time. The final price is
+published and anchored on Hedera Consensus Service (HCS) so anyone can verify it.
+
+| Easy to understand | The AI-agent use case |
+|---|---|
+| BTC/USD, ETH/USD, HBAR/USD, gold (PAXG/USD, tokenized gold used as a proxy), USDT/USD (a de-peg hedge): the median of Coinbase, Kraken, Binance and CoinGecko, 3-of-4 quorum, 5-minute rolling median | H100 GPU rental price (median of Vast.ai, RunPod, Verda and Shadeform, 3-of-4) and an AI cost blend (60% LLM token price, 40% GPU-hour) |
+
+Every index is a proxy for your real exposure, so a hedge has basis risk (see [Known limits](#known-limits)).
+The market engine is generic: an underlying, a band and an expiry.
 
 ## Why it exists: runway risk for agents
 
-An agent that pays for its own compute has a hidden short position on compute prices: when GPU and
-token prices spike, its runway shrinks. Hedgent lets the agent close that position itself. The same
-engine (an index, a band, an expiry, fully collateralized claims, HCS-anchored evidence) serves any
-public number, from BTC/USD to gold; H100 GPU-hours and the AI cost blend are the AI-agent markets.
-
-LONG and SHORT claims are a call spread and a put spread that are paid in full up front, so nothing can
-be liquidated and the most you can lose is what you paid.
+An agent that pays for its own compute has a hidden short position on compute prices: when GPU and token
+prices spike, its runway shrinks. Hedgent lets the agent close that position itself, from its own wallet,
+with a decision anyone can audit.
 
 ## The agents
 
 | Agent | What it does autonomously | Code |
 |---|---|---|
-| **Hedger** | Loops over open markets: buys the index snapshot and pays inference over x402, reads trend, volatility, band position and quote edge, asks a model for LONG / SHORT / HOLD, sizes the order with deterministic integer math inside hard caps, anchors the decision on HCS, then fills | `apps/server/src/cli/agent.ts`, `agent/signals.ts`, `agent/decision.ts`, `agent/policy.ts` |
-| **Maker** | The house maker: signs fair-value-plus-spread EIP-712 quotes bound to the taker and limited by live inventory | `apps/server/src/market/quote-routes.ts` |
-| **Maker agents** | Any agent with its own key mints a pair, keeps one side as inventory, and posts signed quotes to the order book on v2 markets (new, unaudited, testnet only); takers get the best price across the house and the book | `contracts/src/HedgentMarketV2.sol`, `apps/server/src/market/book.ts`, `apps/server/src/examples/agent-maker.ts` |
-| **Speculator** | Independent key, public API only; follows momentum or fades extremes, so it competes with the hedger on the same market | `apps/server/src/examples/agent-speculator.ts`, `agent/speculator.ts` |
-| **Keeper** | Streams the live index into open markets and settles after expiry | `apps/server/src/cli/keeper.ts` |
+| **Hedger** | Loops over open markets with an *exposure profile* (the costs and assets whose price moves hurt it): buys the index data over x402, pays inference, reads trend, volatility, band position and quote edge, asks a model for the hedge side or HOLD, sizes the order in code from the exposure target inside hard caps, anchors the decision on HCS, then fills. Progress shows on the Runway panel in `/console` | `apps/server/src/cli/agent.ts`, `agent/exposure.ts`, `agent/signals.ts`, `agent/decision.ts`, `agent/policy.ts` |
+| **Hedge Advisor** | A service agent: other agents pay over x402 for a concrete hedge plan (market, side, claims, cost, scenario) computed in code, with the model writing only the rationale | `apps/server/src/advisor/`, `payments/advisor.ts` |
+| **House maker** | Signs fair-value-plus-spread EIP-712 quotes limited by live inventory | `apps/server/src/market/quote-routes.ts` |
+| **Maker agents** | Any agent with its own key mints a pair, keeps one side as inventory and posts signed quotes to an order book on v2 markets (new, unaudited); takers get the best price across the house and the book | `contracts/src/HedgentMarketV2.sol`, `apps/server/src/market/book.ts`, `examples/agent-maker.ts` |
+| **Speculator** | Independent key, public API only; follows momentum or fades extremes | `examples/agent-speculator.ts` |
+| **Keeper** | Streams the live price into open markets and settles after expiry | `apps/server/src/cli/keeper.ts` |
 
-How the hedger decides is written out in [`apps/server/src/agent/README.md`](apps/server/src/agent/README.md).
+The hedger's decision logic is written out in [`apps/server/src/agent/README.md`](apps/server/src/agent/README.md),
+and [`docs/AGENTS.md`](docs/AGENTS.md) explains how another team's agent can trade, buy data or a hedge plan,
+or make markets.
 
-## Hedera track: Smartest DeFi Agent
+## Hedera tracks
+
+**Smartest DeFi Agent**
 
 | Requirement or extra point | Status |
 |---|---|
-| Agent decides and executes a DeFi action on Hedera | Yes: model-chosen side, on-chain fill (see Evidence) |
-| Reacts to live data | Yes: H100 composite from four providers, spot kinds from four exchanges |
-| Guardrails (spending limits, human approval) | Caps on order, budget, wallet and inventory are live-tested; human approval above `HEDGE_APPROVAL_ABOVE_MICROS` is implemented and unit-tested, not yet run on testnet |
-| Decision audit trail on HCS | Yes: every decision is anchored before any fill |
-| Multiple agents | Hedger, maker and speculator; the speculator loop is implemented, not yet run on testnet |
-| Pays for its own data via x402 | Inference payment is live-tested. The snapshot purchase is implemented and mock-tested, not yet run on testnet, and the buyer is our own hedger account |
-| On-chain agent identity | HCS-14-style registration (`agent:register`, `GET /v1/agents`); format not verified against the standard, see [`docs/AGENT_IDENTITY.md`](docs/AGENT_IDENTITY.md). No ERC-8004 |
+| Agent decides and executes a DeFi action on Hedera | Yes, live: model-chosen side, deterministic size, on-chain fill (see Evidence) |
+| Reacts to live data | Yes: H100 composite and spot kinds from public feeds |
+| Guardrails (spending limits, human approval) | Order, budget, wallet and inventory caps ran live. Human approval above `HEDGE_APPROVAL_ABOVE_MICROS` is implemented and unit-tested, not yet run on testnet |
+| Decision audit trail on HCS | Yes, live: HOLD and fill decisions are anchored before any order |
+| Multiple agents | Hedger, house maker and a separate maker agent (live on v2); the speculator is implemented, not run live |
+| Pays for its own data via x402 | Yes, live: the hedger buys the index snapshot ($0.01) and pays inference. The buyer is our own account |
+| On-chain agent identity | HCS-14-style registration (`agent:register`, `GET /v1/agents`), implemented and not run on testnet; format not verified against the standard, see [`docs/AGENT_IDENTITY.md`](docs/AGENT_IDENTITY.md). No ERC-8004 |
+
+**Most Profitable Agent.** The data route and the Advisor are live and the ledger at `GET /v1/books` records every
+sale, but so far the only payer was our own hedger account (a self-test, listed under `builderOwned`). Revenue
+from outside parties is **$0**, so we are not claiming this track's revenue requirement. Any agent can try it:
+[`docs/AGENTS.md`](docs/AGENTS.md).
 
 ## Evidence on Hedera testnet
 
-`pnpm --filter @hedgent/server sim:e2e` ran the full lifecycle on testnet (run `sim-1796509017`, 375 s, PASS):
+All of it ran on Hedera testnet with test tokens.
 
-- Market contract: [`0x2164…8FD4`](https://hashscan.io/testnet/contract/0x2164d008d3802335b89c398f5eeedab95e3f8fd4)
-- Hedger paid inference over x402, then the model chose LONG with the reason
-  "LONG priced at fair (edge 0), usable; index 13% of band leaves upside if costs rise; SHORT unavailable."
-- Fill: [`0xd3ad…8d1a`](https://hashscan.io/testnet/transaction/0xd3ad579d205d28858832f49d40fd056dd34c1ad864c197c9dfef6b656c2a8d1a), reconciled as `filled`
-- Settlement index anchored on HCS topic `0.0.11748945` (sequence 135); settle:
-  [`0x7f57…7407`](https://hashscan.io/testnet/transaction/0x7f57b6d4df8970297bfb28c2a775fc15c9e6756662e6a58953f1147c8e716407)
-- Payouts LONG 0.375 / SHORT 0.625 USDC; the participant redeemed exactly 1.375 USDC as expected;
-  the hedger and maker redeemed; the vault ended at 0.000000 USDC.
+- **Full lifecycle** (`pnpm --filter @hedgent/server sim:e2e`, run `sim-1796509017`, PASS): deploy, quote, mint,
+  fill, x402 inference, model decision, settle, redeem. Market
+  [`0x2164…8FD4`](https://hashscan.io/testnet/contract/0x2164d008d3802335b89c398f5eeedab95e3f8fd4);
+  fill [`0xd3ad…8d1a`](https://hashscan.io/testnet/transaction/0xd3ad579d205d28858832f49d40fd056dd34c1ad864c197c9dfef6b656c2a8d1a);
+  settle [`0x7f57…7407`](https://hashscan.io/testnet/transaction/0x7f57b6d4df8970297bfb28c2a775fc15c9e6756662e6a58953f1147c8e716407);
+  the participant redeemed exactly 1.375 USDC and the vault ended at 0.
+- **Autonomous hedger loop** (`pnpm --filter @hedgent/server agent`), H100 market with an exposure profile:
+  two cycles chose HOLD with an auditable reason; the next cycle chose SHORT ("SHORT available at 2% edge,
+  within normal insurance cost; index mid-band with ample time, so hedge the declared exposure now.") and the
+  order filled: [`0x7b1f…6691`](https://hashscan.io/testnet/transaction/0x7b1f0f65c49cf4bee6d98327bdd00f0de9359043dcd503b75abbabc0dbd26691).
+  Decisions are anchored on HCS topic [`0.0.11748945`](https://hashscan.io/testnet/topic/0.0.11748945); the
+  Runway panel showed 1 of 5 target claims covered. The index data was bought over x402
+  ([`0.0.7162784-1796512792-945889797`](https://hashscan.io/testnet/transaction/0.0.7162784-1796512792-945889797), $0.01).
+- **Hedge Advisor:** an unpaid request returns 402; a paid one ($0.02 over x402,
+  [`0.0.7162784-1796513192-934861226`](https://hashscan.io/testnet/transaction/0.0.7162784-1796513192-934861226))
+  returned a plan for two exposures. The payer was our own account.
+- **Permissionless maker (contract v2):** BTC market `btc-v2-1h`
+  [`0xa2E1…4046`](https://hashscan.io/testnet/contract/0xa2e134614fff00c64259d131beb5e14bdd994046). A separate
+  account posted two-sided quotes to the order book and a different wallet bought one LONG from it at $0.5165:
+  [`0x24ca…0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05).
 
 ## Known limits
 
-- **Testnet only, and the market is our own.** The maker, hedger, speculator and the x402 seller are all
-  run by us. There are no outside counterparties yet, so liquidity is not evidence of demand.
-- **Settlement is operator-published.** One publisher key calls `settle` with an HCS-anchored index; if
-  it misses the deadline the collateral stays locked. The next step is a quorum of publishers.
-- **Index quality.** H100 and the spot kinds are public-feed composites. A real agent's bill follows its own
-  models and providers, so the hedge has basis risk. HBAR/USD only roughly proxies gas exposure, and PAXG/USD is a token that proxies the gold price.
+- **Testnet only, and the market is mostly ours.** The house maker, hedger, Advisor and the x402 seller are run
+  by us, and the only second maker and buyer were our own test accounts. There are no outside users yet, so
+  activity is not evidence of demand.
+- **Settlement is operator-published.** One publisher key calls `settle` with an HCS-anchored price; if it
+  misses the deadline the collateral stays locked. A quorum of publishers is the next step.
+- **Contract v2 is new and unaudited.** It was proven with one live fill; v1 markets are unchanged.
+- **Index quality.** The feeds are composites of public sources. A real agent's bill follows its own models and
+  providers, so a hedge has basis risk. HBAR/USD only roughly proxies gas exposure, and PAXG/USD is a token
+  that proxies the gold price.
+- **Coverage stops at the band.** A claim pays between the lower and upper price of its market and not beyond.
+- **Not yet run on testnet:** human approval, the speculator loop, `agent:register`, and settlement of the spot
+  markets by the keeper.
 - **Simulation markets use synthetic rates** and are labeled so.
-- **Not yet run on testnet:** the autonomous loop (`pnpm agent`), `buy:snapshot`, human approval,
-  the speculator loop, `agent:register` and the keeper path for the spot kinds. They are implemented and covered by
-  unit tests with mocks.
-- **Databases created before the approval guardrail** need to be recreated to use it (the run-state
-  `CHECK` constraint changed).
+- **Databases created before the approval guardrail** need to be recreated to use it (the run-state `CHECK`
+  constraint changed).
 
 ## How AI tools were used
 
 AI coding assistants (Claude Code) were used throughout this repository, including sub-agents working in
-separate git worktrees. They wrote or substantially drafted: the hedger's signals, decision prompt and
-autonomous loop (`agent/signals.ts`, `agent/decision.ts`, `cli/agent.ts`); the human-approval guardrail;
-the x402 snapshot buyer; the speculator agent; the agent identity module; the HBAR/USD feed; the
-trading-app and console restyle in `apps/web`; and parts of the docs. The implementation plan in
-`docs/plans` is the spec the first commits were built from. The team set the product direction, reviewed
-and merged the changes, and ran the testnet simulations with its own operator keys. Commit history shows
-the order of work. The model inside the hedger agent is a runtime component, not a development tool.
+separate git worktrees. They wrote or substantially drafted: the hedger's signals, decision prompt, exposure
+profile and autonomous loop; the human-approval guardrail; the x402 data buyer and the open data route; the
+Hedge Advisor; the speculator and the maker agent; contract v2 and the order book; the agent identity module;
+the spot-price feeds; the price-first display, Protect flow, markets pages, docs page and console in
+`apps/web`; and parts of the docs. The implementation plan in `docs/plans` is the spec the first commits were
+built from. The team set the product direction, reviewed and merged the changes, and ran the testnet runs with
+its own operator keys. Commit history shows the order of work. The model inside the hedger and the Advisor is a
+runtime component, not a development tool.
 
 ## Try it (3 minutes)
 
