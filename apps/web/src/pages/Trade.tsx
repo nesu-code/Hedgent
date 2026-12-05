@@ -61,23 +61,41 @@ function TradeApp() {
       {wallet.error && <p role="alert" className="banner gut">{wallet.error}</p>}
 
       {!market ? (
-        <main className="px-empty px-loading">{markets.status === 'loading' ? 'Loading markets…' : markets.status === 'error' ? 'Could not reach the Hedgent API.' : 'No markets listed yet.'}</main>
+        <main className="gut max page">
+          {markets.status === 'loading' ? (
+            <>
+              <div className="t-frame" style={{ height: 76 }}><span className="skel block" aria-label="Loading markets" /></div>
+              <div className="perps">
+                <div className="t-frame chart-box"><span className="skel block" /></div>
+                <div className="t-frame" style={{ height: 520 }}><span className="skel block" /></div>
+              </div>
+            </>
+          ) : (
+            <section className={`t-frame empty${markets.status === 'error' ? ' err' : ''}`} style={{ padding: '72px 20px' }}>
+              <b>{markets.status === 'error' ? 'Could not reach the Hedgent API' : 'No markets listed yet'}</b>
+              <span>{markets.status === 'error' ? 'Check that the server is running, then retry.' : 'Markets appear here once the operator lists one.'}</span>
+              <button type="button" className="t-btn acc" onClick={refresh}>Retry</button>
+            </section>
+          )}
+        </main>
       ) : (
-        <main className="px-main">
+        <main className="gut max page">
           <MarketHeader markets={list} market={market} onSelect={setSelected} now={now} />
-          <section className="px-chart" aria-label="Price chart">
-            <MarketChart market={market} history={history.data?.points ?? NO_POINTS} trades={trades.data?.trades ?? NO_TRADES} now={now} />
-          </section>
-          <OrderPanel market={market} wallet={wallet} position={position} usdcMicros={positions.data?.usdcMicros} onDone={refresh} />
-          <BottomTabs
-            market={market}
-            markets={list}
-            positions={positions.data}
-            trades={trades.data?.trades ?? NO_TRADES}
-            connected={!!wallet.account}
-            onSelect={setSelected}
-            now={now}
-          />
+          <div className="perps">
+            <div className="col">
+              <MarketChart market={market} history={history.data?.points ?? NO_POINTS} trades={trades.data?.trades ?? NO_TRADES} now={now} loading={history.status === 'loading'} />
+              <BottomTabs
+                market={market}
+                markets={list}
+                positions={positions.data}
+                trades={trades.data?.trades ?? NO_TRADES}
+                connected={!!wallet.account}
+                onSelect={setSelected}
+                now={now}
+              />
+            </div>
+            <OrderPanel market={market} wallet={wallet} position={position} usdcMicros={positions.data?.usdcMicros} onDone={refresh} />
+          </div>
         </main>
       )}
     </div>

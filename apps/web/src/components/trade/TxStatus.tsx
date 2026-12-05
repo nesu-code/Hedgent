@@ -4,7 +4,7 @@ import { txUrl } from '../../lib/chain';
 export default function TxStatus({ state }: { state: TxState }) {
   if (state.phase === 'idle') return null;
   const link = 'hash' in state && state.hash
-    ? <a className="term-link" href={txUrl(state.hash)} target="_blank" rel="noreferrer">HashScan ↗</a>
+    ? <a className="link" href={txUrl(state.hash)} target="_blank" rel="noreferrer">HashScan ↗</a>
     : null;
   const text = {
     signing: `${state.label}: confirm in your wallet…`,

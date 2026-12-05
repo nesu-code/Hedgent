@@ -48,7 +48,7 @@ export default function Dashboard() {
         <h1>Agent proof console</h1>
         <div className="term-topbar-right">
           {seriesId && <span className="chip acc">{seriesId} · {index.data?.mode === 'live' ? 'LIVE' : 'REPLAY'}</span>}
-          <button type="button" className="btn sm" onClick={() => setRevision((v) => v + 1)}>Refresh</button>
+          <button type="button" className="t-btn sm" onClick={() => setRevision((v) => v + 1)}>Refresh</button>
         </div>
       </div>
 
