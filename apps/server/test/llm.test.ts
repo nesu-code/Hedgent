@@ -134,6 +134,30 @@ test('heurist decision parses valid enum/reason without usage; rejects invalid e
   await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, blankReason.fetcher), /reason/);
 });
 
+test('allowedSide: opposite side becomes HOLD with a reason, never the opposite order', async () => {
+  const model = (side: string) =>
+    fakeFetcher({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: `{"side":"${side}","reason":"model view"}` } }] });
+  const input = { ...decisionInput, allowedSide: 'LONG' as const };
+  const opposite = await decideSide(input, 'm', HEURIST, model('SHORT').fetcher);
+  assert.equal(opposite.side, 'HOLD');
+  assert.match(opposite.reason, /SHORT.*LONG.*HOLD/);
+  assert.deepEqual(await decideSide(input, 'm', HEURIST, model('LONG').fetcher), { side: 'LONG', reason: 'model view' });
+  assert.equal((await decideSide(input, 'm', HEURIST, model('HOLD').fetcher)).side, 'HOLD');
+  assert.equal((await decideSide(decisionInput, 'm', HEURIST, model('SHORT').fetcher)).side, 'SHORT', 'unchanged without allowedSide');
+});
+
+test('allowedSide is stated in the prompt only when set', async () => {
+  const sent: string[] = [];
+  const f: typeof fetch = async (_u, init) => {
+    sent.push(String(init?.body));
+    return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"HOLD","reason":"x"}' } }] }), { status: 200 });
+  };
+  await decideSide({ ...decisionInput, allowedSide: 'SHORT' }, 'm', HEURIST, f);
+  await decideSide(decisionInput, 'm', HEURIST, f);
+  assert.match(sent[0]!, /only SHORT or HOLD/);
+  assert.doesNotMatch(sent[1]!, /only SHORT or HOLD/);
+});
+
 test('openai inference and decision keep /v1/responses shape, metering fields, structured format on decision', async () => {
   const inf = fakeFetcher(openaiResponsesBody());
   const usage = await runFixedInference('gpt-test', OPENAI, inf.fetcher);
