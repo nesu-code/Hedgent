@@ -1,8 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type { Market } from '../../lib/api';
 import { formatDuration, formatUtc } from '../../lib/format';
 import { band, claimPrice, indexValue, marketName, marketTicker, underlyingUsd, usd } from '../../lib/market';
+import { marketBlurb } from '../../lib/glossary';
 import { useDismiss } from '../app/AppShell';
+import { Hint, InfoTip } from '../ui/Hint';
 
 export const STATUS: Record<Market['status'], { label: string; tone: string }> = {
   open: { label: 'Open', tone: 'up' },
@@ -11,7 +13,7 @@ export const STATUS: Record<Market['status'], { label: string; tone: string }> =
   unsettled: { label: 'Unsettled', tone: 'down' },
 };
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Stat({ label, value, tone }: { label: ReactNode; value: string; tone?: string }) {
   return (
     <div className="stat">
       <span>{label}</span>
@@ -36,9 +38,9 @@ function MarketSwitcher({ markets, current, onSelect, now }: { markets: Market[]
           {markets.map((m) => {
             const idx = indexValue(m);
             return (
-              <button key={m.address} type="button" role="option" aria-selected={m.address === current.address} onClick={() => { onSelect(m.address); close(); }}>
+              <button key={m.address} type="button" role="option" title={m.seriesId} aria-selected={m.address === current.address} onClick={() => { onSelect(m.address); close(); }}>
                 <span className="av" aria-hidden="true">{marketTicker(m).slice(0, 1)}</span>
-                <span className="nm"><b>{marketTicker(m)}</b><small>{m.seriesId}</small></span>
+                <span className="nm"><b>{marketTicker(m)}</b><small>{marketBlurb(m.underlying)}</small></span>
                 <span className="px-r num">
                   {idx === null ? '—' : idx.toFixed(2)}
                   <small className={m.status === 'open' ? 'dim' : STATUS[m.status].tone}>{m.status === 'open' ? `closes in ${formatDuration(m.expiry - now)}` : STATUS[m.status].label}</small>
@@ -69,15 +71,17 @@ export default function MarketHeader({ markets, market, onSelect, now }: { marke
       <div className="bigpx num">
         {idx === null ? <span className="skel" style={{ width: 80 }} aria-label="No index yet" /> : idx.toFixed(2)}
         {change !== null && <span className={`chip ${tone}`} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{change >= 0 ? '+' : ''}{change.toFixed(2)}%</span>}
+        <InfoTip term="index" />
       </div>
       <div className="t-stats">
-        <Stat label="Band (LONG $0 → $1)" value={`${lower} → ${upper}`} />
-        <Stat label={market.status === 'open' ? 'Expires in' : 'Expired'} value={market.status === 'open' ? formatDuration(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
-        <Stat label="Fair LONG" value={long === null ? '—' : usd(long, 3)} tone="up" />
-        <Stat label="Fair SHORT" value={short === null ? '—' : usd(short, 3)} tone="down" />
+        <Stat label={<><Hint term="band">Band</Hint> (LONG $0 → $1)</>} value={`${lower} → ${upper}`} />
+        <Stat label={<Hint term="expiry">{market.status === 'open' ? 'Expires in' : 'Expired'}</Hint>} value={market.status === 'open' ? formatDuration(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
+        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="long">LONG</Hint></>} value={long === null ? '—' : usd(long, 3)} tone="up" />
+        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="short">SHORT</Hint></>} value={short === null ? '—' : usd(short, 3)} tone="down" />
         {gpu !== null && <Stat label="H100 / GPU-hr" value={usd(gpu, 3)} />}
       </div>
       <span className={`chip ${status.tone}`} style={{ marginLeft: 'auto' }}>{status.label}</span>
+      <p className="mkt-blurb">{marketBlurb(market.underlying)}. LONG wins if the index ends high, SHORT if it ends low.</p>
     </section>
   );
 }
