@@ -311,15 +311,13 @@ export function denyRun(db: DatabaseSync, jobId: string): 'denied' | 'already_de
 /**
  * APPROVED -> RESERVED for the approved fill, under the same admission rules
  * as a fresh claim: no other active run or market action. Stored side/units/
- * total are kept; the caller revalidates them first.
+ * total are kept; the caller revalidates them first. Call inside withBudgetLock.
  */
 export function reserveApprovedRun(db: DatabaseSync, jobId: string): boolean {
-  return inWriteTransaction(db, () => {
-    if (db.prepare(`SELECT payment_tx FROM hedge_runs WHERE state IN (${ACTIVE_RUN_STATES}) LIMIT 1`).get()) return false;
-    if (hasActiveAction(db)) return false;
-    const result = db.prepare(`UPDATE hedge_runs SET state = 'RESERVED' WHERE job_id = ? AND state = 'APPROVED'`).run(jobId);
-    return Number(result.changes) === 1;
-  });
+  if (db.prepare(`SELECT payment_tx FROM hedge_runs WHERE state IN (${ACTIVE_RUN_STATES}) LIMIT 1`).get()) return false;
+  if (hasActiveAction(db)) return false;
+  const result = db.prepare(`UPDATE hedge_runs SET state = 'RESERVED' WHERE job_id = ? AND state = 'APPROVED'`).run(jobId);
+  return Number(result.changes) === 1;
 }
 
 /** Persist tx hash + sender nonce BEFORE broadcast. */
