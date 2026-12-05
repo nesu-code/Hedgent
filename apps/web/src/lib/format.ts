@@ -24,3 +24,11 @@ export function formatDuration(seconds: number): string {
   const m = Math.floor((seconds % 3600) / 60);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
+
+/** LONG payout per claim (USD) at an index, exactly as HedgentMarket.settle computes it. */
+export function longPayoutUsd(indexE6: string, lowerE6: string, upperE6: string): number {
+  const [i, lo, hi] = [BigInt(indexE6), BigInt(lowerE6), BigInt(upperE6)];
+  if (i <= lo) return 0;
+  if (i >= hi) return 1;
+  return Number(((i - lo) * 1_000_000n) / (hi - lo)) / 1_000_000;
+}

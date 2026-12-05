@@ -534,3 +534,5 @@
 @media (max-width: 52rem) {
   .trade-how { grid-template-columns: 1fr; }
 }
+.trade-chart .term-chart-legend { flex-wrap: wrap; text-transform: none; letter-spacing: 0; }
+.trade-chart-host { width: 100%; height: 260px; }

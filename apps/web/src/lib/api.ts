@@ -184,3 +184,14 @@ export async function requestQuote(body: { market: string; side: ClaimSide; unit
   if (!res.ok) throw new Error(json.detail ?? json.error ?? `quote failed (${res.status})`);
   return json;
 }
+
+export interface Trade {
+  timestamp: number;
+  side: ClaimSide;
+  units: string;
+  unitPriceMicros: string;
+  totalMicros: string;
+  taker: string;
+  txHash: string;
+  hashscanUrl: string | null;
+}
