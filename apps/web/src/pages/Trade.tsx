@@ -89,6 +89,8 @@ function TradeApp() {
                 markets={list}
                 positions={positions.data}
                 trades={trades.data?.trades ?? NO_TRADES}
+                tradesLoading={trades.status === 'loading'}
+                positionsLoading={positions.status === 'loading'}
                 connected={!!wallet.account}
                 onSelect={setSelected}
                 now={now}
