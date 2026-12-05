@@ -3,6 +3,10 @@
  * caller's own address. The caller fills it from their wallet; the server
  * never holds a participant key and never submits the fill.
  *
+ * On a v2 market the best price wins across the house quote and the order book
+ * (market/book.ts); the response names the quote's own `maker`, and the fill
+ * pays that maker. v1 markets only ever have the house quote.
+ *
  * Guards: open markets only, anchored index required, per-taker rate limit,
  * unit cap, current maker inventory, short validity.
  */
@@ -14,7 +18,8 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { latestAnchoredSnapshot } from '../benchmark/store.js';
 import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
 import { askMicros, fairMicros, type ClaimSide } from './pricing.js';
-import { signQuote } from './quote.js';
+import { signQuote, type SignedQuoteJson } from './quote.js';
+import { bestBookQuote, toSignedQuoteJson, type NonceReader } from './book.js';
 import { readMarket } from './store.js';
 
 export interface QuoteConfig {
@@ -28,6 +33,7 @@ export interface QuoteConfig {
 /** Units the maker can deliver right now: held claims capped by the vault allowance. */
 export type InventoryReader = (claimToken: Address, maker: Address, market: Address) => Promise<bigint>;
 
+const DEFAULT_PER_MINUTE = 10;
 const PRIVATE_KEY_RE = /^0x[0-9a-f]{64}$/;
 
 /** Disabled (null) unless MAKER_PRIVATE_KEY is set; numeric knobs have safe defaults. */
@@ -90,19 +96,29 @@ function parseRequest(body: unknown): QuoteRequest | string {
   return { market: market as Address, side, units: BigInt(rawUnits), taker: taker as Address };
 }
 
+type QuoteOutcome = { status: number; body: Record<string, unknown> };
+type HouseQuote = { quote: SignedQuoteJson; fair: bigint; unitPriceMicros: bigint; index: { indexE6: string; evidenceHash: string } };
+
 export function registerQuoteRoutes(
   app: Hono,
   db: DatabaseSync,
   config: QuoteConfig | null,
   readInventory: InventoryReader,
   clock: () => number = () => Math.floor(Date.now() / 1000),
+  /** Enables book quotes on v2 markets; without it only the house quotes. */
+  readNonceUsed?: NonceReader,
 ): void {
-  const allow = rateLimiter(config?.perMinutePerTaker ?? 0);
+  const allow = rateLimiter(config?.perMinutePerTaker ?? DEFAULT_PER_MINUTE);
   const makerAddress = config ? privateKeyToAccount(config.makerKey).address.toLowerCase() : null;
 
   app.post('/v1/quotes', async (c) => {
-    if (!config || !makerAddress) return c.json({ error: 'quotes_disabled' }, 503);
-    const req = parseRequest(await c.req.json().catch(() => null));
+    const body = await c.req.json().catch(() => null);
+    const req = parseRequest(body);
+    if (!config || !makerAddress) {
+      // The house is off. A v2 market can still be served from the book; anything else is disabled.
+      const known = typeof req === 'string' ? null : readMarket(db, req.market);
+      if (!known || known.version !== 2 || !readNonceUsed) return c.json({ error: 'quotes_disabled' }, 503);
+    }
     if (typeof req === 'string') return c.json({ error: 'invalid_request', detail: req }, 400);
 
     const now = clock();
@@ -110,38 +126,84 @@ export function registerQuoteRoutes(
 
     const market = readMarket(db, req.market);
     if (!market) return c.json({ error: 'market_not_found' }, 404);
-    if (market.maker !== makerAddress) return c.json({ error: 'market_not_quoted_by_this_maker' }, 409);
-    const validUntil = Math.min(now + config.ttlSeconds, market.expiry - 1);
-    if (validUntil <= now) return c.json({ error: 'market_closed' }, 409);
-    if (req.units > config.maxUnits) return c.json({ error: 'units_over_cap', maxUnits: config.maxUnits.toString() }, 400);
+    const v2 = market.version === 2;
 
-    const index = latestAnchoredSnapshot(db, market.seriesId);
-    if (!index) return c.json({ error: 'no_anchored_index' }, 409);
+    // The house quote (v1: the only quote). On a v2 market a house failure only matters if the book has nothing.
+    const house = async (): Promise<HouseQuote | QuoteOutcome> => {
+      if (!config || !makerAddress) return { status: 503, body: { error: 'quotes_disabled' } };
+      if (market.maker !== makerAddress) return { status: 409, body: { error: 'market_not_quoted_by_this_maker' } };
+      const validUntil = Math.min(now + config.ttlSeconds, market.expiry - 1);
+      if (validUntil <= now) return { status: 409, body: { error: 'market_closed' } };
+      if (req.units > config.maxUnits) return { status: 400, body: { error: 'units_over_cap', maxUnits: config.maxUnits.toString() } };
 
-    const claimToken = (req.side === 'LONG' ? market.longToken : market.shortToken) as Address;
-    const inventory = await readInventory(claimToken, market.maker as Address, market.address as Address);
-    if (inventory < req.units) return c.json({ error: 'insufficient_maker_inventory', available: inventory.toString() }, 409);
+      const index = latestAnchoredSnapshot(db, market.seriesId);
+      if (!index) return { status: 409, body: { error: 'no_anchored_index' } };
 
-    const fair = fairMicros(req.side, BigInt(index.indexE6), BigInt(market.lowerE6), BigInt(market.upperE6));
-    const unitPriceMicros = askMicros(fair, config.spreadBps);
-    const nonce = BigInt(`0x${randomBytes(8).toString('hex')}`);
-    const quote = await signQuote(config.makerKey, market.address as Address, {
-      side: req.side, maxUnits: req.units, unitPriceMicros, validUntil, nonce, taker: req.taker,
+      const claimToken = (req.side === 'LONG' ? market.longToken : market.shortToken) as Address;
+      const inventory = await readInventory(claimToken, market.maker as Address, market.address as Address);
+      if (inventory < req.units) return { status: 409, body: { error: 'insufficient_maker_inventory', available: inventory.toString() } };
+
+      const fair = fairMicros(req.side, BigInt(index.indexE6), BigInt(market.lowerE6), BigInt(market.upperE6));
+      const unitPriceMicros = askMicros(fair, config.spreadBps);
+      const nonce = BigInt(`0x${randomBytes(8).toString('hex')}`);
+      const quote = await signQuote(config.makerKey, market.address as Address, {
+        side: req.side, maxUnits: req.units, unitPriceMicros, validUntil, nonce, taker: req.taker,
+        ...(v2 ? { maker: makerAddress as Address } : {}),
+      }, v2 ? 2 : 1);
+
+      db.prepare(
+        `INSERT INTO quotes (nonce, market, side, units, unit_price_micros, fair_micros, taker, valid_until, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(quote.nonce, market.address, req.side, quote.maxUnits, quote.unitPriceMicros, fair.toString(), req.taker.toLowerCase(), validUntil, now);
+      return { quote, fair, unitPriceMicros, index };
+    };
+
+    const respondHouse = (h: HouseQuote) => c.json({
+      market: market.address,
+      quote: h.quote,
+      source: 'house',
+      maker: (h.quote.maker ?? market.maker).toLowerCase(),
+      fairMicros: h.fair.toString(),
+      spreadBps: config!.spreadBps.toString(),
+      totalMicros: (req.units * h.unitPriceMicros).toString(),
+      indexE6: h.index.indexE6,
+      evidenceHash: h.index.evidenceHash,
     });
 
-    db.prepare(
-      `INSERT INTO quotes (nonce, market, side, units, unit_price_micros, fair_micros, taker, valid_until, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(quote.nonce, market.address, req.side, quote.maxUnits, quote.unitPriceMicros, fair.toString(), req.taker.toLowerCase(), validUntil, now);
+    if (!v2) {
+      const result = await house();
+      return 'quote' in result ? respondHouse(result) : c.json(result.body, result.status as 400 | 409 | 503);
+    }
 
+    // v2: best price across the house and the book; the fill must go to the quote's own maker.
+    if (now >= market.expiry) return c.json({ error: 'market_closed' }, 409);
+    const [houseResult, bookFill] = await Promise.all([
+      house().catch((): QuoteOutcome => ({ status: 502, body: { error: 'house_quote_failed' } })),
+      readNonceUsed
+        ? bestBookQuote(db, { readInventory, readNonceUsed }, market, req.side, req.units, req.taker, now)
+        : Promise.resolve(null),
+    ]);
+    const houseOk = 'quote' in houseResult ? houseResult : null;
+    const bookWins = bookFill !== null && (!houseOk || bookFill.quote.unitPriceMicros < houseOk.unitPriceMicros);
+    if (!bookWins) {
+      if (houseOk) return respondHouse(houseOk);
+      const failure = houseResult as QuoteOutcome;
+      return c.json(failure.body, failure.status as 400 | 409 | 502 | 503);
+    }
+    const best = bookFill!.quote;
+    const index = latestAnchoredSnapshot(db, market.seriesId);
+    const fair = index ? fairMicros(req.side, BigInt(index.indexE6), BigInt(market.lowerE6), BigInt(market.upperE6)) : null;
     return c.json({
       market: market.address,
-      quote,
-      fairMicros: fair.toString(),
-      spreadBps: config.spreadBps.toString(),
-      totalMicros: (req.units * unitPriceMicros).toString(),
-      indexE6: index.indexE6,
-      evidenceHash: index.evidenceHash,
+      quote: toSignedQuoteJson(best),
+      source: 'book',
+      maker: best.maker,
+      fairMicros: fair === null ? null : fair.toString(),
+      spreadBps: null,
+      totalMicros: (req.units * best.unitPriceMicros).toString(),
+      indexE6: index?.indexE6 ?? null,
+      evidenceHash: index?.evidenceHash ?? null,
+      ...(houseOk ? { houseUnitPriceMicros: houseOk.unitPriceMicros.toString() } : {}),
     });
   });
 }
