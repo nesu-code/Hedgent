@@ -12,6 +12,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { initQuoteStore, registerQuoteRoutes, type QuoteConfig } from '../src/market/quote-routes.js';
 import { stageSnapshot, attachSnapshotAnchor } from '../src/benchmark/store.js';
 import { createSnapshot, parseManifest } from '../src/benchmark/index.js';
+import { registerPositionRoutes } from '../src/market/positions.js';
 
 const LOWER = 95_000_000n;
 const UPPER = 135_000_000n;
@@ -153,4 +154,22 @@ test('quotes are disabled without a maker key', async () => {
   initQuoteStore(db);
   registerQuoteRoutes(app, db, null, async () => 0n);
   assert.equal((await post(app, {})).status, 503);
+});
+
+test('positions: only held markets, valued at settled payouts', async () => {
+  const { db, app } = setup();
+  registerMarket(db, MARKET);
+  registerMarket(db, { ...MARKET, address: '0x0000000000000000000000000000000000000abc', seriesId: 'sim-2', longToken: '0x0000000000000000000000000000000000000a01', shortToken: '0x0000000000000000000000000000000000000a02' });
+  const key = `settle:${MARKET.seriesId}`;
+  reserveAction(db, key, 'settle', '{}');
+  recordActionSubmission(db, key, `0x${'b'.repeat(64)}`, 1);
+  recordActionConfirmed(db, key, JSON.stringify({ longMicros: '375000', shortMicros: '625000' }));
+  const balances: Record<string, bigint> = { [MARKET.longToken.toLowerCase()]: 2n, [MARKET.shortToken.toLowerCase()]: 1n };
+  registerPositionRoutes(app, db, async (token) => balances[token.toLowerCase()] ?? 0n);
+
+  const body = (await (await app.request(`/v1/positions/${TAKER}`)).json()) as { positions: { seriesId: string; valueMicros: string; valueKind: string }[] };
+  assert.equal(body.positions.length, 1);
+  assert.equal(body.positions[0].valueMicros, '1375000');
+  assert.equal(body.positions[0].valueKind, 'redeemable');
+  assert.equal((await app.request('/v1/positions/nope')).status, 400);
 });
