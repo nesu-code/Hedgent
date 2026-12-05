@@ -129,7 +129,13 @@ USDC balance and claims across all markets. Before settlement the value is the m
 - `GET /v1/index/evidence/:hash`: the exact canonical bytes anchored on HCS.
 - `GET /v1/proof/:seriesId`: the reference agent's hedge runs as a proof chain
   (x402 payment → model decision anchored on HCS → fill → redemption → net bill).
-- `GET /v1/books`: service ledger (only when snapshot sales are configured).
+- `GET /v1/index/snapshots/:round`: the packaged index snapshot, sold over x402 (only when snapshot sales are
+  configured). See [`AGENTS.md`](./AGENTS.md) for the payment flow.
+- `GET /v1/books`: service ledger (only when snapshot sales are configured). `indexDataSales` lists snapshot
+  sales from payers other than the seller: distinct buyers, count, total micros, and per sale the payer
+  account, amount, transaction id, HashScan link and consensus timestamp.
+
+Building your own agent? Start with [`AGENTS.md`](./AGENTS.md).
 
 ### `GET /v1/runway`
 Read-only, no auth. The reference agent's declared exposure profile joined with its hedge runs
