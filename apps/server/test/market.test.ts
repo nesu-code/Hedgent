@@ -7,6 +7,11 @@ import { initHedgeStore, reserveAction, recordActionSubmission, recordActionConf
 import { initMarketStore, registerMarket, type MarketRecord } from '../src/market/store.js';
 import { registerMarketRoutes } from '../src/market/routes.js';
 import { askMicros, fairMicros, longPayoutMicros } from '../src/market/pricing.js';
+import { recoverTypedDataAddress, type Address } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { initQuoteStore, registerQuoteRoutes, type QuoteConfig } from '../src/market/quote-routes.js';
+import { stageSnapshot, attachSnapshotAnchor } from '../src/benchmark/store.js';
+import { createSnapshot, parseManifest } from '../src/benchmark/index.js';
 
 const LOWER = 95_000_000n;
 const UPPER = 135_000_000n;
@@ -79,4 +84,73 @@ test('a confirmed settle action marks the market settled with its payouts', asyn
   const body = (await (await app.request(`/v1/markets/${MARKET.address}`)).json()) as { status: string; payouts: unknown };
   assert.equal(body.status, 'settled');
   assert.deepEqual(body.payouts, { longMicros: '375000', shortMicros: '625000' });
+});
+
+const MAKER_KEY = `0x${'11'.repeat(32)}` as const;
+const MAKER = privateKeyToAccount(MAKER_KEY).address;
+const TAKER = '0x266516B3C34232081E22DF2De51e2d235598c9A7';
+const QUOTE_CONFIG: QuoteConfig = { makerKey: MAKER_KEY, spreadBps: 200n, maxUnits: 5n, ttlSeconds: 60, perMinutePerTaker: 2 };
+
+function quoteSetup(inventory = 3n) {
+  const { db, app } = setup();
+  initQuoteStore(db);
+  const now = Math.floor(Date.now() / 1000);
+  const market = { ...MARKET, maker: MAKER.toLowerCase() };
+  registerMarket(db, market);
+  const manifest = parseManifest({
+    v: 1, seriesId: market.seriesId, mode: 'replay', modelSku: 'm', llmSource: 'https://example.com/l', gpuSku: 'g',
+    gpuSource: 'https://example.com/g', inputTokens: 1000, outputTokens: 500, baselineInputRateMicros: '150000',
+    baselineOutputRateMicros: '500000', baselineGpuHourlyMicros: '1000000', expiry: market.expiry,
+    observationWindowSeconds: 600, maxAgeSeconds: 1800, lowerE6: market.lowerE6, upperE6: market.upperE6,
+  });
+  const snap = createSnapshot(manifest, { observedAt: now, sourceObservedAt: now - 1, inputRateMicros: '150000', outputRateMicros: '500000', gpuHourlyMicros: '1000000' }, now);
+  stageSnapshot(db, manifest, snap);
+  attachSnapshotAnchor(db, snap.evidenceHash, { topicId: '0.0.1', sequence: '1', transactionId: '0.0.1-1-1' });
+  registerQuoteRoutes(app, db, QUOTE_CONFIG, async () => inventory);
+  return { db, app, market };
+}
+
+const post = (app: Hono, body: unknown) =>
+  app.request('/v1/quotes', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+
+test('quote: maker-signed, bound to the taker, priced at fair value plus spread', async () => {
+  const { app, market } = quoteSetup();
+  const res = await post(app, { market: market.address, side: 'LONG', units: 2, taker: TAKER });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { quote: Record<string, string> & { validUntil: number; signature: `0x${string}` }; fairMicros: string; totalMicros: string };
+  assert.equal(body.fairMicros, '125000');
+  assert.equal(body.quote.unitPriceMicros, '127500');
+  assert.equal(body.totalMicros, '255000');
+  assert.equal(body.quote.taker, TAKER);
+
+  const signer = await recoverTypedDataAddress({
+    domain: { name: 'HedgentMarket', version: '1', chainId: 296, verifyingContract: market.address as Address },
+    types: { Quote: [
+      { name: 'side', type: 'uint8' }, { name: 'maxUnits', type: 'uint256' }, { name: 'unitPriceMicros', type: 'uint256' },
+      { name: 'validUntil', type: 'uint64' }, { name: 'nonce', type: 'uint256' }, { name: 'taker', type: 'address' },
+    ] },
+    primaryType: 'Quote',
+    message: { side: 0, maxUnits: 2n, unitPriceMicros: 127500n, validUntil: BigInt(body.quote.validUntil), nonce: BigInt(body.quote.nonce), taker: TAKER },
+    signature: body.quote.signature,
+  });
+  assert.equal(signer, MAKER);
+});
+
+test('quote guards: bad input, unit cap, inventory, unknown market, rate limit', async () => {
+  const { app, market } = quoteSetup(1n);
+  assert.equal((await post(app, { market: market.address, side: 'UP', units: 1, taker: TAKER })).status, 400);
+  assert.equal((await post(app, { market: market.address, side: 'LONG', units: 9, taker: TAKER })).status, 400);
+  assert.equal((await post(app, { market: market.address, side: 'LONG', units: 2, taker: '0x7Fe2Df02c7F54D252e2471358C58D5c3Fd07c043' })).status, 409);
+  assert.equal((await post(app, { market: '0x0000000000000000000000000000000000000001', side: 'LONG', units: 1, taker: '0x90A2c2D4504A0ef19950A33b2D90B997eF04106a' })).status, 404);
+  const limited = '0xCE39C28277c58e0C4c47Ac77e56797545e1F7A77';
+  await post(app, { market: market.address, side: 'LONG', units: 1, taker: limited });
+  await post(app, { market: market.address, side: 'LONG', units: 1, taker: limited });
+  assert.equal((await post(app, { market: market.address, side: 'LONG', units: 1, taker: limited })).status, 429);
+});
+
+test('quotes are disabled without a maker key', async () => {
+  const { db, app } = setup();
+  initQuoteStore(db);
+  registerQuoteRoutes(app, db, null, async () => 0n);
+  assert.equal((await post(app, {})).status, 503);
 });
