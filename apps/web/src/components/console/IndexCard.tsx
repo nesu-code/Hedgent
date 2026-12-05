@@ -3,6 +3,7 @@ import type { CanonicalSnapshot, Evidence, IndexPoint, IndexSnapshot } from '../
 import { formatMicros, formatRate, formatUtc, shortId } from '../../lib/format';
 import type { ResourceStatus } from '../../hooks/useResource';
 import IndexChart from './IndexChart';
+import { Hint, InfoTip } from '../ui/Hint';
 import { Card, CardState, ExtLink } from './primitives';
 
 function parseCanonical(evidence: Evidence | undefined): CanonicalSnapshot | null {
@@ -33,9 +34,9 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
   return (
     <Card
       id="term-index-h"
-      title="Compute cost index"
+      title={<Hint term="index">Compute cost index</Hint>}
       className="term-card--index"
-      aside={index && <ExtLink href={hcsTopicUrl}>HCS anchor</ExtLink>}
+      aside={index && <span><ExtLink href={hcsTopicUrl}>HCS anchor</ExtLink><InfoTip term="anchor" /></span>}
     >
       {index ? (
         <>
@@ -43,11 +44,11 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
             <strong className="term-index-value">{formatMicros(index.indexE6)}</strong>
             <div className="term-index-tags">
               <span className={`term-chip term-chip--${index.mode === 'live' ? 'ok' : 'warn'}`}>
-                {index.mode === 'live' ? 'LIVE OBSERVATION' : 'REPLAY · HISTORICAL'}
+                {index.mode === 'live' ? <Hint term="live">LIVE OBSERVATION</Hint> : <Hint term="replay">REPLAY · HISTORICAL</Hint>}
               </span>
               {inBand(index) !== null && (
                 <span className={`term-chip term-chip--${inBand(index) ? 'ok' : 'bad'}`}>
-                  {inBand(index) ? 'IN BAND' : 'OUT OF BAND'}
+                  <Hint term="inBand">{inBand(index) ? 'IN BAND' : 'OUT OF BAND'}</Hint>
                 </span>
               )}
             </div>
@@ -75,12 +76,12 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
           <dl className="term-meta">
             <div><dt>Observed</dt><dd>{formatUtc(index.observedAt)}</dd></div>
             <div><dt>Source reading</dt><dd>{formatUtc(index.sourceObservedAt)}</dd></div>
-            <div><dt>Evidence</dt><dd>
+            <div><dt><Hint term="evidence">Evidence</Hint></dt><dd>
               <a className="term-link" href={`/v1/index/evidence/${encodeURIComponent(index.evidenceHash)}`}>
                 {shortId(index.evidenceHash)} ↗
               </a>
             </dd></div>
-            <div><dt>Anchor</dt><dd className="term-mono">{index.anchor.topicId}#{index.anchor.sequence}</dd></div>
+            <div><dt><Hint term="anchor">Anchor</Hint></dt><dd className="term-mono">{index.anchor.topicId}#{index.anchor.sequence}</dd></div>
           </dl>
         </>
       ) : <CardState status={status} empty="No benchmark snapshot anchored yet." />}

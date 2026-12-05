@@ -43,7 +43,7 @@ export function CardState({ status, empty }: { status: ResourceStatus; empty: st
 
 export function Card({ id, title, aside, className = '', children }: {
   id: string;
-  title: string;
+  title: ReactNode;
   aside?: ReactNode;
   className?: string;
   children: ReactNode;

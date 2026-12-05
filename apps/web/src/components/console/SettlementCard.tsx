@@ -1,5 +1,6 @@
 import type { Manifest, Proof } from '../../lib/api';
 import { formatDuration } from '../../lib/format';
+import { Hint } from '../ui/Hint';
 import { Card, ExtLink, StateChip } from './primitives';
 
 function pendingMessage(manifest: Manifest | null, hasSeries: boolean, now: number): string {
@@ -15,7 +16,7 @@ export default function SettlementCard({ settlement, manifest, hasSeries, now }:
   now: number;
 }) {
   return (
-    <Card id="term-settle-h" title="Settlement">
+    <Card id="term-settle-h" title={<Hint term="settlement">Settlement</Hint>}>
       {settlement ? (
         <div className="term-settle">
           <StateChip state={settlement.state} />

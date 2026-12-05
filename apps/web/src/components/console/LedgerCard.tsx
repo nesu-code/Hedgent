@@ -1,6 +1,7 @@
 import type { BookEntry, Books } from '../../lib/api';
 import { formatMicros } from '../../lib/format';
 import type { ResourceStatus } from '../../hooks/useResource';
+import { Hint } from '../ui/Hint';
 import { Card, CardState, ExtLink } from './primitives';
 
 export default function LedgerCard({ books, status }: { books: Books | undefined; status: ResourceStatus }) {
@@ -9,7 +10,7 @@ export default function LedgerCard({ books, status }: { books: Books | undefined
   return (
     <Card
       id="term-books-h"
-      title="Service ledger"
+      title={<Hint term="ledger">Service ledger</Hint>}
       className="term-card--runs"
       aside={books && <span className="term-dim">{books.scope} · {books.qualification}</span>}
     >

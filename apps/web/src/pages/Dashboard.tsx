@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Hint } from '../components/ui/Hint';
 import AppShell from '../components/app/AppShell';
 import HedgeRunsCard from '../components/console/HedgeRunsCard';
 import IndexCard from '../components/console/IndexCard';
@@ -47,7 +48,7 @@ export default function Dashboard() {
       <div className="term-bar">
         <h1>Agent proof console</h1>
         <div className="term-topbar-right">
-          {seriesId && <span className="chip acc">{seriesId} · {index.data?.mode === 'live' ? 'LIVE' : 'REPLAY'}</span>}
+          {seriesId && <span className="chip acc">{seriesId} · <Hint term={index.data?.mode === 'live' ? 'live' : 'replay'}>{index.data?.mode === 'live' ? 'LIVE' : 'REPLAY'}</Hint></span>}
           <button type="button" className="t-btn sm" onClick={() => setRevision((v) => v + 1)}>Refresh</button>
         </div>
       </div>
