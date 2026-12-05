@@ -5,6 +5,7 @@ import { openState, inWriteTransaction, startPayment, completeSnapshotSale, mark
 import { registerInferenceRoutes } from '../src/payments/inference.js';
 import { registerSnapshotRoutes } from '../src/payments/snapshots.js';
 import type { PaymentRail } from '../src/payments/rail.js';
+import type { LlmConfig } from '../src/llm/gateway.js';
 import type { InferenceConfig, SnapshotSalesConfig } from '../src/config.js';
 import { initBenchmarkStore, stageSnapshot, attachSnapshotAnchor } from '../src/benchmark/store.js';
 import { parseManifest, parseObservation, createSnapshot } from '../src/benchmark/index.js';
@@ -20,7 +21,7 @@ const inferenceConfig: InferenceConfig = {
   priceMicros: 250_000n,
   payeeAccountId: '0.0.8011510',
   payerAccountId: '0.0.7326075',
-  openaiApiKey: 'test-key',
+  llm: { provider: 'openai', apiKey: 'test-key' },
   model: 'test-model',
   publicOrigin: 'http://localhost:3001',
 };
@@ -91,7 +92,7 @@ function memDb() {
   return openState(':memory:');
 }
 
-function inferenceApp(rail: PaymentRail, provider?: (model: string, key: string) => Promise<{ inputTokens: number; outputTokens: number }>) {
+function inferenceApp(rail: PaymentRail, provider?: (model: string, llm: LlmConfig) => Promise<{ inputTokens: number; outputTokens: number }>) {
   const db = memDb();
   const app = new Hono();
   registerInferenceRoutes(app, db, inferenceConfig, rail, provider ?? (async () => ({ inputTokens: 10, outputTokens: 20 })));

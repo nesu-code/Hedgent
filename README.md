@@ -43,8 +43,26 @@ disable their routes; partial settings fail at startup.
   beyond a local testnet operator machine.
 - The CLIs and the server share the same state: set the same
   `HEDGENT_DB_PATH` (or use the default `data/hedgent.sqlite`) for both.
-- The OpenAI bill is a separate metered upstream cost — the x402 price a
-  buyer pays is not the provider fee.
+- The x402 price is what the buyer pays Hedgent. The LLM provider bills the operator separately.
+
+### Heurist
+
+The default LLM provider is OpenAI. To use the Heurist gateway
+(`https://llm-gateway.heurist.xyz/v1/chat/completions`,
+[docs](https://docs.heurist.ai/llm-gateway/endpoint)) instead, store and
+export these locally — never in versioned files:
+
+```
+LLM_PROVIDER=heurist
+HEURIST_API_TOKEN=
+INFERENCE_MODEL=mistralai/mistral-small-24b-instruct
+DECISION_MODEL=mistralai/mistral-small-24b-instruct
+```
+
+`.env.example` should always stay blank for secrets — credentials never go
+into versioned files. No live provider call has been made from this repo.
+Paid inference requires nonzero completion-token usage in provider responses;
+confirm your account/model reports it before entering the paid workflow.
 
 ## Run order
 

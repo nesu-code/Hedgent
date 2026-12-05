@@ -1,0 +1,178 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveLlmConfig, type LlmConfig } from '../src/llm/gateway.js';
+import { runFixedInference } from '../src/inference/fixed.js';
+import { decideSide } from '../src/agent/decision.js';
+import { resolveInferenceConfig } from '../src/config.js';
+
+const HEURIST: LlmConfig = { provider: 'heurist', apiKey: 'test-heurist-key' };
+const OPENAI: LlmConfig = { provider: 'openai', apiKey: 'test-openai-key' };
+
+interface Captured {
+  url: string;
+  authorization: string | null;
+  body: Record<string, unknown>;
+}
+
+function fakeFetcher(responseBody: unknown, status = 200): { fetcher: typeof fetch; calls: Captured[] } {
+  const calls: Captured[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({
+      url: String(input),
+      authorization: new Headers(init?.headers).get('authorization'),
+      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+    });
+    return new Response(JSON.stringify(responseBody), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  return { fetcher, calls };
+}
+
+function heuristBody(overrides: Record<string, unknown> = {}) {
+  return {
+    choices: [
+      {
+        finish_reason: 'stop',
+        message: { role: 'assistant', content: 'Fixed pricing needs cost visibility.' },
+      },
+    ],
+    usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 },
+    ...overrides,
+  };
+}
+
+function openaiResponsesBody(overrides: Record<string, unknown> = {}) {
+  return {
+    status: 'completed',
+    output: [{ type: 'message', content: [{ type: 'output_text', text: 'sample text' }] }],
+    usage: { input_tokens: 30, output_tokens: 12 },
+    ...overrides,
+  };
+}
+
+const decisionInput = {
+  mode: 'live' as const,
+  indexE6: '1000000',
+  lowerE6: '800000',
+  upperE6: '1200000',
+  longQuoteAvailable: true,
+  shortQuoteAvailable: false,
+};
+
+test('heurist inference: exact endpoint/body/auth, usage maps prompt/completion tokens', async () => {
+  const { fetcher, calls } = fakeFetcher(heuristBody());
+  const usage = await runFixedInference('mistralai/mistral-small-24b-instruct', HEURIST, fetcher);
+  assert.deepEqual(usage, { inputTokens: 20, outputTokens: 10 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://llm-gateway.heurist.xyz/v1/chat/completions');
+  assert.equal(calls[0].authorization, 'Bearer test-heurist-key');
+  assert.equal(calls[0].body.model, 'mistralai/mistral-small-24b-instruct');
+  assert.ok(Array.isArray(calls[0].body.messages), 'chat completions shape');
+  assert.equal(calls[0].body.stream, false);
+  assert.ok(!('input' in calls[0].body), 'no responses-api fields');
+  assert.equal(calls[0].body.max_tokens, 128);
+  assert.ok(!('text' in calls[0].body), 'no response_format sent to heurist');
+  assert.ok(!('response_format' in calls[0].body));
+  assert.ok(!('tools' in calls[0].body));
+});
+
+test('heurist inference rejects missing usage, zero output tokens, truncated finish', async () => {
+  const noUsage = fakeFetcher({ ...heuristBody(), usage: null });
+  await assert.rejects(() => runFixedInference('m', HEURIST, noUsage.fetcher), /usage/);
+
+  const zeroOut = fakeFetcher(heuristBody({ usage: { prompt_tokens: 5, completion_tokens: 0 } }));
+  await assert.rejects(() => runFixedInference('m', HEURIST, zeroOut.fetcher), /usage/);
+
+  const truncated = fakeFetcher({
+    choices: [{ finish_reason: 'length', message: { role: 'assistant', content: 'cut off mid' } }],
+    usage: { prompt_tokens: 5, completion_tokens: 128 },
+  });
+  await assert.rejects(() => runFixedInference('m', HEURIST, truncated.fetcher), /incomplete|refused/);
+
+  const empty = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '   ' } }],
+    usage: { prompt_tokens: 5, completion_tokens: 1 },
+  });
+  await assert.rejects(() => runFixedInference('m', HEURIST, empty.fetcher), /empty/);
+});
+
+test('heurist decision fails closed on refusal payload even with stop finish', async () => {
+  const refusal = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"HOLD","reason":"x"}', refusal: 'cannot comply' } }],
+  });
+  await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, refusal.fetcher), /refused/);
+
+  const toolCalls = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{}', tool_calls: [{ id: 'x' }] } }],
+  });
+  await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, toolCalls.fetcher), /non-text/);
+});
+
+test('heurist decision parses valid enum/reason without usage; rejects invalid enum and extra keys', async () => {
+  const valid = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"LONG","reason":"costs trending up"}' } }],
+    // no usage at all — the decision seam never meters
+  });
+  const result = await decideSide(decisionInput, 'm', HEURIST, valid.fetcher);
+  assert.deepEqual(result, { side: 'LONG', reason: 'costs trending up' });
+
+  const badEnum = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"MAYBE","reason":"x"}' } }],
+  });
+  await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, badEnum.fetcher), /side/);
+
+  const extraKeys = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"LONG","reason":"x","confidence":0.9}' } }],
+  });
+  await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, extraKeys.fetcher), /exactly/);
+
+  const blankReason = fakeFetcher({
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"HOLD","reason":"   "}' } }],
+  });
+  await assert.rejects(() => decideSide(decisionInput, 'm', HEURIST, blankReason.fetcher), /reason/);
+});
+
+test('openai inference and decision keep /v1/responses shape, metering fields, structured format on decision', async () => {
+  const inf = fakeFetcher(openaiResponsesBody());
+  const usage = await runFixedInference('gpt-test', OPENAI, inf.fetcher);
+  assert.deepEqual(usage, { inputTokens: 30, outputTokens: 12 });
+  assert.equal(inf.calls[0].url, 'https://api.openai.com/v1/responses');
+  assert.equal(inf.calls[0].authorization, 'Bearer test-openai-key');
+  assert.ok(!('messages' in inf.calls[0].body), 'no chat-completions shape for openai');
+  assert.equal(inf.calls[0].body.store, false);
+  assert.equal(inf.calls[0].body.max_output_tokens, 128);
+
+  const dec = fakeFetcher(openaiResponsesBody({
+    output: [{ type: 'message', content: [{ type: 'output_text', text: '{"side":"HOLD","reason":"no usable quote"}' }] }],
+  }));
+  const result = await decideSide(decisionInput, 'gpt-test', OPENAI, dec.fetcher);
+  assert.equal(result.side, 'HOLD');
+  const text = dec.calls[0].body.text as Record<string, unknown> | undefined;
+  assert.ok(text && typeof text === 'object', 'structured format passed for openai decision');
+  const format = text.format as Record<string, unknown>;
+  assert.equal(format.type, 'json_schema');
+  assert.equal(format.name, 'hedge_decision');
+});
+
+test('resolveLlmConfig: exact env, own key only, no cross fallback, unsupported rejected', () => {
+  assert.deepEqual(resolveLlmConfig({ OPENAI_API_KEY: 'k1' }), { provider: 'openai', apiKey: 'k1' });
+  assert.deepEqual(
+    resolveLlmConfig({ LLM_PROVIDER: 'heurist', HEURIST_API_TOKEN: 'k2', OPENAI_API_KEY: 'k1' }),
+    { provider: 'heurist', apiKey: 'k2' },
+    'heurist uses its own key even when an openai key is present'
+  );
+  assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'heurist', OPENAI_API_KEY: 'k1' }), /HEURIST_API_TOKEN/);
+  assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'openai', HEURIST_API_TOKEN: 'k2' }), /OPENAI_API_KEY/);
+  assert.throws(() => resolveLlmConfig({ LLM_PROVIDER: 'anthropic', OPENAI_API_KEY: 'k1' }), /openai or heurist/);
+});
+
+test('inference config stays disabled with only LLM settings present', () => {
+  const env = {
+    OPENAI_API_KEY: 'k',
+    LLM_PROVIDER: 'heurist',
+    HEURIST_API_TOKEN: 'h',
+  };
+  assert.equal(resolveInferenceConfig(env), null, 'provider keys alone never activate the payment route');
+});

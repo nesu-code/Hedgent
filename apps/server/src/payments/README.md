@@ -24,9 +24,9 @@ x402 facilitator flow, and no public unsigned endpoint exists.
 
 Route activates only when an `INFERENCE_*` key (`INFERENCE_ROUTE_TOKEN`,
 `INFERENCE_PRICE_MICROS`, `INFERENCE_PAYEE_ID`, `INFERENCE_PAYER_ID`,
-`INFERENCE_MODEL`) is set; once activated, all seven variables are required
-including the shared `OPENAI_API_KEY` (server-only; the CLI never sees it)
-and `HEDGENT_PUBLIC_ORIGIN`. `HEDGENT_DB_PATH` overrides the SQLite path.
+`INFERENCE_MODEL`) is set; once activated, the remaining variables are
+required, including `HEDGENT_PUBLIC_ORIGIN` and the selected provider key
+(server-only; the `pay:inference` CLI never sees it). `HEDGENT_DB_PATH` overrides the SQLite path.
 
 ## Paying for a job (private CLI)
 
@@ -58,6 +58,14 @@ Retry semantics:
 The x402 per-job price is what the buyer pays this service — it is not the
 upstream provider's separate fee. Spend is booked only when the payment is
 confirmed on chain; provider failures never mint usage or refunds.
+
+The provider is selected by `LLM_PROVIDER` (`openai` default, `heurist` for
+the Heurist gateway) and billed only with its own key (`OPENAI_API_KEY` /
+`HEURIST_API_TOKEN`). Paid fulfillment requires real nonzero completion-token
+usage in the provider response; a response without verifiable usage fails the
+job rather than fabricating metering. No live paid API call has been made
+from this repo — the first real provider check is a separate operator step
+from the paid x402 workflow.
 
 ## Snapshot buyer pilot
 

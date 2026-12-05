@@ -28,7 +28,7 @@ import {
   exactUsdcTerms,
   settlementHeaders,
 } from './x402.js';
-import { runFixedInference } from '../inference/openai.js';
+import { runFixedInference } from '../inference/fixed.js';
 import { defaultRail, type PaymentRail } from './rail.js';
 
 // Lowercase-only canonical UUIDs: uppercase input is rejected, not normalized.
@@ -196,7 +196,7 @@ export function registerInferenceRoutes(
     // Only the CAS winner reaches the provider, exactly once.
     let usage;
     try {
-      usage = await provider(config.model, config.openaiApiKey);
+      usage = await provider(config.model, config.llm);
     } catch {
       // Keep RUNNING: no second bill, no second provider call, no fake usage.
       return c.json({ error: 'provider_incomplete' }, 503);

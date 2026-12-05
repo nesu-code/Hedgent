@@ -38,6 +38,7 @@ import {
 } from '../chain/market.js';
 import { maxHedgeUnits } from '../agent/policy.js';
 import { decideSide, type DecisionResult } from '../agent/decision.js';
+import { resolveLlmConfig } from '../llm/gateway.js';
 import {
   initHedgeStore,
   claimHedgeRun,
@@ -145,7 +146,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   const maxOrderUnits = positiveIntConfig(env, 'HEDGE_MAX_ORDER_UNITS');
   const hedgerKey = parsePrivateKey(env, 'HEDGER_PRIVATE_KEY');
   const payerAccountId = required(env, 'INFERENCE_PAYER_ID');
-  const openaiKey = required(env, 'OPENAI_API_KEY');
+  const llm = resolveLlmConfig(env);
   const decisionModel = required(env, 'DECISION_MODEL');
   if (!env.HCS_ACCOUNT_ID || !env.HCS_PRIVATE_KEY || !env.HCS_TOPIC_ID) {
     fail('HCS env required: decisions are anchored before any fill');
@@ -260,7 +261,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
         shortQuoteAvailable: shortAvailable,
       },
       decisionModel,
-      openaiKey
+      llm
     );
   } catch {
     reject('decision provider invalid or unavailable');

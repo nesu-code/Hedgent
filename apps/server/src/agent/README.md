@@ -13,7 +13,7 @@ no automatic seller, agent loop, or retry anywhere.
 | `HEDGE_RISK_BPS` | 1..10000 — share of the paid inference bill exposed |
 | `HEDGE_BUDGET_MICROS` | total series budget cap |
 | `HEDGE_MAX_ORDER_MICROS` / `HEDGE_MAX_ORDER_UNITS` | per-order caps |
-| `DECISION_MODEL` + `OPENAI_API_KEY` | decision seam only (side selection) |
+| `DECISION_MODEL` + provider key | decision seam (side selection); provider per `LLM_PROVIDER`, key `OPENAI_API_KEY` or `HEURIST_API_TOKEN` |
 | HCS env (`HCS_ACCOUNT_ID`/`HCS_PRIVATE_KEY`/`HCS_TOPIC_ID`) | decision anchoring; required before any fill |
 | `MAKER_PRIVATE_KEY` | quote signing only (`quote` CLI); must match contract `maker` — never used to move funds |
 
@@ -76,4 +76,4 @@ only for `live` series — replay data never claims real cost movement.
   contracts/README) — mock tests do not prove native mint/burn/transfer
 - end-to-end dry-run of hedge -> reconcile -> settle -> redeem on testnet
 - quote seed/maker preparation tooling (not yet implemented)
-- provider decision seam behavior against the live OpenAI structured output
+- provider decision seam behavior against the live selected provider

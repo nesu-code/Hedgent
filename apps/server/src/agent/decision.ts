@@ -8,6 +8,7 @@
  * never silently treated as HOLD.
  */
 import type { Side } from './policy.js';
+import { isRecord, requestLlm, type LlmConfig } from '../llm/gateway.js';
 
 export interface DecisionInput {
   mode: 'live' | 'replay';
@@ -23,36 +24,15 @@ export interface DecisionResult {
   reason: string;
 }
 
-const ENDPOINT = 'https://api.openai.com/v1/responses';
-const TIMEOUT_MS = 30_000;
 const MAX_REASON_CHARS = 160;
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function validateReason(value: unknown): string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_REASON_CHARS) {
+  if (typeof value !== 'string' || value.trim().length === 0 || value.length > MAX_REASON_CHARS) {
     throw new Error('decision reason missing or over 160 chars');
   }
   if (CONTROL_CHARS.test(value)) throw new Error('decision reason contains control characters');
   return value;
-}
-
-function extractOutputText(body: unknown): string {
-  if (!isRecord(body)) throw new Error('provider response is not an object');
-  if (body.status !== 'completed') throw new Error('provider response not completed');
-  if (!Array.isArray(body.output)) throw new Error('provider response has no output array');
-  for (const item of body.output) {
-    if (!isRecord(item) || item.type !== 'message' || !Array.isArray(item.content)) continue;
-    for (const part of item.content) {
-      if (isRecord(part) && part.type === 'output_text' && typeof part.text === 'string' && part.text.trim().length > 0) {
-        return part.text;
-      }
-    }
-  }
-  throw new Error('provider response contains no output text');
 }
 
 function strictDecision(value: unknown): DecisionResult {
@@ -77,44 +57,33 @@ function promptFor(input: DecisionInput): string {
     'LONG pays more when costs rise toward the upper band; SHORT pays more when costs fall toward the lower band.',
     'Choose exactly one side for a small test hedge, or HOLD if no quote is usable.',
     'Give one concise public reason (max 160 chars, single line, no sensitive data).',
+    'Return only a JSON object with exactly the keys "side" and "reason". No Markdown or other keys.',
   ].join(' ');
 }
+
+const OPENAI_DECISION_FORMAT = {
+  format: {
+    type: 'json_schema',
+    name: 'hedge_decision',
+    strict: true,
+    schema: {
+      type: 'object',
+      properties: {
+        side: { type: 'string', enum: ['LONG', 'SHORT', 'HOLD'] },
+        reason: { type: 'string' },
+      },
+      required: ['side', 'reason'],
+      additionalProperties: false,
+    },
+  },
+};
 
 export async function decideSide(
   input: DecisionInput,
   model: string,
-  apiKey: string,
+  llm: LlmConfig,
   fetcher: typeof fetch = fetch
 ): Promise<DecisionResult> {
-  const response = await fetcher(ENDPOINT, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    body: JSON.stringify({
-      model,
-      input: promptFor(input),
-      max_output_tokens: 200,
-      store: false,
-      text: {
-        format: {
-          type: 'json_schema',
-          name: 'hedge_decision',
-          strict: true,
-          schema: {
-            type: 'object',
-            properties: {
-              side: { type: 'string', enum: ['LONG', 'SHORT', 'HOLD'] },
-              reason: { type: 'string' },
-            },
-            required: ['side', 'reason'],
-            additionalProperties: false,
-          },
-        },
-      },
-    }),
-  });
-  if (!response.ok) throw new Error(`provider HTTP ${response.status}`);
-  const text = extractOutputText(await response.json());
+  const { text } = await requestLlm(llm, model, promptFor(input), 200, fetcher, OPENAI_DECISION_FORMAT);
   return strictDecision(JSON.parse(text));
 }

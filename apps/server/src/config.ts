@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { resolveLlmConfig, type LlmConfig } from './llm/gateway.js';
 import { fileURLToPath } from 'node:url';
 
 // src/config.ts and the bundled dist/index.js sit at the same depth
@@ -13,7 +14,7 @@ export interface InferenceConfig {
   priceMicros: bigint;
   payeeAccountId: string;
   payerAccountId: string;
-  openaiApiKey: string;
+  llm: LlmConfig;
   model: string;
   publicOrigin: string;
 }
@@ -61,9 +62,9 @@ const INFERENCE_ACTIVATION_KEYS = [
 
 // Once activated, every variable is required — including the shared provider
 // key and public origin, which never activate the feature on their own.
+// The provider key is resolved by the LLM gateway and never activates inference.
 const INFERENCE_ENV_KEYS = [
   ...INFERENCE_ACTIVATION_KEYS,
-  'OPENAI_API_KEY',
   'HEDGENT_PUBLIC_ORIGIN',
 ] as const;
 
@@ -108,7 +109,7 @@ export function resolveInferenceConfig(env: NodeJS.ProcessEnv = process.env): In
     priceMicros,
     payeeAccountId,
     payerAccountId,
-    openaiApiKey: env.OPENAI_API_KEY!,
+    llm: resolveLlmConfig(env),
     model: env.INFERENCE_MODEL!,
     publicOrigin,
   };
