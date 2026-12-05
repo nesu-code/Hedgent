@@ -58,3 +58,13 @@ test('floor division of proportional share is exact integer math', () => {
   // paid 7 micros at 50% -> 3 micros cap (floor), never 4
   assert.equal(maxHedgeUnits({ ...base, paidMicros: 7n, riskBps: 5_000n, unitPriceMicros: 1n }), 3n);
 });
+
+test('an exposure profile replaces the bill-proportional cap; other caps still bind', async () => {
+  const { sizingBillBasis, maxHedgeUnits } = await import('../src/agent/policy.js');
+  assert.equal(sizingBillBasis(500_000n, false), 500_000n);
+  const base = { riskBps: 10_000n, orderSpendMicros: 800_000n, budgetRemainingMicros: 1_000_000n, walletSpendableMicros: 900_000n, orderUnits: 5n, quoteMaxUnits: 10n, availableClaims: 10n, unitPriceMicros: 660_000n };
+  // a $0.50 bill cannot buy a $0.66 claim ...
+  assert.equal(maxHedgeUnits({ ...base, paidMicros: sizingBillBasis(500_000n, false) }), 0n);
+  // ... but with a profile the exposure target is the size, and the order-spend cap still applies
+  assert.equal(maxHedgeUnits({ ...base, paidMicros: sizingBillBasis(500_000n, true) }), 1n);
+});

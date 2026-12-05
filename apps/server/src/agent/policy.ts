@@ -11,6 +11,15 @@ function requireNonNegative(value: bigint, name: string): void {
   if (value > INT64_MAX) throw new TypeError(`${name} exceeds int64 range`);
 }
 
+/**
+ * What the proportional cap is measured against. Without an exposure profile a hedge is a share of the
+ * paid inference bill. With one, the exposure's remaining target is the size and the bill must not shrink
+ * it (a $0.50 bill could otherwise never buy a $0.66 claim); every other cap still applies.
+ */
+export function sizingBillBasis(paidMicros: bigint, exposureProfileActive: boolean): bigint {
+  return exposureProfileActive ? INT64_MAX : paidMicros;
+}
+
 export function maxHedgeUnits(input: {
   paidMicros: bigint;
   riskBps: bigint;

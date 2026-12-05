@@ -37,7 +37,7 @@ import {
   verifySignerAccount,
   type VerifiedQuote,
 } from '../chain/market.js';
-import { maxHedgeUnits } from '../agent/policy.js';
+import { maxHedgeUnits, sizingBillBasis } from '../agent/policy.js';
 import { decideSide, type DecisionResult } from '../agent/decision.js';
 import { computeSignals } from '../agent/signals.js';
 import { resolveLlmConfig } from '../llm/gateway.js';
@@ -216,11 +216,11 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     }
   }
 
-  // The single sizing rule: proportional to the paid bill, then every cap.
+  // The single sizing rule: proportional to the paid bill (or the exposure target when a profile is active), then every cap.
   const sizeFor = (q: VerifiedQuote, committedMicros: bigint): bigint => {
     const remaining = budgetMicros - committedMicros;
     const units = maxHedgeUnits({
-      paidMicros: payment.amountMicros,
+      paidMicros: sizingBillBasis(payment.amountMicros, exposure !== undefined),
       riskBps,
       orderSpendMicros: maxOrderMicros,
       budgetRemainingMicros: remaining > 0n ? remaining : 0n,

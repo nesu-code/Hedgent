@@ -19,7 +19,9 @@ fill or a payment blindly, and nothing auto-sells.
    above fair is a poor hedge, so HOLD is a first-class answer.
 3. **Sizing** (`policy.ts`): deterministic integer math, never the model. The
    paid inference bill times `HEDGE_RISK_BPS`, capped by per-order spend, the
-   series budget, wallet balance, quote size and maker inventory.
+   series budget, wallet balance, quote size and maker inventory. With an exposure
+   profile the exposure's remaining target replaces the bill-proportional rule
+   (`sizingBillBasis`), and every other cap still applies.
 4. **Anchor then act**: the exact `{side, units}` is anchored on HCS before the
    fill; if any input moves in between, the run is rejected.
 
