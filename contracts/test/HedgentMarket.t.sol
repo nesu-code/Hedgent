@@ -574,6 +574,24 @@ contract HedgentMarketTest {
         assertEq(hts.lastAssociatedToken(), address(usdc));
     }
 
+    function test_provisionClaimsReturnsUnusedHbarToProvisioner() public {
+        HedgentMarket fresh = freshMarket();
+        hts.setFeePerCreation(0.3 ether);
+        vm.deal(provisioner, 10 ether);
+        vm.prank(provisioner);
+        fresh.provisionClaims{value: 2 ether}();
+        assertEq(address(fresh).balance, 0, "no HBAR stranded in the vault");
+        assertEq(provisioner.balance, 10 ether - 0.6 ether, "only the two creation fees are spent");
+    }
+
+    function test_vaultRejectsDirectHbarTransfers() public {
+        HedgentMarket fresh = freshMarket();
+        vm.deal(taker, 1 ether);
+        vm.prank(taker);
+        (bool ok,) = address(fresh).call{value: 1 ether}("");
+        assertFalse(ok);
+    }
+
     function test_provisionClaimsRejectsOddOrZeroValue() public {
         HedgentMarket fresh = freshMarket();
         vm.prank(provisioner);

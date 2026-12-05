@@ -14,6 +14,13 @@ contract MockHts {
     address public lastAssociatedToken;
     uint256 public creations;
     uint256 public creationValue;
+    /// @dev Fee kept per creation; any value above it is returned to the caller,
+    /// like the network refunding unused HBAR to the calling contract.
+    uint256 public feePerCreation = type(uint256).max;
+
+    function setFeePerCreation(uint256 fee) external {
+        feePerCreation = fee;
+    }
 
     function setForcedCode(int64 code) external {
         forcedCode = code;
@@ -55,6 +62,10 @@ contract MockHts {
         );
         creations += 1;
         creationValue += msg.value;
+        if (msg.value > feePerCreation) {
+            (bool ok,) = payable(msg.sender).call{value: msg.value - feePerCreation}("");
+            require(ok, "refund to caller failed");
+        }
         return (22, address(new MockClaimToken(token.name, token.symbol)));
     }
 

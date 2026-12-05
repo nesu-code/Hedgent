@@ -107,6 +107,8 @@ contract HedgentMarket is EIP712, ReentrancyGuard {
     error SettlementDeadlinePassed();
     error EmptyEvidenceHash();
     error InvalidProvisionValue();
+    error HbarRefundFailed();
+    error UnexpectedHbar();
 
     constructor(
         address collateral_,
@@ -147,17 +149,32 @@ contract HedgentMarket is EIP712, ReentrancyGuard {
     /// @notice Native provisioning: creates both claim tokens through HTS with this vault
     /// as treasury, this contract as sole supply key, zero decimals and zero initial
     /// supply, no admin/transfer keys and no custom fees. Payable: HTS token creation is
-    /// priced in HBAR; exactly half of a nonzero even value funds each creation.
+    /// priced in HBAR; exactly half of a nonzero even value funds each creation. The
+    /// network refunds unused HBAR to the vault, which returns it to the provisioner so
+    /// no HBAR is stranded in a contract that has no withdrawal path.
     function provisionClaims() external payable nonReentrant {
         if (msg.sender != provisioner) revert NotProvisioner();
         if (claimsInitialized) revert ClaimsAlreadyInitialized();
         if (block.timestamp >= expiry) revert MarketExpired();
         if (msg.value == 0 || msg.value % 2 != 0) revert InvalidProvisionValue();
 
+        uint256 balanceBefore = address(this).balance - msg.value;
         uint256 perTokenValue = msg.value / 2;
         address long_ = _createClaimToken("Hedgent LONG", "HGLONG", perTokenValue);
         address short_ = _createClaimToken("Hedgent SHORT", "HGSHORT", perTokenValue);
         _initializeClaims(long_, short_);
+
+        uint256 unused = address(this).balance - balanceBefore;
+        if (unused > 0) {
+            (bool ok,) = payable(msg.sender).call{value: unused}("");
+            if (!ok) revert HbarRefundFailed();
+        }
+    }
+
+    /// @notice Accepts HBAR only as an HTS refund during provisioning; anything else
+    /// would be locked forever, so it is rejected.
+    receive() external payable {
+        if (msg.sender != address(HTS)) revert UnexpectedHbar();
     }
 
     function _createClaimToken(string memory name, string memory symbol, uint256 value)
