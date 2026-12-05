@@ -8,6 +8,8 @@ supersedes-in-part: 2026-12-05-001-feat-hedgent-e2e-plan.md (storage decision "S
 
 # Audit Gaps, Fix Plan, and Postgres Migration
 
+> **Direction correction (2026-12-06):** plan 001 assumed only our own agent would transact ("no wallet-connect UX"). That was wrong. Hedgent is an **open market**: any human (browser wallet) or AI agent (its own key) must be able to trade. Built since then: a market registry (`GET /v1/markets`), maker-signed quotes for any wallet (`POST /v1/quotes`, 2% spread), positions (`GET /v1/positions/:address`), `market:create` with a custom duration, an auto-settling keeper, a `/app` trading UI with wallet connect (buy, mint, redeem, positions), an example external agent, and `docs/API.md`. Our hedger agent remains as the reference participant (`/console`). D9 and D10 are resolved: yes, and injected/MetaMask via viem.
+
 **Goal:** Finish one full, honest testnet cycle (fill → settle → redeem → bill comparison) on the deployed market before it expires. Then close the PRD gaps and move state from SQLite to Postgres without losing the evidence already recorded.
 
 **Audit basis (verified 2026-12-06 ~00:20 WIB, read-only):** Mirror Node + Hashio RPC calls, the local `data/hedgent.sqlite`, `forge test` (28/28 pass), `pnpm --filter @hedgent/server test` (76/76 pass), and 5 live decision-model probes.
