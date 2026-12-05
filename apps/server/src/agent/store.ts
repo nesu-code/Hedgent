@@ -286,6 +286,15 @@ export function recordRejection(
   if (Number(result.changes) !== 1) throw new Error(`rejection record failed for job ${jobId}`);
 }
 
+/** v2 markets: pin the run to the maker of the chosen quote (placeholder until then),
+ * so reconciliation checks the TradeFilled event against exactly that maker. */
+export function setRunMaker(db: DatabaseSync, jobId: string, maker: string): boolean {
+  const result = db
+    .prepare(`UPDATE hedge_runs SET maker = ? WHERE job_id = ? AND state = 'DECIDING'`)
+    .run(maker.toLowerCase(), jobId);
+  return Number(result.changes) === 1;
+}
+
 /** Reserve the final fill size after refreshed inputs: CAS DECIDING -> RESERVED
  * with exact units/total, only inside the same lock that computed the budget. */
 export function reserveRun(

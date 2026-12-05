@@ -19,6 +19,7 @@ import path from 'node:path';
 import { decodeEventLog, encodeFunctionData, keccak256, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { hederaTestnet } from 'viem/chains';
+import { readMarket } from '../market/store.js';
 import { readPayment } from '../state/db.js';
 import { confirmHederaPayment } from '../payments/hedera-settlement.js';
 import { readManifest, readSnapshot, latestAnchoredSnapshot, listAnchoredSnapshots } from '../benchmark/store.js';
@@ -26,6 +27,8 @@ import { publishHcs } from '../chain/hcs.js';
 import {
   HEDGENT_MARKET_ABI,
   ERC20_ABI,
+  ZERO_ADDRESS,
+  encodeFill,
   parseMarketAddress,
   parsePrivateKey,
   parseQuotes,
@@ -54,6 +57,7 @@ import {
   reserveApprovedRun,
   reserveRun,
   recordSubmission,
+  setRunMaker,
   recordFilled,
   recordReverted,
   readAction,
@@ -191,7 +195,9 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     fail(err instanceof Error ? err.message : 'snapshot not fresh');
   }
 
-  const config = await readMarketConfig(client, marketAddress);
+  // The registry records the contract version at creation; an unregistered market is read as v1.
+  const version = readMarket(db, marketAddress)?.version ?? 1;
+  const config = await readMarketConfig(client, marketAddress, version);
   assertMarketMatchesManifest(config, manifest);
   if (config.settled) fail('market already settled');
 
@@ -204,7 +210,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   } catch {
     fail('cannot read/parse quotes file');
   }
-  const quotes = parseQuotes(rawQuotes);
+  const quotes = parseQuotes(rawQuotes, version);
   const chainTime = await chainNow(client);
   if (chainTime >= Number(config.expiry)) fail('market expired');
   const verified: Partial<Record<'LONG' | 'SHORT', VerifiedQuote>> = {};
@@ -253,7 +259,8 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     manifestHash: snapshot.manifestHash,
     marketAddress: marketAddress.toLowerCase(),
     taker: hedger.toLowerCase(),
-    maker: config.maker.toLowerCase(),
+    // v2 has no single maker: pinned to the chosen quote's maker below.
+    maker: (version === 2 ? ZERO_ADDRESS : config.maker).toLowerCase(),
   });
   if (!claimed) fail('job already claimed, another run or market action active; inspect manually');
   if (exposure) recordExposureRun(db, jobId, exposure);
@@ -317,6 +324,16 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   const side = decision!.side as 'LONG' | 'SHORT';
   const candidate = verified[side];
   if (!candidate) reject(`no valid ${side} quote available`, decision!);
+  if (version === 2) {
+    // The fill pays and delivers from the quote's own maker; pin the run to it, and an
+    // approved order may only be filled against the maker that was approved.
+    const quoteMaker = candidate!.quote.maker!.toLowerCase();
+    if (approved) {
+      if (approved.maker !== quoteMaker) reject('quote maker changed since approval; refusing to fill a different order', decision!);
+    } else if (!setRunMaker(db, jobId, quoteMaker)) {
+      reject('could not pin the run to the quote maker', decision!);
+    }
+  }
 
   const unitPrice = candidate!.quote.unitPriceMicros;
   const reservation = withBudgetLock(db, () => {
@@ -393,30 +410,14 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   const refreshed = withBudgetLock(db, () => sizeFor(recheck!, committedSpendMicros(db, seriesId) - totalMicros));
   if (refreshed !== units) reject('inputs changed after HCS anchoring; refusing to fill a different size', decision!);
 
-  const tuple = {
-    side: side === 'LONG' ? 0 : 1,
-    maxUnits: candidate!.quote.maxUnits,
-    unitPriceMicros: unitPrice,
-    validUntil: BigInt(candidate!.quote.validUntil),
-    nonce: candidate!.quote.nonce,
-    taker: candidate!.quote.taker,
-  };
+  // Version-aware calldata: the v2 tuple carries the quote's maker, so the contract
+  // verifies the signature and pulls inventory from exactly that account.
+  const data = encodeFill(version, candidate!.quote, units, totalMicros);
   try {
-    await client.simulateContract({
-      account: hedger,
-      address: marketAddress,
-      abi: HEDGENT_MARKET_ABI,
-      functionName: 'fill',
-      args: [tuple, candidate!.quote.signature, units, totalMicros],
-    });
+    await client.call({ account: hedger, to: marketAddress, data });
   } catch {
     reject('fill simulation failed; nothing broadcast', decision!);
   }
-  const data = encodeFunctionData({
-    abi: HEDGENT_MARKET_ABI,
-    functionName: 'fill',
-    args: [tuple, candidate!.quote.signature, units, totalMicros],
-  });
   const txHash = await signAndSend(client, hedgerKey, marketAddress, data, (hash, nonce) =>
     recordSubmission(db, jobId, hash, nonce)
   );

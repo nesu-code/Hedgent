@@ -3,6 +3,8 @@
  *
  *   tsx src/cli/quote.ts LONG|SHORT <maxUnits> <unitPriceMicros> <validUntil> <nonce> <taker>
  *
+ * On a v2 market (per the registry) any key may sign; <taker> may be 0x000...0 so anyone can fill.
+ *
  * Prints a one-element JSON array to stdout, ready to merge into a quotes file
  * for `market hedge`. Never creates approvals or moves funds — maker claim
  * approval and collateral preparation are explicit manual steps documented in
@@ -12,6 +14,7 @@ import type { Address, Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
   HEDGENT_MARKET_ABI,
+  HEDGENT_MARKET_V2_ABI,
   parseMarketAddress,
   parseQuotes,
   publicClient,
@@ -19,8 +22,9 @@ import {
   requireTestnet,
 } from '../chain/market.js';
 import { EVM_ADDRESS_RE, INT64_MAX } from '../lib/guards.js';
+import { readMarket } from '../market/store.js';
 import { signQuote } from '../market/quote.js';
-import { fail } from './common.js';
+import { fail, openOperatorDb } from './common.js';
 
 const INT_RE = /^(0|[1-9]\d*)$/;
 
@@ -55,11 +59,13 @@ async function main(): Promise<void> {
 
   const client = publicClient();
   await requireTestnet(client);
-  const config = await readMarketConfig(client, market);
+  // v2 markets (any account may quote): signed with the v2 struct, which names the maker and allows a 0x0 taker.
+  const version = readMarket(openOperatorDb(env), market)?.version ?? 1;
+  const config = await readMarketConfig(client, market, version);
   if (!config.claimsInitialized) fail('market claims not initialized');
 
   const account = privateKeyToAccount(keyRaw as Hex);
-  if (account.address.toLowerCase() !== config.maker.toLowerCase()) {
+  if (version === 1 && account.address.toLowerCase() !== config.maker.toLowerCase()) {
     fail('MAKER_PRIVATE_KEY does not match the contract maker');
   }
 
@@ -69,19 +75,16 @@ async function main(): Promise<void> {
   if (validUntil <= chainTime) fail('validUntil must be in the future');
   if (validUntil >= Number(config.expiry)) fail('validUntil must precede market expiry');
 
-  const nonceUsed = await client.readContract({
-    address: market,
-    abi: HEDGENT_MARKET_ABI,
-    functionName: 'makerNonces',
-    args: [nonce],
-  });
+  const nonceUsed = version === 2
+    ? await client.readContract({ address: market, abi: HEDGENT_MARKET_V2_ABI, functionName: 'makerNonces', args: [account.address, nonce] })
+    : await client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'makerNonces', args: [nonce] });
   if (nonceUsed) fail('nonce already consumed or cancelled on-chain');
 
   // Round-trip through the shared strict parser before printing.
   const candidate = [
-    await signQuote(keyRaw as Hex, market, { side: sideRaw, maxUnits, unitPriceMicros, validUntil, nonce, taker: takerRaw as Address }),
+    await signQuote(keyRaw as Hex, market, { side: sideRaw, maxUnits, unitPriceMicros, validUntil, nonce, taker: takerRaw as Address, ...(version === 2 ? { maker: account.address } : {}) }, version),
   ];
-  parseQuotes(candidate);
+  parseQuotes(candidate, version);
   console.log(JSON.stringify(candidate, null, 2));
 }
 

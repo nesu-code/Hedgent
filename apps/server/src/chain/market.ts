@@ -283,7 +283,8 @@ export function parseQuotes(value: unknown, version: MarketVersion = 1): SignedQ
     };
   });
   const sides = new Set(quotes.map((q) => q.side));
-  const nonces = new Set(quotes.map((q) => q.nonce.toString()));
+  // v2 nonces are per maker: two makers may legitimately use the same number.
+  const nonces = new Set(quotes.map((q) => (version === 2 ? `${q.maker!.toLowerCase()}:${q.nonce}` : q.nonce.toString())));
   if (sides.size !== quotes.length) throw new TypeError('quote sides must be distinct');
   if (nonces.size !== quotes.length) throw new TypeError('quote nonces must be distinct');
   return quotes;

@@ -64,6 +64,10 @@ test('parseQuotes: v2 requires the maker field, v1 rejects it', () => {
   assert.equal(parseQuotes([{ ...base, maker: MAKER }], 2)[0].maker, MAKER);
   assert.equal(parseQuotes([base], 1)[0].maker, undefined);
   assert.throws(() => parseQuotes([{ ...base, maker: 'nope' }], 2));
+  // v2 nonces are per maker: the same number from two makers is fine, from one maker is not.
+  const other = '0x00000000000000000000000000000000000000c3';
+  assert.equal(parseQuotes([{ ...base, maker: MAKER }, { ...base, side: 'SHORT', maker: other }], 2).length, 2);
+  assert.throws(() => parseQuotes([{ ...base, maker: MAKER }, { ...base, side: 'SHORT', maker: MAKER }], 2));
 });
 
 test('encodeFill carries the maker only for v2', () => {

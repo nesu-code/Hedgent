@@ -23,6 +23,10 @@ const ABI = parseAbi([
   'function approve(address spender, uint256 amount) returns (bool)',
   'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
 ]);
+// v2 markets (market.version === 2): the quote names its own maker, which the fill tuple must carry.
+const ABI_V2 = parseAbi([
+  'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
+]);
 const num = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
 const cfg: SpeculatorConfig = {
   momentumBps: num('SPEC_MOMENTUM_BPS', 100),
@@ -40,7 +44,7 @@ const chain = createPublicClient({ chain: hederaTestnet, transport: http(RPC) })
 const wallet = createWalletClient({ account, chain: hederaTestnet, transport: http(RPC) });
 
 interface Market { address: Address; seriesId: string; status: string; expiry: number; lowerE6: string; upperE6: string; index: { indexE6: string } | null }
-interface Quote { maxUnits: string; unitPriceMicros: string; validUntil: number; nonce: string; signature: Hex }
+interface Quote { maxUnits: string; unitPriceMicros: string; validUntil: number; nonce: string; taker?: Address; maker?: Address; signature: Hex }
 
 const log = (o: Record<string, unknown>) => console.log(JSON.stringify({ at: new Date().toISOString(), agent: 'speculator', ...o }));
 const get = async <T>(path: string): Promise<T> => {
@@ -85,10 +89,11 @@ async function step(m: Market) {
   const total = BigInt(q.totalMicros);
   if (Number(total) > Math.min(cfg.maxOrderMicros, cfg.budgetMicros - spentMicros)) return log({ market: m.seriesId, error: 'quote_over_cap', totalMicros: q.totalMicros });
   await send({ address: USDC, abi: ABI, functionName: 'approve', args: [m.address, total], account, chain: hederaTestnet });
-  const tx = await send({
-    address: m.address, abi: ABI, functionName: 'fill', account, chain: hederaTestnet,
-    args: [{ side: d.side === 'LONG' ? 0 : 1, maxUnits: BigInt(q.quote.maxUnits), unitPriceMicros: BigInt(q.quote.unitPriceMicros), validUntil: BigInt(q.quote.validUntil), nonce: BigInt(q.quote.nonce), taker: account.address }, q.quote.signature, BigInt(d.units), total],
-  });
+  // The tuple is exactly what the maker signed: taker may be 0x0 (open book quote) and v2 adds the maker.
+  const terms = { side: d.side === 'LONG' ? 0 : 1, maxUnits: BigInt(q.quote.maxUnits), unitPriceMicros: BigInt(q.quote.unitPriceMicros), validUntil: BigInt(q.quote.validUntil), nonce: BigInt(q.quote.nonce), taker: q.quote.taker ?? account.address };
+  const tx = await send(q.quote.maker
+    ? { address: m.address, abi: ABI_V2, functionName: 'fill', account, chain: hederaTestnet, args: [{ ...terms, maker: q.quote.maker }, q.quote.signature, BigInt(d.units), total] }
+    : { address: m.address, abi: ABI, functionName: 'fill', account, chain: hederaTestnet, args: [terms, q.quote.signature, BigInt(d.units), total] });
   spentMicros += Number(total);
   lastTradeAt.set(m.address, now);
   log({ market: m.seriesId, filled: d.side, units: d.units, totalMicros: q.totalMicros, spentMicros, tx });
