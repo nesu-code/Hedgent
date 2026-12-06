@@ -227,7 +227,7 @@ function readDecision(run: TryRun, row: HedgeRun | null): void {
   }
   const side = row.side === 'LONG' || row.side === 'SHORT' ? row.side : 'HOLD';
   run.decision = { side, reason: row.reason ?? '', hcsSequence: seq, hcsTopicUrl: topicLink(topic) };
-  setStep(run, 'decision', 'done', side === 'HOLD' ? 'The model decided to hold and explained why' : `The model chose ${side} and explained why`);
+  setStep(run, 'decision', 'done', side === 'HOLD' ? 'The model decided to hold and explained why' : `The model chose ${side === 'LONG' ? 'Up' : 'Down'} and explained why`);
   if (seq) setStep(run, 'anchor', 'done', `Decision written to Hedera (message #${seq})`, topicLink(topic) ?? undefined);
   else setStep(run, 'anchor', 'done', 'Decision written to Hedera');
 }
