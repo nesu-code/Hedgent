@@ -1,11 +1,10 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import type { Market } from '../../lib/api';
 import { formatDuration, formatUtc } from '../../lib/format';
-import { claimPrice, marketName, marketTicker, usd } from '../../lib/market';
-import { fmtBand, fmtCurrent, priceMove, priceOf } from '../../lib/price';
+import { marketName, marketTicker } from '../../lib/market';
+import { fmtCurrent, fmtRange, marketQuestion, priceMove } from '../../lib/price';
 import { marketBlurb } from '../../lib/glossary';
 import { useDismiss } from '../app/AppShell';
-import { Hint, InfoTip } from '../ui/Hint';
 
 export const STATUS: Record<Market['status'], { label: string; tone: string }> = {
   open: { label: 'Open', tone: 'up' },
@@ -14,11 +13,11 @@ export const STATUS: Record<Market['status'], { label: string; tone: string }> =
   unsettled: { label: 'Unsettled', tone: 'down' },
 };
 
-function Stat({ label, value, tone }: { label: ReactNode; value: string; tone?: string }) {
+function Stat({ label, value, big }: { label: ReactNode; value: ReactNode; big?: boolean }) {
   return (
-    <div className="stat">
+    <div className={big ? 'stat big' : 'stat'}>
       <span>{label}</span>
-      <span className={tone}>{value}</span>
+      <span>{value}</span>
     </div>
   );
 }
@@ -54,32 +53,23 @@ function MarketSwitcher({ markets, current, onSelect, now }: { markets: Market[]
   );
 }
 
-/** Market header: switcher, price (index when a market has none) and its move since open, band, expiry countdown, fair Rises/Falls. */
+/** Market header: switcher, the question, then three plain stats: price now, time left, and the range the payout scales across. */
 export default function MarketHeader({ markets, market, onSelect, now }: { markets: Market[]; market: Market; onSelect: (a: string) => void; now: number }) {
-  const price = priceOf(market);
   const change = priceMove(market);
-  const long = claimPrice(market, 'LONG');
-  const short = claimPrice(market, 'SHORT');
   const status = STATUS[market.status];
-  const ends = fmtBand(market);
   const tone = change === null || change === 0 ? '' : change > 0 ? 'up' : 'down';
+  const open = market.status === 'open';
 
   return (
     <section className="t-frame mkt-bar" aria-label="Market">
       <MarketSwitcher markets={markets} current={market} onSelect={onSelect} now={now} />
-      <div className="bigpx num">
-        {market.index === null ? <span className="skel" style={{ width: 80 }} aria-label={price ? 'No price yet' : 'No index yet'} /> : fmtCurrent(market)}
-        {change !== null && <span className={`chip ${tone}`} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{change >= 0 ? '+' : ''}{change.toFixed(2)}%</span>}
-        <InfoTip term={price ? 'price' : 'index'} />
-      </div>
       <div className="t-stats">
-        <Stat label={<><Hint term="band">Band</Hint> (Rises pays $0 → $1)</>} value={`${ends.lower} → ${ends.upper}`} />
-        <Stat label={<Hint term="expiry">{market.status === 'open' ? 'Expires in' : 'Expired'}</Hint>} value={market.status === 'open' ? formatDuration(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
-        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="long">Rises</Hint></>} value={long === null ? '—' : usd(long, 3)} tone="up" />
-        <Stat label={<><Hint term="fairValue">Fair</Hint> <Hint term="short">Falls</Hint></>} value={short === null ? '—' : usd(short, 3)} tone="down" />
+        <Stat big label="Price now" value={market.index === null ? <span className="skel" style={{ width: 80 }} aria-label="No price yet" /> : <>{fmtCurrent(market)}{change !== null && <span className={`chip ${tone}`} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{change >= 0 ? '+' : ''}{change.toFixed(2)}%</span>}</>} />
+        <Stat label={open ? 'Ends in' : 'Ended'} value={open ? formatDuration(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
+        <Stat label="Pays out between" value={fmtRange(market)} />
       </div>
       <span className={`chip ${status.tone}`} style={{ marginLeft: 'auto' }}>{status.label}</span>
-      <p className="mkt-blurb">{marketBlurb(market.underlying)}. Rises wins if the {price ? 'price' : 'index'} ends high, Falls if it ends low.</p>
+      <p className="mkt-blurb">{marketQuestion(market, now)}</p>
     </section>
   );
 }

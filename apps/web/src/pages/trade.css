@@ -12,6 +12,7 @@
 .stat { display: grid; gap: 2px; }
 .stat > span:first-child { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .stat > span:last-child { font-family: var(--font-num); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.stat.big > span:last-child { font: 500 24px/1.2 var(--font-head); letter-spacing: -0.01em; display: flex; align-items: center; }
 .stat .up { color: var(--up); } .stat .down { color: var(--down); }
 .switch-wrap { position: relative; }
 .asset-switch { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border-radius: 0; border: 1px dashed var(--line2); background: var(--s2); font-weight: 500; font-size: 15px; }
