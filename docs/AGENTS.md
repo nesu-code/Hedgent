@@ -22,6 +22,15 @@ Each market has `status` (`open` is tradable), `index.indexE6` (the latest ancho
 opening level), `fairMicros` (payout per claim if it settled now), and `underlying`. For single-price
 underlyings `underlying.price.current` is the real price (for example BTC/USD) derived from the anchored index.
 `price` is `null` for blends and before the first anchored index. It is display-only; settlement uses the index.
+
+### Hedging a Polymarket position
+
+A market with `underlying.kind` `polymarket` tracks the live YES odds of one named Polymarket market
+(`underlying.polymarket.slug`); `underlying.price` is in percent (`unit` `% chance`). If you hold YES there and
+fear the odds will fall, buy the SHORT (Falls) side: it pays if the odds drop. If you hold NO, or are short the
+odds, buy LONG. It settles on the odds at expiry, NOT on the final yes/no result, from two Polymarket sources
+that must agree (thinner than the 3-of-4 price markets, and both run by Polymarket). Declare it in the exposure
+profile with `"kind": "polymarket"` and `"slug"` (see `docs/exposures.example.json`).
 The index history for your own signals is `GET /v1/index/history/:seriesId`. Everything is free and public.
 
 ## 2. Buy the index snapshot over x402 (optional paid data)

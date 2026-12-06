@@ -42,6 +42,19 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
       keeps trading when gold markets are shut. Every surface says so, evidence included.
     - `usdt-usd`: index 100 is the price at market open, not exactly $1, so it tracks de-pegging
       relative to where the market opened. Dollar books can print wide spikes; the median damps them.
+  - **Polymarket markets** (v3 manifest, `underlying.kind` `polymarket`) track the live probability (the YES
+    price, 0 to 1) of ONE named Polymarket market, for people and agents that hold a position there. LONG
+    means "odds rise", SHORT means "odds fall". The market is frozen in the manifest (`polymarket`: `slug`,
+    `tokenId`, `outcome`, `title`, `endDate`, `sources`, `tolerancePoints`, `bandPoints`, `formula`) and so
+    is part of the manifest hash. Each reading needs BOTH sources: Gamma `outcomePrices[YES]` and the CLOB
+    midpoint of the YES token, within 3 percentage points; the value is their average, then a 5-minute rolling
+    median. That is 2 sources, not the 3-of-4 quorum above, and both are run by Polymarket, so they catch a
+    bad parse or a thin book, not Polymarket itself being wrong. A closed, inactive or pinned (under 1% or over
+    99%) market is refused, so nothing settles on an already-resolved event. It settles on the ODDS at expiry,
+    NOT on how the event finally resolves. Index = 100 * p / p0 (p0 is the opening probability); the band is
+    `p0 +/- d` with `d = min(bandPoints, p0 - 1, 99 - p0)` points, so it stays inside 1%..99%. `priceUnits` is
+    `micro-probability`; `underlying.price` is in percent (`unit` `% chance`, 1 decimal, for example 63.5).
+    `market:create` refuses a Polymarket market that ends before our expiry plus the settlement window.
 - Each market has a band, for example 80–120. At settlement a LONG claim pays
   `(index − lower) / (upper − lower)` USDC, clamped to $0–$1. SHORT pays the rest.
   1 LONG + 1 SHORT always redeem for exactly $1.
@@ -71,8 +84,8 @@ baselinePriceMicros, label, paysMoreIf, basisRisk }`. `paysMoreIf` is plain lang
 gold, a proxy for the gold price".
 
 `underlying.price` is the index translated back to a real price, for every kind where the index is linear in
-one price (`gpu` with 0% LLM weight, `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`, `usdt-usd`):
-`{ unit, label, baseline, current, lower, upper, decimals }`. `unit` is `$/GPU-hour` or `USD`; `baseline` is
+one price (`gpu` with 0% LLM weight, `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`, `usdt-usd`, `polymarket`):
+`{ unit, label, baseline, current, lower, upper, decimals }`. `unit` is `$/GPU-hour`, `USD` or `% chance` (Polymarket odds, values in percent); `baseline` is
 the price at open (index 100); `current` is `baseline * indexE6 / 1e8` from the latest anchored index (`null`
 before the first one); `lower`/`upper` are the band bounds as prices (`baseline * bound / 100`); `decimals`
 is the suggested display precision. Values keep two digits beyond `decimals`; round once for display. For
@@ -222,7 +235,7 @@ Read-only, no auth. The reference agent's declared exposure profile joined with 
   "totals": { "exposureUsd": 5000, "hedgedPct": 12, "spentUsd": 0.09, "paidOutUsd": null } }
 ```
 
-- `market` is the soonest-expiring open market of that `kind`, else `null` (then `targetUnits` is 0).
+- `market` is the soonest-expiring open market of that `kind` (for `polymarket`, of that `slug`), else `null` (then `targetUnits` is 0).
 - `targetUnits = floor(valueUsd * hedgeRatioPct/100 * bandWidthIndexPoints/100)`; covers only moves inside the band.
 - `hedgedUnits` counts this agent's FILLED or SUBMITTED runs on open markets of the kind; `spentMicros` counts
   them on all markets of the kind. `paidOutMicros` is the sum of CONFIRMED redeems, else `null`.
@@ -275,5 +288,6 @@ function in `apps/server/src/agent/speculator.ts`.
 ```sh
 pnpm --filter @hedgent/server market:create --kind h100 --duration 300 --band 25 --pairs 5   # new H100 market
 pnpm --filter @hedgent/server market:create --kind btc --duration 300 --pairs 5   # new spot market: btc, eth, hbar, gold (PAXG) or usdt-peg
+pnpm --filter @hedgent/server market:create --kind polymarket --pm-slug will-satoshi-move-any-bitcoin-in-2026 --duration 604800 --band 20 --pairs 5   # odds of one Polymarket market
 pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets
 ```
