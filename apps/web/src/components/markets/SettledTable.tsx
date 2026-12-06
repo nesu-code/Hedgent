@@ -7,10 +7,10 @@ import { marketTicker, usd } from '../../lib/market';
 import { fmtCurrent } from '../../lib/price';
 import { STATUS } from '../trade/MarketHeader';
 
-/** Ended markets. Rows open the detail page by click or Enter/Space; below 720px they stack as cards. */
+/** Ended markets. Rows open the trade screen by click or Enter/Space; below 720px they stack as cards. */
 export default function SettledTable({ markets }: { markets: Market[] }) {
   const navigate = useNavigate();
-  const open = (m: Market) => navigate(`/markets/${m.address}`);
+  const open = (m: Market) => navigate(`/app?market=${m.address}`);
   const onKey = (e: KeyboardEvent, m: Market) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(m); }
@@ -23,7 +23,7 @@ export default function SettledTable({ markets }: { markets: Market[] }) {
           {markets.map((m) => {
             const s = STATUS[m.status];
             return (
-              <tr key={m.address} tabIndex={0} aria-label={`${marketTicker(m)} ${m.seriesId}, open details`} onClick={() => open(m)} onKeyDown={(e) => onKey(e, m)}>
+              <tr key={m.address} tabIndex={0} aria-label={`${marketTicker(m)} ${m.seriesId}, open market`} onClick={() => open(m)} onKeyDown={(e) => onKey(e, m)}>
                 <td data-label="Market">
                   <b>{marketTicker(m)}</b> <small className="muted">{m.seriesId}</small> {m.status !== 'settled' && <span className={`chip ${s.tone}`}>{s.label}</span>}
                   <div className="mk-blurb muted">{marketBlurb(m.underlying)}</div>
