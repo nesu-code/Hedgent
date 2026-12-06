@@ -181,8 +181,8 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
 
   const modes: { id: Mode; label: string; enabled: boolean }[] = [
     { id: 'trade', label: 'Trade', enabled: open },
-    { id: 'mint', label: 'Mint pair', enabled: open },
-    { id: 'redeem', label: 'Redeem', enabled: settled },
+    { id: 'mint', label: 'Both sides', enabled: open },
+    { id: 'redeem', label: 'Collect', enabled: settled },
   ];
 
   const unitsInput = (
@@ -225,17 +225,17 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
           <>
             <div className="adv-row">
               <button type="button" className="adv-toggle" aria-pressed={advanced} onClick={() => setAdvanced((v) => !v)}>
-                Advanced: buy claims directly
+                Choose exact claims (advanced)
               </button>
             </div>
             {advanced ? (
               <>
               <div className="t-side" role="group" aria-label="Side">
                 <button type="button" aria-pressed={side === 'LONG'} className="l" onClick={() => setSide('LONG')}>
-                  Rises <span className="num">{usd(claimPrice(market, 'LONG') ?? 0, 3)}</span>
+                  Up <span className="num">{usd(claimPrice(market, 'LONG') ?? 0, 3)}</span>
                 </button>
                 <button type="button" aria-pressed={side === 'SHORT'} className="s" onClick={() => setSide('SHORT')}>
-                  Falls <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
+                  Down <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
                 </button>
               </div>
               <p className="hint">{payoutSentence(market, side)}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
@@ -248,8 +248,8 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
               <p className="hint">Payout per claim at <Hint term="expiry">expiry</Hint>, by final <Hint term={price ? 'price' : 'index'}>{what}</Hint>. Orange dashed line: the latest reading. Dot: <Hint term="breakEven">break-even</Hint>.</p>
               <div className="rows">
                 <Row label={<Hint term="quote">Est. price / claim</Hint>} value={usd(estPrice, 3)} />
-                <Row label={<Hint term="spread">Spread</Hint>} value={`~${SPREAD * 100}% over fair value`} />
-                <Row label={<>You pay (<Hint term="collateral">collateral</Hint>)</>} value={usd(cost)} />
+                <Row label={<Hint term="spread">Fee included</Hint>} value={`~${SPREAD * 100}% of the price`} />
+                <Row label="You pay" value={usd(cost)} />
                 <Row label={<Hint term="maxProfit">Max profit</Hint>} value={usd(units - cost)} tone={side === 'LONG' ? 'up' : 'down'} />
                 <Row label={<Hint term="breakEven">Break-even {what}</Hint>} value={breakEvenLevel(market, side, estPrice)} />
                 <Row label={<Hint term="leverage">Leverage · Liquidation</Hint>} value="None · Never" />
@@ -331,19 +331,19 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
 
         {mode === 'mint' && open && (
           <>
-            <p className="hint">Lock $1 per pair, get 1 Rises + 1 Falls claim. A pair always redeems for exactly $1, so you can sell one side and keep the other.<InfoTip term="pairRule" /></p>
+            <p className="hint">Pay $1, get both sides: 1 "goes up" claim and 1 "goes down" claim. Together they are always worth exactly $1, so you can sell one side and keep the other.<InfoTip term="pairRule" /></p>
             {unitsInput}
             <div className="rows">
               <Row label="You pay" value={usd(units)} />
-              <Row label="You get" value={`${units} Rises + ${units} Falls`} />
+              <Row label="You get" value={`${units} up + ${units} down`} />
             </div>
-            {cta(`Mint ${units} pair${units === 1 ? '' : 's'} · ${usd(units)}`, () => void mint(), '', units > balance && !!wallet.account)}
+            {cta(`Get both sides · ${usd(units)}`, () => void mint(), '', units > balance && !!wallet.account)}
             {wallet.account && units > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
           </>
         )}
 
         {mode === 'redeem' && (
-          !settled ? <div className="empty"><b>Redeem opens after settlement</b><span>Claims pay out once the final {what} is settled.</span></div>
+          !settled ? <div className="empty"><b>Collect opens after the market ends</b><span>Claims pay out once the final {what} is settled.</span></div>
           : !position ? <div className="empty"><b>No claims here</b><span>You hold no claims in this market.</span></div>
           : (
             <>
