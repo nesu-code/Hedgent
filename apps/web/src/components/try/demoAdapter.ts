@@ -1,6 +1,2 @@
-/**
- * Stand-in for lib/demo until the hybrid data layer lands. The lead repoints these two exports at
- * '../../lib/demo' after merging; nothing else in components/try needs to change.
- */
-export const useDemoMode = (): boolean => false;
-export const isDemoError = (_err?: unknown): boolean => false;
+/** The /try page reads demo state through here; it is the hybrid data layer in lib/demo. */
+export { isDemoError, useDemoMode } from '../../lib/demo';
