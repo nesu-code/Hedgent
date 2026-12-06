@@ -21,10 +21,12 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
     prices are in the evidence (`gpuQuotes`).
   - **AI cost blend markets** weight LLM token prices at 60% and GPU-hour at 40%.
   - **Spot markets** (v3 manifest, `underlying.kind` one of `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`,
-    `usdt-usd`) track the USD price of one unit of the asset: the median of Coinbase, Kraken, Binance
-    and CoinGecko, with at least 3 sources required and the same 10-minute stale reuse and 5-minute
-    rolling median as H100. All four sources list all five assets without a key, so the quorum is
-    3-of-4 for every kind. The registry is `apps/server/src/benchmark/underlyings.ts`; a new spot asset
+    `usdt-usd`) track the USD price of one unit of the asset: the median of Coinbase, Kraken, Binance,
+    CoinGecko and Hyperliquid (public `allMids` mid price), with at least 3 sources required and the
+    same 10-minute stale reuse and 5-minute rolling median as H100. Hyperliquid lists BTC, ETH, HBAR
+    and PAXG but not USDT, so those four kinds settle 3-of-5 and `usdt-usd` stays 3-of-4. Which
+    sources a market uses is frozen at creation in the hashed `gpuSku` label: a market created before
+    Hyperliquid was added keeps exactly its four sources and its 3-of-4 quorum. The registry is `apps/server/src/benchmark/underlyings.ts`; a new spot asset
     is one entry there. Evidence names the leg honestly (`underlying`, `underlyingLabel`,
     `priceMicros`, `quotes`, `units` such as `micro-usd-per-btc`), never as GPU.
     Cadence: the three exchange tickers move every few seconds and CoinGecko refreshes about every

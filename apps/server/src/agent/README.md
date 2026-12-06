@@ -14,7 +14,12 @@ fill or a payment blindly, and nothing auto-sells.
    clock and the quotes on offer it computes band position, trend, step
    volatility, time to expiry, fair value per claim and each quote's edge over
    fair. Pure functions, no I/O.
-2. **Decision** (`decision.ts`): the model sees only those public signals and
+   For btc, eth, hbar and gold the prompt also gets one read-only line of
+   Hyperliquid perp positioning (funding per hour and annualised, open interest
+   in USD, mark vs oracle gap), from `perp-context.ts`: 4s timeout, cached 60s,
+   omitted on any failure. It is context for the model only, not a settlement
+   input, not sized on, and not in the decision schema.
+2. **Decision** (`decision.ts`): the model sees only those public signals (plus the optional perp line) and
    returns `{side, reason}` with side `LONG`, `SHORT` or `HOLD`. A quote priced well
    above fair is a poor hedge, so HOLD is a first-class answer.
 3. **Sizing** (`policy.ts`): deterministic integer math, never the model. The
