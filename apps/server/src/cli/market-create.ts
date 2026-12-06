@@ -2,7 +2,7 @@
  * Operator CLI: create and list a tradable market.
  *
  *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
- *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|sauce|usdt-peg|usdc-peg [--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
+ *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|sauce|usdt-peg|usdc-peg|usd-idr [--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   Tail (long-shot) band: add --band-lower-pct 98 --band-upper-pct 140 (Rises pays from 98% to 140% of the opening price; replaces --band).
  *   Threshold ("above $X at expiry?"): --kind btc --threshold 44000 [--threshold-width-pct 0.5] [--force]; the strike is the baseline
  *   (index 100) and the band is 100 +/- width. A strike more than 15% from spot is refused without --force.
@@ -24,6 +24,9 @@
  * - btc, eth, hbar, gold: spot USD price, median of public exchange APIs (Coinbase, Kraken, Binance, CoinGecko, plus Hyperliquid except usdt-peg)
  *   (registry in benchmark/underlyings.ts). hbar is a rough proxy for an agent's
  *   gas exposure; gold is PAXG/USD, tokenized gold, a proxy for the gold price.
+ * - usd-idr: rupiah per US dollar (price in IDR, not USD): median of open.er-api, Frankfurter (ECB), Coinbase FX and
+ *   Indodax USDT/IDR, 3-of-4 with a 2% outlier cut; two sources are daily, two live. Rises = rupiah weaker.
+ *   Suggested: --band-lower-pct 95 --band-upper-pct 111 (about Rp 17,500 to 20,400 around 18,400).
  * - polymarket: the live odds (YES price) of one Polymarket market, two sources (Gamma and CLOB) that must
  *   agree; --band is in probability points (default 20, clipped to stay inside 1%..99%). Settles on the
  *   odds at expiry, not on the final outcome. Refused if Polymarket ends before our expiry + settle window.

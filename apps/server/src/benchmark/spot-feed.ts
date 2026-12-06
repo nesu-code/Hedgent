@@ -22,6 +22,11 @@
  * SaucerSwap API (a DEX price), 3-of-4, with a 10% outlier cut against the
  * median (see maxDeviationPct in underlyings.ts).
  *
+ * USD/IDR (the rupiah) reads four currency-rate sources instead: open.er-api.com and Frankfurter (ECB) publish
+ * about once a day, Coinbase exchange-rates and Indodax (USDT/IDR) are live. Quorum 3-of-4 with a 2% outlier cut
+ * against the median. A source that reports its own timestamp is refused only when older than the kind's
+ * maxSourceAgeSeconds (4 days, so a daily rate 20 hours old, or the ECB's Friday rate on a Monday, still counts).
+ *
  * Cadence: Coinbase, Kraken and Binance are last-trade tickers that move every
  * few seconds; CoinGecko's aggregate refreshes roughly every 1-2 minutes.
  * The Hedera mirror node /network/exchangerate is deliberately NOT a source for
@@ -40,7 +45,7 @@ const TIMEOUT_MS = 12_000;
 export const LEGACY_SPOT_SOURCES = ['coinbase', 'kraken', 'binance', 'coingecko'] as const;
 export const SPOT_SOURCES = [...LEGACY_SPOT_SOURCES, 'hyperliquid'] as const;
 /** SAUCE-only sources: MEXC (CEX) and the SaucerSwap API (DEX pools). Not part of any BTC/ETH/HBAR/gold market. */
-export type SpotSource = (typeof SPOT_SOURCES)[number] | 'mexc' | 'saucerswap';
+export type SpotSource = (typeof SPOT_SOURCES)[number] | 'mexc' | 'saucerswap' | 'openerapi' | 'frankfurter' | 'coinbasefx' | 'indodax';
 
 /** Sources for a market created now: the four legacy ones plus Hyperliquid where it lists the asset. */
 export function currentSpotSources(kind: UnderlyingKind): readonly SpotSource[] {
@@ -114,22 +119,66 @@ export function parseSaucerswap(body: unknown, tokenId: string, b: Bounds): numb
   return inBounds(Number(body.priceUsd), b);
 }
 
+/** What a source's own timestamp is checked against: `now` and the oldest acceptable age, both in seconds. */
+export interface Freshness { now: number; maxAgeSeconds: number }
+
+function fresh(source: string, reportedAt: number, f?: Freshness): void {
+  if (!f || !Number.isFinite(reportedAt) || reportedAt <= 0) return;
+  if (f.now - reportedAt > f.maxAgeSeconds) throw new Error(`${source}: data is ${Math.round((f.now - reportedAt) / 3600)}h old, limit ${Math.round(f.maxAgeSeconds / 3600)}h`);
+}
+
+/** open.er-api.com /v6/latest/USD: rates.IDR, refreshed about once a day (`time_last_update_unix`). */
+export function parseOpenErApi(body: unknown, b: Bounds, f?: Freshness): number {
+  if (!isRecord(body) || !isRecord(body.rates)) throw new Error('openerapi: no rates');
+  if (body.result !== undefined && body.result !== 'success') throw new Error('openerapi: result is not success');
+  fresh('openerapi', Number(body.time_last_update_unix), f);
+  return inBounds(Number(body.rates.IDR), b);
+}
+
+/** Frankfurter (ECB reference rates, one fix per working day): rates.IDR and the fix date (`date`, YYYY-MM-DD, taken as 00:00 UTC). */
+export function parseFrankfurter(body: unknown, b: Bounds, f?: Freshness): number {
+  if (!isRecord(body) || !isRecord(body.rates)) throw new Error('frankfurter: no rates');
+  if (typeof body.date === 'string') fresh('frankfurter', Date.parse(`${body.date}T00:00:00Z`) / 1000, f);
+  return inBounds(Number(body.rates.IDR), b);
+}
+
+/** Coinbase /v2/exchange-rates?currency=USD: data.rates.IDR, a string, live. */
+export function parseCoinbaseFx(body: unknown, b: Bounds): number {
+  if (!isRecord(body) || !isRecord(body.data) || !isRecord(body.data.rates)) throw new Error('coinbasefx: no rates');
+  return inBounds(Number(body.data.rates.IDR), b);
+}
+
+/** Indodax /api/ticker/usdtidr: ticker.last, a string. A crypto venue quoting USDT, treated as USD like the other USDT feeds. */
+export function parseIndodax(body: unknown, b: Bounds, f?: Freshness): number {
+  if (!isRecord(body) || !isRecord(body.ticker)) throw new Error('indodax: no ticker');
+  fresh('indodax', Number(body.ticker.server_time), f);
+  return inBounds(Number(body.ticker.last), b);
+}
+
 export function sourceUrls(kind: UnderlyingKind): Partial<Record<SpotSource, string>> {
   const s = underlyingSpec(kind);
   return {
     ...(s.coinbase ? { coinbase: `https://api.coinbase.com/v2/prices/${s.coinbase}/spot` } : {}),
-    kraken: `https://api.kraken.com/0/public/Ticker?pair=${s.kraken}`,
+    ...(s.kraken ? { kraken: `https://api.kraken.com/0/public/Ticker?pair=${s.kraken}` } : {}),
     ...(s.binance ? { binance: `https://api.binance.com/api/v3/ticker/price?symbol=${s.binance}` } : {}),
-    coingecko: `https://api.coingecko.com/api/v3/simple/price?ids=${s.coingecko}&vs_currencies=usd`,
-    hyperliquid: 'https://api.hyperliquid.xyz/info',
+    ...(s.coingecko ? { coingecko: `https://api.coingecko.com/api/v3/simple/price?ids=${s.coingecko}&vs_currencies=usd` } : {}),
+    ...(s.hyperliquid ? { hyperliquid: 'https://api.hyperliquid.xyz/info' } : {}),
+    ...(kind === 'usd-idr' ? {
+      openerapi: 'https://open.er-api.com/v6/latest/USD',
+      frankfurter: 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR',
+      coinbasefx: 'https://api.coinbase.com/v2/exchange-rates?currency=USD',
+      indodax: 'https://indodax.com/api/ticker/usdtidr',
+    } : {}),
     ...(s.mexc ? { mexc: `https://api.mexc.com/api/v3/ticker/price?symbol=${s.mexc}` } : {}),
     ...(s.saucerswap ? { saucerswap: `https://api.saucerswap.finance/tokens/${s.saucerswap}` } : {}),
   };
 }
 
-async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typeof fetch): Promise<number> {
+async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typeof fetch, now: number): Promise<number> {
   const spec = underlyingSpec(kind);
   const b = { min: spec.minUsd, max: spec.maxUsd };
+  const maxAge = spec.maxSourceAgeSeconds;
+  const f: Freshness | undefined = maxAge === undefined ? undefined : { now, maxAgeSeconds: maxAge };
   const init: RequestInit = { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error' };
   if (source === 'hyperliquid') {
     init.method = 'POST';
@@ -145,10 +194,14 @@ async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typ
     case 'coinbase': return parseCoinbase(body, b);
     case 'kraken': return parseKraken(body, b);
     case 'binance': return parseBinance(body, b);
-    case 'coingecko': return parseCoingecko(body, spec.coingecko, b);
+    case 'coingecko': return parseCoingecko(body, spec.coingecko ?? '', b);
     case 'hyperliquid': return parseHyperliquid(body, spec.hyperliquid ?? '', b);
     case 'mexc': return parseMexc(body, b);
     case 'saucerswap': return parseSaucerswap(body, spec.saucerswap ?? '', b);
+    case 'openerapi': return parseOpenErApi(body, b, f);
+    case 'frankfurter': return parseFrankfurter(body, b, f);
+    case 'coinbasefx': return parseCoinbaseFx(body, b);
+    case 'indodax': return parseIndodax(body, b, f);
   }
 }
 
@@ -188,7 +241,7 @@ export function createSpotFeed(kind: UnderlyingKind, opts: SpotFeedOptions = {})
 
   return async function read(): Promise<SpotReading> {
     const now = clock();
-    const results = await Promise.allSettled(sources.map((s) => readSource(kind, s, fetcher)));
+    const results = await Promise.allSettled(sources.map((s) => readSource(kind, s, fetcher, now)));
     const quotes: GpuQuote[] = [];
     const failures: string[] = [];
     results.forEach((r, i) => {
