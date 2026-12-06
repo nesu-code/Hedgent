@@ -44,8 +44,9 @@ See [Run locally](README.md#run-locally). Then:
 | `/console` | The agent's Runway, every decision with its reason, the guardrail result and links to Hedera |
 | `curl localhost:3001/v1/markets` | The same data as JSON |
 | `curl localhost:3001/v1/runway` | The agent's exposure and coverage |
+| [`docs/MCP.md`](docs/MCP.md) | An MCP server (8 read-only tools) so Claude Desktop or any agent can read markets, the agent's decisions and get a signed quote. It holds no keys |
 
-Tests: `pnpm --filter @hedgent/server test` (249 pass) and `forge test` in `contracts/` (74 pass).
+Tests: `pnpm --filter @hedgent/server test` (262 pass) and `forge test` in `contracts/` (74 pass).
 
 ## 4. What is real and what is not
 
