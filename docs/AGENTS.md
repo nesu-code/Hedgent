@@ -26,6 +26,11 @@ opening level), `fairMicros` (payout per claim if it settled now), and `underlyi
 underlyings `underlying.price.current` is the real price (for example BTC/USD) derived from the anchored index.
 `price` is `null` for blends and before the first anchored index. It is display-only; settlement uses the index.
 
+Besides plain price markets, three kinds are new and unproven until a market expires: SAUCE (`sauce-usd`, a thinner
+oracle than BTC), tail markets (an asymmetric band: one claim is a long shot worth up to about 20x, so it usually
+expires worthless) and threshold markets (`underlying.threshold` is present: LONG is "Yes, price ends above the
+strike", SHORT is "No"; fair values sit near $0 or $1 unless the price is within about half a percent of the strike).
+
 ### Hedging a Polymarket position
 
 A market with `underlying.kind` `polymarket` tracks the live YES odds of one named Polymarket market

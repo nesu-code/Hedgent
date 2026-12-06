@@ -19,14 +19,15 @@ test('kraken parser accepts its internal pair names (XXBTZUSD)', () => {
   assert.equal(parseKraken({ error: [], result: { XXBTZUSD: { c: ['43718.30000', '0.004'] } } }, { min: 1000, max: 1e7 }), 43718.3);
 });
 
-test('registry: every kind has four source symbols and an https source; aliases resolve', () => {
+test('registry: every kind has an https source and at least four source symbols; aliases resolve', () => {
   for (const kind of UNDERLYING_KINDS) {
     const u = UNDERLYINGS[kind];
-    assert.ok(u.coinbase && u.kraken && u.binance && u.coingecko);
+    assert.ok(Object.keys(sourceUrls(kind)).length >= 4);
+    assert.ok(u.kraken && u.coingecko);
     assert.ok(u.sourceUrl.startsWith('https://'));
     assert.ok(u.minUsd < u.maxUsd);
   }
-  assert.deepEqual(Object.keys(KIND_ALIASES).sort(), ['btc', 'eth', 'gold', 'hbar', 'usdt-peg']);
+  assert.deepEqual(Object.keys(KIND_ALIASES).sort(), ['btc', 'eth', 'gold', 'hbar', 'sauce', 'usdt-peg']);
   assert.match(UNDERLYINGS['paxg-usd'].label, /tokenized gold, a proxy for the gold price/);
   assert.match(UNDERLYINGS['paxg-usd'].sku, /tokenized gold, a proxy for the gold price/);
   assert.equal(sourceUrls('btc-usd').kraken, 'https://api.kraken.com/0/public/Ticker?pair=XBTUSD');
@@ -173,4 +174,70 @@ test('a frozen four-source manifest keeps exactly four sources and never calls H
     observationWindowSeconds: 3600, maxAgeSeconds: 3600, lowerE6: '75000000', upperE6: '125000000',
   });
   assert.deepEqual(spotSourcesFor(m.underlying as 'hbar-usd', m.gpuSku), LEGACY_SPOT_SOURCES);
+});
+
+
+// ---- SAUCE: Kraken, MEXC, CoinGecko, SaucerSwap; 3-of-4 with a 10% outlier cut ----
+import { parseMexc, parseSaucerswap } from '../src/benchmark/spot-feed.js';
+
+const SB = { min: 0.0005, max: 1 };
+const SAUCE_ID = '0.0.731861';
+
+test('sauce parsers read MEXC and the SaucerSwap token record', () => {
+  assert.equal(parseMexc({ symbol: 'SAUCEUSDT', price: '0.00751' }, SB), 0.00751);
+  assert.throws(() => parseMexc({ price: '7.5' }, SB), /out of bounds/);
+  assert.equal(parseSaucerswap({ id: SAUCE_ID, priceUsd: 0.007548 }, SAUCE_ID, SB), 0.007548);
+  assert.throws(() => parseSaucerswap({ id: '0.0.1', priceUsd: 0.0075 }, SAUCE_ID, SB), /no token/);
+  assert.throws(() => parseSaucerswap({ id: SAUCE_ID, priceUsd: null }, SAUCE_ID, SB), /out of bounds/);
+});
+
+test('sauce uses its own four sources, frozen regardless of the label', () => {
+  const four = ['kraken', 'mexc', 'coingecko', 'saucerswap'];
+  assert.deepEqual(currentSpotSources('sauce-usd'), four);
+  assert.deepEqual(spotSourcesFor('sauce-usd', UNDERLYINGS['sauce-usd'].sku), four);
+  assert.ok(UNDERLYINGS['sauce-usd'].sku.length <= 128);
+  assert.equal(sourceUrls('sauce-usd').saucerswap, `https://api.saucerswap.finance/tokens/${SAUCE_ID}`);
+  assert.equal(sourceUrls('sauce-usd').mexc, 'https://api.mexc.com/api/v3/ticker/price?symbol=SAUCEUSDT');
+  assert.equal(sourceUrls('sauce-usd').coinbase, undefined);
+});
+
+function sauceFetch(over: { kraken?: string; mexc?: string; cg?: number; dex?: number; down?: string[] } = {}): typeof fetch {
+  const b: Record<string, unknown> = {
+    'api.kraken.com': { result: { SAUCEUSD: { c: [over.kraken ?? '0.00748', '1'] } } },
+    'api.mexc.com': { symbol: 'SAUCEUSDT', price: over.mexc ?? '0.00751' },
+    'api.coingecko.com': { saucerswap: { usd: over.cg ?? 0.00752 } },
+    'api.saucerswap.finance': { id: SAUCE_ID, priceUsd: over.dex ?? 0.00755 },
+  };
+  return (async (url: RequestInfo | URL) => {
+    const host = new URL(String(url)).host;
+    if (over.down?.includes(host)) return new Response('down', { status: 503 });
+    return new Response(JSON.stringify(b[host]), { status: 200 });
+  }) as typeof fetch;
+}
+const SAUCE_SOURCES = currentSpotSources('sauce-usd');
+
+test('sauce composite is the median of four; one source down still passes, two down fails', async () => {
+  const all = await readSpot('sauce-usd', sauceFetch(), SAUCE_SOURCES);
+  assert.equal(all.quotes.length, 4);
+  assert.equal(all.priceMicros, '7515'); // median of 7480, 7510, 7520, 7550
+  const three = await readSpot('sauce-usd', sauceFetch({ down: ['api.mexc.com'] }), SAUCE_SOURCES);
+  assert.equal(three.quotes.length, 3);
+  assert.equal(three.priceMicros, '7520');
+  await assert.rejects(() => readSpot('sauce-usd', sauceFetch({ down: ['api.mexc.com', 'api.kraken.com'] }), SAUCE_SOURCES), /only 2 of 4 SAUCE\/USD/);
+});
+
+test('sauce: a manipulated DEX price more than 10% off the median is dropped, not averaged in', async () => {
+  const r = await readSpot('sauce-usd', sauceFetch({ dex: 0.0095 }), SAUCE_SOURCES);
+  assert.equal(r.quotes.length, 3);
+  assert.ok(!r.quotes.some((q) => q.source === 'saucerswap'));
+  assert.equal(r.priceMicros, '7510'); // median of 7480, 7510, 7520
+  assert.match(r.failures.join(';'), /saucerswap: outlier/);
+  // an outlier plus a down source leaves only two usable sources: refused
+  await assert.rejects(() => readSpot('sauce-usd', sauceFetch({ dex: 0.0095, down: ['api.kraken.com'] }), SAUCE_SOURCES), /only 2 of 4/);
+});
+
+test('sauce: a price inside the 10% cut is kept but cannot move the median past its neighbours', async () => {
+  const r = await readSpot('sauce-usd', sauceFetch({ dex: 0.0081 }), SAUCE_SOURCES);
+  assert.equal(r.quotes.length, 4);
+  assert.equal(r.priceMicros, '7515'); // median of 7480, 7510, 7520, 8100 (8% above the median, inside the cut)
 });

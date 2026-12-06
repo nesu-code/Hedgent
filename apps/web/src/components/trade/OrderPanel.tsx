@@ -6,10 +6,10 @@ import { useNow } from '../../hooks/useClock';
 import { requestQuote, type ClaimSide, type Market, type Positions, type QuoteResponse } from '../../lib/api';
 import { ERC20_ABI, FAUCETS, MARKET_ABI, MARKET_ABI_V2, accountUrl, txUrl, USDC } from '../../lib/chain';
 import { shortId } from '../../lib/format';
-import { band, claimPrice, SPREAD, usd } from '../../lib/market';
+import { band, claimPrice, fmtMultiple, isLongShot, isThreshold, SPREAD, usd } from '../../lib/market';
 import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
 import { bandWidth, DEFAULT_EXPOSURE, MAX_QUOTE_UNITS, MIN_EXPOSURE, protectSize, payoutRows, winSize } from '../../lib/protect';
-import { SIDE_CHIP, sideLabels, sideSubject } from '../../lib/sides';
+import { chipFor, sideLabels, sideSubject } from '../../lib/sides';
 import { useToast } from '../app/Toasts';
 import { Hint, InfoTip } from '../ui/Hint';
 import BandPayoff from './BandPayoff';
@@ -126,7 +126,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
       side: SIDE_INDEX[q.side], maxUnits: BigInt(q.maxUnits), unitPriceMicros: BigInt(q.unitPriceMicros),
       validUntil: BigInt(q.validUntil), nonce: BigInt(q.nonce), taker: q.taker,
     };
-    const label = `Buy ${n} ${SIDE_CHIP[side]} @ ${usd(Number(q.unitPriceMicros) / 1e6, 3)}`;
+    const label = `Buy ${n} ${chipFor(market, side)} @ ${usd(Number(q.unitPriceMicros) / 1e6, 3)}`;
     if (market.version === 2) {
       // v2: the fill pays and takes claims from the quote's own maker, so it must be named.
       if (!q.maker) { await tx.run('Get quote', () => Promise.reject(new Error('quote has no maker'))); return; }
@@ -178,8 +178,8 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
     if (!client || !position) return;
     const held = BigInt(which === 'LONG' ? position.longUnits : position.shortUnits);
     const token = which === 'LONG' ? market.longToken : market.shortToken;
-    if (!(await ensureAllowance(token, held, `Approve ${SIDE_CHIP[which]}`))) return;
-    await finish(`Redeem ${held} ${SIDE_CHIP[which]}`, () => client.writeContract({ address: market.address, abi: MARKET_ABI, functionName: 'redeem', args: [SIDE_INDEX[which], held] }));
+    if (!(await ensureAllowance(token, held, `Approve ${chipFor(market, which)}`))) return;
+    await finish(`Redeem ${held} ${chipFor(market, which)}`, () => client.writeContract({ address: market.address, abi: MARKET_ABI, functionName: 'redeem', args: [SIDE_INDEX[which], held] }));
   }
 
   const modes: { id: Mode; label: string; enabled: boolean }[] = [
@@ -235,10 +235,10 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
               <>
               <div className="t-side" role="group" aria-label="Side">
                 <button type="button" aria-pressed={side === 'LONG'} className="l" onClick={() => setSide('LONG')}>
-                  Up <span className="num">{usd(claimPrice(market, 'LONG') ?? 0, 3)}</span>
+                  {isThreshold(market) ? 'Yes' : 'Up'} <span className="num">{usd(claimPrice(market, 'LONG') ?? 0, 3)}</span>
                 </button>
                 <button type="button" aria-pressed={side === 'SHORT'} className="s" onClick={() => setSide('SHORT')}>
-                  Down <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
+                  {isThreshold(market) ? 'No' : 'Down'} <span className="num">{usd(claimPrice(market, 'SHORT') ?? 0, 3)}</span>
                 </button>
               </div>
               <p className="hint">{payoutSentence(market, side)}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
@@ -257,7 +257,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                 <Row label={<Hint term="breakEven">Break-even {what}</Hint>} value={breakEvenLevel(market, side, estPrice)} />
                 <Row label={<Hint term="leverage">Leverage · Liquidation</Hint>} value="None · Never" />
               </div>
-              {cta(`${side === 'LONG' ? 'Buy Rises' : 'Buy Falls'} · ${usd(cost)}`, () => void buy(), side === 'LONG' ? 'long' : 'short', cost > balance && !!wallet.account)}
+              {cta(`Buy ${chipFor(market, side)} · ${usd(cost)}`, () => void buy(), side === 'LONG' ? 'long' : 'short', cost > balance && !!wallet.account)}
               {wallet.account && cost > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
               </>
             ) : (
@@ -298,7 +298,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                   </p>
                   <div className="protect-stats">
                     <div><span><Hint term="spread">You pay</Hint></span><b className="num">{usd(protectCost)}</b></div>
-                    <div><span>Best case you get</span><b className="num up">{usd(claims)}</b><em className="num">{(claims / protectCost).toFixed(1)}x</em></div>
+                    <div><span>Best case you get</span><b className="num up">{usd(claims)}</b><em className="num">{fmtMultiple(claims / protectCost)}</em>{isLongShot(protectCost / claims) && <span className="chip mk-longshot">Long shot</span>}</div>
                     <div><span>Worst case you lose</span><b className="num down">{usd(protectCost)}</b></div>
                   </div>
                   <p className="hint"><Hint term="breakEven">Break-even</Hint>: {sideSubject(market)} at {breakEvenLevel(market, side, protectCost / claims)}</p>

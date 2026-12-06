@@ -32,5 +32,5 @@ pnpm --filter @hedgent/server sim:e2e --open 300 --move 10 [--keep-server]
 - CLI stdout is JSON; `npx` writes warnings to stderr, so never merge the two streams when parsing.
 
 ## Spot sources and perp context
-- Spot feeds (`apps/server/src/benchmark/spot-feed.ts`): btc, eth, hbar and gold read Coinbase, Kraken, Binance, CoinGecko and Hyperliquid (3-of-5); usdt-peg stays on the first four. A market's sources are frozen by the hashed `gpuSku` label, so older markets keep their four (`spotSourcesFor`).
+- Spot feeds (`apps/server/src/benchmark/spot-feed.ts`): sauce reads Kraken, MEXC, CoinGecko and SaucerSwap (3-of-4, 10% outlier cut); btc, eth, hbar and gold read Coinbase, Kraken, Binance, CoinGecko and Hyperliquid (3-of-5); usdt-peg stays on the first four. A market's sources are frozen by the hashed `gpuSku` label, so older markets keep their four (`spotSourcesFor`).
 - `agent/perp-context.ts` adds one Hyperliquid funding/open-interest line to the hedge prompt. It is advisory context for the model, never a settlement input, and returns null on any failure.

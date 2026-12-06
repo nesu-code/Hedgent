@@ -3,8 +3,8 @@ import type { Market, Positions, Trade } from '../../lib/api';
 import { formatDuration, formatUtc, shortId } from '../../lib/format';
 import { Link } from 'react-router-dom';
 import { Hint, InfoTip } from '../ui/Hint';
-import { claimPrice, indexValue, marketName, marketTicker, usd } from '../../lib/market';
-import { SIDE_CHIP } from '../../lib/sides';
+import { claimPrice, indexValue, isThreshold, marketName, marketTicker, usd } from '../../lib/market';
+import { chipFor } from '../../lib/sides';
 import { bandRule, fmtCurrent, formatPrice, priceOf } from '../../lib/price';
 
 type Tab = 'positions' | 'trades' | 'info';
@@ -89,7 +89,7 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
                 {[...trades].reverse().map((t) => (
                   <tr key={t.txHash}>
                     <td className="muted">{formatUtc(t.timestamp).slice(11, 19)}</td>
-                    <td className={t.side === 'LONG' ? 'up' : 'down'}>{SIDE_CHIP[t.side]}</td>
+                    <td className={t.side === 'LONG' ? 'up' : 'down'}>{chipFor(market, t.side)}</td>
                     <td>{t.units}</td>
                     <td>{usd(Number(t.unitPriceMicros) / 1e6, 3)}</td>
                     <td>{usd(Number(t.totalMicros) / 1e6)}</td>
@@ -108,7 +108,7 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
           <dl className="info">
             <div><dt>Tracks</dt><dd>{tracked}</dd></div>
             <div><dt>Ends</dt><dd>{endsAt.toLocaleString()} {market.status === 'open' && <span className="dim">({formatDuration(market.expiry - now)} left)</span>}</dd></div>
-            <div><dt>Opened at / Now</dt><dd className="num">{price ? formatPrice(price, price.baseline) : '100.00'} / {fmtCurrent(market)}</dd></div>
+            <div><dt>{isThreshold(market) ? 'Strike / Now' : 'Opened at / Now'}</dt><dd className="num">{price ? formatPrice(price, price.baseline) : '100.00'} / {fmtCurrent(market)}</dd></div>
             <div><dt>How it settles</dt><dd>The final price is published on Hedera, then winners redeem for USDC.</dd></div>
             <div>
               <dt>Links</dt>

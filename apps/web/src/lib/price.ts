@@ -6,7 +6,7 @@
  */
 import type { ClaimSide, Market, PriceInfo } from './api';
 import { formatLeft } from './format';
-import { band, breakEvenIndex, indexMove, indexValue, marketTicker } from './market';
+import { band, breakEvenIndex, indexMove, indexValue, isThreshold, marketTicker } from './market';
 
 /** Polymarket odds are served as percent values with this unit, e.g. "63.5% chance". */
 export const ODDS_UNIT = '% chance';
@@ -48,9 +48,16 @@ export function fmtBand(m: Market): { lower: string; upper: string } {
 
 export const breakEvenLevel = (m: Market, side: ClaimSide, claimPriceUsd: number): string => fmtLevel(m, breakEvenIndex(m, side, claimPriceUsd));
 
+/** The strike of a threshold market as a price ("$44,000"); its baseline is the strike. Empty string on other markets. */
+export function fmtStrike(m: Market): string {
+  const info = priceOf(m);
+  return isThreshold(m) && info ? formatPrice(info, info.baseline) : '';
+}
+
 /** What the bettor is betting on, in plain words. */
 function subject(m: Market, side: ClaimSide): string {
   const more = side === 'LONG';
+  if (isThreshold(m)) return `${marketTicker(m)} will end ${more ? 'ABOVE' : 'AT OR BELOW'} ${fmtStrike(m)}`;
   const kind = m.underlying?.kind;
   if (kind === 'gpu') return `H100 will cost ${more ? 'MORE' : 'LESS'}`;
   if (kind === 'polymarket') return `the odds on ${m.underlying && 'polymarket' in m.underlying && m.underlying.polymarket ? m.underlying.polymarket.title : 'this Polymarket market'} will ${more ? 'RISE' : 'FALL'}`;
@@ -75,6 +82,7 @@ export function payoutSentence(m: Market, side: ClaimSide): string {
 export function bandRule(m: Market): string {
   const { lower, upper } = band(m);
   const t = m.underlying?.kind === 'polymarket' ? 'the odds' : priceOf(m) ? marketTicker(m) : 'the index';
+  if (isThreshold(m)) return `Yes pays $0 if ${t} ends at or below ${fmtLevel(m, lower)}, $1 at or above ${fmtLevel(m, upper)}, and scales in between. No pays the rest.`;
   return `Rises pays $0 if ${t} ends at or below ${fmtLevel(m, lower)}, $1 at or above ${fmtLevel(m, upper)}, and scales in between. Falls pays the rest.`;
 }
 
@@ -87,6 +95,7 @@ export function marketQuestion(m: Market, now: number): string {
     const title = 'polymarket' in u && u.polymarket ? u.polymarket.title : 'this Polymarket market';
     return open ? `Will the odds of "${title}" be higher in ${formatLeft(left)}?` : `Did the odds of "${title}" end higher than they started?`;
   }
+  if (isThreshold(m)) return open ? `Will ${marketTicker(m)} end above ${fmtStrike(m)}?` : `Did ${marketTicker(m)} end above ${fmtStrike(m)}?`;
   const [thing, verb] = u?.kind === 'gpu' ? ['the H100 rental price', 'be'] : u?.kind === 'ai-cost-blend' || !u ? ['AI costs', 'be'] : [marketTicker(m), 'be'];
   return open ? `Will ${thing} ${verb} higher in ${formatLeft(left)}?` : `Did ${thing} end higher than it opened?`;
 }
@@ -96,4 +105,18 @@ export function fmtRange(m: Market): string {
   const { lower, upper } = fmtBand(m);
   // "26.5% and 66.5% chance" rather than repeating the unit twice
   return priceOf(m)?.unit === ODDS_UNIT ? `${lower.replace(ODDS_UNIT, '%')} and ${upper}` : `${lower} and ${upper}`;
+}
+
+/**
+ * The line under a market's gauge. A threshold market names its strike and the narrow window the payout
+ * scales across; every other market says where the payout starts and ends.
+ */
+export function rangeLine(m: Market): string {
+  if (isThreshold(m)) return `Strike ${fmtStrike(m)}. Yes pays $1 at ${fmtBand(m).upper} or more and $0 at ${fmtBand(m).lower} or less`;
+  return `Pays out between ${fmtRange(m)}`;
+}
+
+/** Label for the chart's reference line: the strike on a threshold market, else the opening price. */
+export function referenceLabel(m: Market, info: PriceInfo): string {
+  return `${isThreshold(m) ? 'Strike' : 'Open'} ${formatPrice(info, info.baseline)}`;
 }

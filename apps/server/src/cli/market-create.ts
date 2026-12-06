@@ -2,7 +2,10 @@
  * Operator CLI: create and list a tradable market.
  *
  *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
- *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|usdt-peg[--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
+ *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|sauce|usdt-peg [--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
+ *   Tail (long-shot) band: add --band-lower-pct 98 --band-upper-pct 140 (Rises pays from 98% to 140% of the opening price; replaces --band).
+ *   Threshold ("above $X at expiry?"): --kind btc --threshold 44000 [--threshold-width-pct 0.5] [--force]; the strike is the baseline
+ *   (index 100) and the band is 100 +/- width. A strike more than 15% from spot is refused without --force.
  *   tsx src/cli/market-create.ts --kind polymarket --pm-slug <slug> [--outcome Yes] [--band 20] [--duration 300] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
@@ -31,6 +34,7 @@ import { currentSpotSources, readSpot } from '../benchmark/spot-feed.js';
 import { lookupPolymarket, readPolymarket } from '../benchmark/polymarket.js';
 import { buildPolymarketSpec, validatePolymarketArgs } from '../market/polymarket-spec.js';
 import { KIND_ALIASES, UNDERLYINGS } from '../benchmark/underlyings.js';
+import { risesFairAt, tailBand, thresholdSpec } from '../market/shapes.js';
 import { bandAround, createMarket, type CreateMarketInput } from '../market/create.js';
 import { fail, openOperatorDb, requiredEnv } from './common.js';
 
@@ -39,6 +43,14 @@ const DEFAULT_READING = { input: '75000', output: '250000', gpu: '1000000', sour
 function flag(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
+}
+
+function numFlag(name: string): number | undefined {
+  const raw = flag(name);
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  if (!raw.trim() || !Number.isFinite(n)) fail(`--${name} must be a number`);
+  return n;
 }
 
 function intFlag(name: string, fallback: number): number {
@@ -98,9 +110,33 @@ async function main(): Promise<void> {
     const u = UNDERLYINGS[spotKind];
     const spot = await readSpot(spotKind, fetch, currentSpotSources(spotKind));
     console.error(`market-create: ${u.label} composite ${spot.priceMicros} ${u.units} from ${spot.quotes.map((q) => q.source).join(', ')}`);
+    const threshold = numFlag('threshold');
+    const lowerPct = numFlag('band-lower-pct');
+    const upperPct = numFlag('band-upper-pct');
+    if ((lowerPct === undefined) !== (upperPct === undefined)) fail('--band-lower-pct and --band-upper-pct go together');
+    if (threshold !== undefined && (lowerPct !== undefined || flag('band') !== undefined)) fail('--threshold sets its own band (--threshold-width-pct); do not combine it with --band or --band-lower-pct');
+    if (threshold === undefined && flag('threshold-width-pct') !== undefined) fail('--threshold-width-pct needs --threshold');
+    if (lowerPct !== undefined && flag('band') !== undefined) fail('use either --band or --band-lower-pct/--band-upper-pct');
+    let shape: Pick<CreateMarketInput, 'lowerE6' | 'upperE6' | 'threshold'>;
+    try {
+      if (threshold !== undefined) {
+        const t = thresholdSpec(threshold, BigInt(spot.priceMicros), { minUsd: u.minUsd, maxUsd: u.maxUsd }, { widthPct: numFlag('threshold-width-pct'), force: process.argv.includes('--force') });
+        shape = { lowerE6: t.lowerE6, upperE6: t.upperE6, threshold: { strikeMicros: t.strikeMicros } };
+        const fair = risesFairAt(t.openingIndexE6, t.lowerE6, t.upperE6);
+        console.error(`market-create: threshold ${u.label} above ${threshold}; spot ${Number(spot.priceMicros) / 1e6} is ${t.distancePct.toFixed(2)}% ${t.distancePct >= 0 ? 'below' : 'above'} the strike; opens at index ${Number(t.openingIndexE6) / 1e6}, Yes fair $${fair.toFixed(4)}, No fair $${(1 - fair).toFixed(4)}`);
+      } else if (lowerPct !== undefined && upperPct !== undefined) {
+        const t = tailBand(lowerPct, upperPct);
+        shape = { lowerE6: t.lowerE6, upperE6: t.upperE6 };
+        console.error(`market-create: tail band ${lowerPct}-${upperPct}; Rises fair $${t.risesFair.toFixed(4)}, cheap side ${t.cheapSide} up to ${t.cheapMultiple.toFixed(1)}x`);
+      } else {
+        shape = bandAround(intFlag('band', u.defaultBandPct));
+      }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'market shape rejected');
+    }
     spec = {
       ...base,
-      ...bandAround(intFlag('band', u.defaultBandPct)),
+      ...shape,
       underlying: spotKind,
       // The v3 price leg rides in gpuHourlyMicros; the LLM leg is unused.
       reading: { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: spot.priceMicros, sourceObservedAt: spot.observedAt, gpuQuotes: spot.quotes },

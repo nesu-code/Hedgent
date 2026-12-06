@@ -133,7 +133,7 @@ export interface Books {
 
 export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
 
-export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd' | 'polymarket';
+export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd' | 'sauce-usd' | 'polymarket';
 
 /** The index translated back to one real price; null/absent for blends and older APIs. */
 export interface PriceInfo {
@@ -186,6 +186,8 @@ export interface Market {
     priceUnits: string;
     baselinePriceMicros: string;
     price?: PriceInfo | null;
+    /** Only on a binary-style market: index 100 is this strike, so the question is "above the strike?". */
+    threshold?: { strikeMicros: string };
     /** Only on kind 'polymarket': the one Polymarket market the odds come from. */
     polymarket?: { slug: string; tokenId: string; outcome: string; title: string; endDate: number };
   } | null;

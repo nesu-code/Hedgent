@@ -21,7 +21,7 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
     prices are in the evidence (`gpuQuotes`).
   - **AI cost blend markets** weight LLM token prices at 60% and GPU-hour at 40%.
   - **Spot markets** (v3 manifest, `underlying.kind` one of `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`,
-    `usdt-usd`) track the USD price of one unit of the asset: the median of Coinbase, Kraken, Binance,
+    `usdt-usd`, `sauce-usd`) track the USD price of one unit of the asset: the median of Coinbase, Kraken, Binance,
     CoinGecko and Hyperliquid (public `allMids` mid price), with at least 3 sources required and the
     same 10-minute stale reuse and 5-minute rolling median as H100. Hyperliquid lists BTC, ETH, HBAR
     and PAXG but not USDT, so those four kinds settle 3-of-5 and `usdt-usd` stays 3-of-4. Which
@@ -42,8 +42,24 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
     - `paxg-usd`: PAXG/USD, tokenized gold, a proxy for the gold price. PAXG is a token backed by one
       troy ounce of gold, not the gold spot or futures price; it can trade at a premium or discount and
       keeps trading when gold markets are shut. Every surface says so, evidence included.
+    - `sauce-usd`: SAUCE, the token of SaucerSwap (Hedera's DEX). It is on none of Coinbase, Binance or
+      Hyperliquid, so it uses Kraken (`SAUCEUSD`), MEXC (`SAUCEUSDT`, treated as USD), CoinGecko
+      (`saucerswap`) and the SaucerSwap API (`/tokens/0.0.731861`, `priceUsd`, derived from its on-chain
+      pools). Quorum is 3 of 4, after any source more than 10% from the median is dropped (it appears in
+      `failures`, not in `quotes`). Thinner than BTC: the DEX price can be pushed with capital and CoinGecko
+      partly aggregates the same venues, so the sources are not fully independent.
     - `usdt-usd`: index 100 is the price at market open, not exactly $1, so it tracks de-pegging
       relative to where the market opened. Dollar books can print wide spikes; the median damps them.
+  - **Tail markets** are ordinary spot markets with an asymmetric band, for example `lowerE6` 98000000 and
+    `upperE6` 140000000: Rises pays $0 at or below 98% of the opening price and $1 at or above 140%, so it
+    opens near $0.048 (best case about 20x) and Falls near $0.95. Nothing in the manifest marks them; read
+    the band (`lowerE6`, `upperE6`) and `fairMicros`.
+  - **Threshold markets** (v3 manifest with `threshold: { strikeMicros }`, and `underlying.threshold` in
+    `GET /v1/markets`) ask "will the price end above the strike?". The strike is the baseline
+    (`baselineGpuHourlyMicros` equals `strikeMicros`), so index 100 is the strike and
+    `underlying.price.baseline` is the strike in USD. The band is 100 plus or minus 0.5% by default, so LONG
+    is "Yes" (about $1 above the strike) and SHORT is "No". The key is absent on every other manifest, so
+    their hashes do not change.
   - **Polymarket markets** (v3 manifest, `underlying.kind` `polymarket`) track the live probability (the YES
     price, 0 to 1) of ONE named Polymarket market, for people and agents that hold a position there. LONG
     means "odds rise", SHORT means "odds fall". The market is frozen in the manifest (`polymarket`: `slug`,
@@ -86,7 +102,7 @@ baselinePriceMicros, label, paysMoreIf, basisRisk }`. `paysMoreIf` is plain lang
 gold, a proxy for the gold price".
 
 `underlying.price` is the index translated back to a real price, for every kind where the index is linear in
-one price (`gpu` with 0% LLM weight, `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`, `usdt-usd`, `polymarket`):
+one price (`gpu` with 0% LLM weight, `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`, `usdt-usd`, `sauce-usd`, `polymarket`):
 `{ unit, label, baseline, current, lower, upper, decimals }`. `unit` is `$/GPU-hour`, `USD` or `% chance` (Polymarket odds, values in percent); `baseline` is
 the price at open (index 100); `current` is `baseline * indexE6 / 1e8` from the latest anchored index (`null`
 before the first one); `lower`/`upper` are the band bounds as prices (`baseline * bound / 100`); `decimals`
