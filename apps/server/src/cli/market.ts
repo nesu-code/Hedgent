@@ -41,6 +41,7 @@ import {
   type VerifiedQuote,
 } from '../chain/market.js';
 import { maxHedgeUnits, sizingBillBasis } from '../agent/policy.js';
+import { fetchPerpContext, perpCoinFor } from '../agent/perp-context.js';
 import { decideSide, type DecisionResult } from '../agent/decision.js';
 import { computeSignals } from '../agent/signals.js';
 import { resolveLlmConfig } from '../llm/gateway.js';
@@ -275,8 +276,11 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     // Same decided side as approved; the model is never re-asked.
     decision = { side: approved.side as 'LONG' | 'SHORT', reason: approved.reason ?? '' };
   } else try {
+    // Read-only context; never throws and returns null on any failure, so it cannot block the cycle.
+    const perp = await fetchPerpContext(perpCoinFor(manifest.underlying));
     decision = await decideSide(
       {
+        ...(perp ? { perp } : {}),
         mode: manifest.mode,
         indexE6: snapshot.indexE6,
         lowerE6: manifest.lowerE6,
