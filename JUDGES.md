@@ -34,6 +34,23 @@ The message body is base64; decode it to see the decision record.
 | Polymarket odds (H100 price above $2.90 in Jan 2027), 7 days | [`0xB1E7…a6e0`](https://hashscan.io/testnet/contract/0xb1e7b8f1946276effb70dbcd47f5cc0ecd91a6e0) |
 | HBAR/USD, 7 days | [`0xA63A…70A8`](https://hashscan.io/testnet/contract/0xa63a95ec05cbdf2efad07bb1ad55ca99ebe570a8) |
 
+## Verified source
+
+Every market contract below is verified on Sourcify with an **exact match** (creation and runtime bytecode), so
+HashScan shows the source. Check one: `curl -s https://sourcify.dev/server/v2/contract/296/0x888e2b68b22C9f6FAB8102Bc73FA7FBD0ab27406`
+
+| Market | Version | Verified source |
+|---|---|---|
+| BTC 5h (`btc-v2-demo3`) | v2 | [`0x888e…7406`](https://repo.sourcify.dev/296/0x888e2b68b22C9f6FAB8102Bc73FA7FBD0ab27406) |
+| Polymarket odds (`pm-h100-jan27`) | v2 | [`0xB1E7…a6e0`](https://repo.sourcify.dev/296/0xB1E7b8f1946276EFFB70DbCd47F5Cc0eCD91a6e0) |
+| HBAR 7d (`hbar-v2-7d`) | v2 | [`0xA63A…70A8`](https://repo.sourcify.dev/296/0xA63A95ec05CBdF2efAD07BB1AD55cA99eBE570A8) |
+| BTC settled by the keeper (`btc-v2-s4`) | v2 | [`0x9d4A…eD73`](https://repo.sourcify.dev/296/0x9d4Aee6c020E011678f1a905F24EA38646C7eD73) |
+| BTC, never settled (keeper bug, `btc-v2-1h`) | v2 | [`0xa2E1…4046`](https://repo.sourcify.dev/296/0xa2E134614fff00C64259d131bEB5E14bdD994046) |
+| H100 7d (`h100-7d`) | v1 | [`0x7fa9…9914`](https://repo.sourcify.dev/296/0x7fa92e64b8951DeC7Fa127f4c44FE9aACd1d9914) |
+| Full-lifecycle simulation market | v1 | [`0x2164…8FD4`](https://repo.sourcify.dev/296/0x2164d008d3802335b89c398f5EeeDaB95e3f8FD4) |
+
+Unfinished deployments from failed attempts (no collateral, not listed in the app) are not verified.
+
 ## 3. Run it yourself (about 3 minutes)
 
 See [Run locally](README.md#run-locally). Then:
