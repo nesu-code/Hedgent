@@ -1,4 +1,5 @@
 /** Response shapes of the read-only Hedgent API (apps/server). */
+import { apiSend } from './demo';
 
 export interface Manifest {
   seriesId: string;
@@ -290,7 +291,7 @@ export interface Positions {
 
 /** POST /v1/quotes; throws with the server's error code on failure. */
 export async function requestQuote(body: { market: string; side: ClaimSide; units: number; taker: string }): Promise<QuoteResponse> {
-  const res = await fetch('/v1/quotes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await apiSend('/v1/quotes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const json = (await res.json()) as QuoteResponse & { error?: string; detail?: string };
   if (!res.ok) {
     const e = json as { error?: string; detail?: string; available?: string; maxUnits?: string };

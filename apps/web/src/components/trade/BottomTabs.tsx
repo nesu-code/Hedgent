@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { evidenceHref } from '../../lib/demo';
 import type { Market, Positions, Trade } from '../../lib/api';
 import { formatDuration, formatUtc, shortId } from '../../lib/format';
 import { Link } from 'react-router-dom';
@@ -114,7 +115,7 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
               <dt>Links</dt>
               <dd>
                 <a className="link" href={market.hashscanUrl} target="_blank" rel="noreferrer">Contract ↗</a>
-                {market.index && <> · <a className="link" href={`/v1/index/evidence/${market.index.evidenceHash}`} target="_blank" rel="noreferrer">Latest evidence ↗</a></>}
+                {market.index && <> · <a className="link" href={evidenceHref(market.index.evidenceHash)} target="_blank" rel="noreferrer">Latest evidence ↗</a></>}
               </dd>
             </div>
           </dl>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Proof } from '../lib/api';
+import { apiGet, useDemoEpoch } from '../lib/demo';
 import type { ResourceStatus } from './useResource';
 
 /**
@@ -8,6 +9,7 @@ import type { ResourceStatus } from './useResource';
  * A null list waits; a 404 is an empty result.
  */
 export function useProofs(seriesIds: string[] | null, revision: number): { proofs: Proof[]; status: ResourceStatus } {
+  const epoch = useDemoEpoch();
   const key = seriesIds ? seriesIds.join('|') : null;
   const [state, setState] = useState<{ key: string; proofs: Proof[]; error: boolean }>();
 
@@ -16,15 +18,13 @@ export function useProofs(seriesIds: string[] | null, revision: number): { proof
     const controller = new AbortController();
     const ids = key ? key.split('|') : [];
     void Promise.all(ids.map(async (id) => {
-      const res = await fetch(`/v1/proof/${encodeURIComponent(id)}`, { signal: controller.signal });
-      if (res.status === 404) return null;
-      if (!res.ok) throw new Error('Request failed');
-      return (await res.json()) as Proof;
+      const res = await apiGet<Proof>(`/v1/proof/${encodeURIComponent(id)}`, controller.signal);
+      return res.data ?? null;
     }))
       .then((all) => { if (!controller.signal.aborted) setState({ key, proofs: all.filter((p): p is Proof => p !== null), error: false }); })
       .catch(() => { if (!controller.signal.aborted) setState({ key, proofs: [], error: true }); });
     return () => controller.abort();
-  }, [key, revision]);
+  }, [key, revision, epoch]);
 
   const current = state?.key === key ? state : undefined;
   const status: ResourceStatus = current?.error ? 'error' : key !== null && !current ? 'loading' : 'ready';
