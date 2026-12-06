@@ -44,8 +44,15 @@ export default function PriceChart({ market, info, history, trades, now, loading
   const data = useMemo<LivelinePoint[]>(() => {
     const byTime = new Map<number, number>();
     for (const p of history) byTime.set(p.observedAt, priceFromIndex(info, Number(p.indexE6) / 1e6));
-    return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value }));
-  }, [history, info]);
+    const pts = [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value }));
+    // The keeper only records a reading when the price moves, so an unchanged price is drawn flat up to now.
+    const last = pts[pts.length - 1];
+    const end = market.status === 'open' ? Math.floor(now / 15) * 15 : market.expiry;
+    if (last && end > last.time) pts.push({ time: end, value: last.value });
+    return pts;
+  }, [history, info, now, market.status, market.expiry]);
+  // liveline stretches any range, so a price that has not moved at all is drawn as a plain flat line instead.
+  const flat = data.length > 0 && data.every((p) => Math.abs(p.value / data[0].value - 1) < 1e-5);
   const latest = data.length ? data[data.length - 1].value : info.current ?? info.baseline;
   const open = market.status === 'open';
 
@@ -80,7 +87,14 @@ export default function PriceChart({ market, info, history, trades, now, loading
       <div className="chart-box">
         {loading && !history.length && <span className="skel block" aria-label="Loading chart" />}
         <div className="chart-host" role="img" aria-label={`${info.label} over time, ${trades.length} trades`}>
-          {data.length > 1 && (
+          {flat && data.length > 0 && (
+            <div className="chart-flat">
+              <svg viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="1" x2="100" y2="1" /></svg>
+              <span className="chart-flat-badge num">{formatPrice(info, latest)}</span>
+              <span className="chart-flat-note muted">Unchanged since the market opened</span>
+            </div>
+          )}
+          {!flat && data.length > 1 && (
             <Liveline
               data={data}
               value={latest}
@@ -112,7 +126,7 @@ export default function PriceChart({ market, info, history, trades, now, loading
             />
           )}
         </div>
-        {!loading && data.length < 2 && <p className="chart-empty">{data.length ? 'Collecting price readings...' : 'No price readings yet for this market.'}</p>}
+        {!loading && data.length < 2 && !flat && <p className="chart-empty">{data.length ? 'Collecting price readings...' : 'No price readings yet for this market.'}</p>}
       </div>
       <div className="chart-foot num muted">
         {history.length ? `${fmtCurrent(market)} now · ${trades.length} trades` : 'Waiting for the first price reading'}

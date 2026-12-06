@@ -141,3 +141,10 @@
 .protect-more summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 4px 0; }
 .protect-more[open] summary { margin-bottom: 8px; }
 a.cta { display: block; text-align: center; text-decoration: none; }
+
+/* price has not moved since open: plain flat line instead of an auto-zoomed one */
+.chart-flat { position: absolute; inset: 0; display: grid; place-items: center; }
+.chart-flat svg { position: absolute; left: 0; right: 0; top: 50%; width: 100%; height: 2px; transform: translateY(-50%); }
+.chart-flat line { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart-flat-badge { position: absolute; right: 8px; top: calc(50% - 34px); padding: 4px 10px; background: #2f9e5a; color: #fff; font-size: 13px; border-radius: 4px; }
+.chart-flat-note { position: absolute; left: 12px; top: calc(50% + 12px); font-size: 12px; }
