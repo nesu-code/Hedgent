@@ -7,6 +7,7 @@ import { retryLive, useDemoMode, useSnapshotAt } from '../../lib/demo';
 import { fmtCurrent, priceMove } from '../../lib/price';
 
 const TAB_ICONS = {
+  '/try': <path d="M6 4l10 6-10 6z" />,
   '/docs': <path d="M5 3h7l3 3v11H5zM8 9h4M8 12h4" />,
   '/markets': <path d="M4 5h12M4 10h12M4 15h12" />,
   '/app': <path d="M3 14l4-5 3 3 5-7M12 5h3v3" />,
@@ -14,6 +15,7 @@ const TAB_ICONS = {
 };
 
 const NAV = [
+  { href: '/try', label: 'Try it' },
   { href: '/markets', label: 'Markets' },
   { href: '/app', label: 'Trade' },
   { href: '/console', label: 'Console' },
@@ -91,7 +93,7 @@ function DemoBanner() {
 }
 
 /** Sticky app header: market marquee, brand, nav, network pill and a right-hand slot (wallet). */
-export default function AppShell({ active, markets, right }: { active: '/app' | '/console' | '/markets' | '/docs'; markets?: Market[]; right?: ReactNode }) {
+export default function AppShell({ active, markets, right }: { active: '/try' | '/app' | '/console' | '/markets' | '/docs'; markets?: Market[]; right?: ReactNode }) {
   return (
     <>
       <AppGuides />
