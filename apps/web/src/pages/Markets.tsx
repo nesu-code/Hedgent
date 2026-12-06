@@ -88,10 +88,10 @@ function MarketsList() {
   );
 }
 
-/** /markets?market=<address> is the old master-detail link: send it to the detail page. */
+/** /markets?market=<address> is the old master-detail link: send it to the trade screen. */
 export default function Markets() {
   const [params] = useSearchParams();
   const legacy = params.get('market');
-  if (legacy) return <Navigate to={`/markets/${legacy}`} replace />;
+  if (legacy) return <Navigate to={`/app?market=${legacy}`} replace />;
   return <MarketsList />;
 }

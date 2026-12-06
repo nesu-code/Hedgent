@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Market, Positions, Trade } from '../../lib/api';
 import { formatDuration, formatUtc, shortId } from '../../lib/format';
-import HowItWorks from '../app/HowItWorks';
+import { Link } from 'react-router-dom';
 import { Hint, InfoTip } from '../ui/Hint';
 import { claimPrice, indexValue, marketName, marketTicker, usd } from '../../lib/market';
 import { SIDE_CHIP } from '../../lib/sides';
@@ -32,6 +32,10 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
     </div>
   );
   const empty = (title: string, hint: ReactNode) => <div className="empty"><b>{title}</b><span>{hint}</span></div>;
+  const howLink = <Link className="link" to="/docs">How it works</Link>;
+  const endsAt = new Date(market.expiry * 1000);
+  const u = market.underlying;
+  const tracked = u ? ('priceSku' in u ? u.priceSku : u.kind === 'gpu' ? u.gpuSku : `${u.llmPercent}% ${u.modelSku} + ${100 - u.llmPercent}% ${u.gpuSku}`) : '—';
   const tabs = [['positions', `Positions${rows.length ? ` ${rows.length}` : ''}`], ['trades', `Activity ${trades.length}`], ['info', 'Market info']] as const;
 
   return (
@@ -47,9 +51,9 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
       </div>
 
       {tab === 'positions' && (
-        !connected ? <HowItWorks />
+        !connected ? empty('Connect a wallet to see your positions', howLink)
         : positionsLoading && !positions ? rowsSkeleton
-        : !rows.length ? <HowItWorks />
+        : !rows.length ? empty('No positions yet', <>Pick a side in the panel on the right. {howLink}</>)
         : (
           <div className="tbl-wrap">
             <table className="tbl num">
@@ -100,19 +104,33 @@ export default function BottomTabs({ market, markets, positions, trades, tradesL
       )}
 
       {tab === 'info' && (
-        <dl className="info">
-          <div><dt><Hint term="market">Market</Hint></dt><dd>{marketName(market)} <span className="dim">({market.seriesId})</span></dd></div>
-          <div><dt><Hint term={price ? 'price' : 'index'}>{price ? 'Underlying' : 'Underlying (index)'}</Hint></dt><dd>{market.underlying ? ('priceSku' in market.underlying ? market.underlying.priceSku : market.underlying.kind === 'gpu' ? market.underlying.gpuSku : `${market.underlying.llmPercent}% ${market.underlying.modelSku} + ${100 - market.underlying.llmPercent}% ${market.underlying.gpuSku}`) : '—'}</dd></div>
-          {price && <div><dt><Hint term="price">Price</Hint></dt><dd className="num">{fmtCurrent(market)} <span className="dim">(opened at {formatPrice(price, price.baseline)})</span></dd></div>}
-          {idx !== null && <div><dt><Hint term="index">Index (100 at open)</Hint></dt><dd className="num">{idx.toFixed(2)}</dd></div>}
-          <div><dt><Hint term="pairRule">Payout</Hint></dt><dd>{bandRule(market)} Fully collateralized.</dd></div>
-          <div><dt><Hint term="fairValue">Fair value</Hint> Rises / Falls</dt><dd className="num">{claimPrice(market, 'LONG') === null ? '—' : `${usd(claimPrice(market, 'LONG') ?? 0, 3)} / ${usd(claimPrice(market, 'SHORT') ?? 0, 3)}`}</dd></div>
-          <div><dt><Hint term="expiry">Expiry</Hint></dt><dd>{formatUtc(market.expiry)} {market.status === 'open' && <span className="dim">({formatDuration(market.expiry - now)})</span>}</dd></div>
-          <div><dt><Hint term="settlementDeadline">Settlement deadline</Hint></dt><dd>{formatUtc(market.settlementDeadline)}</dd></div>
-          <div><dt><Hint term={market.underlying?.mode === 'live' ? 'live' : 'replay'}>Data mode</Hint></dt><dd>{market.underlying?.mode === 'live' ? 'Live public feed, anchored on Hedera HCS' : 'Operator-recorded reading'}</dd></div>
-          <div><dt>Contract</dt><dd><a className="link" href={market.hashscanUrl} target="_blank" rel="noreferrer">{shortId(market.address)} ↗</a></dd></div>
-          {market.index && <div><dt><Hint term="evidence">Latest evidence</Hint></dt><dd><a className="link" href={`/v1/index/evidence/${market.index.evidenceHash}`} target="_blank" rel="noreferrer">{shortId(market.index.evidenceHash)} ↗</a></dd></div>}
-        </dl>
+        <>
+          <dl className="info">
+            <div><dt>Tracks</dt><dd>{tracked}</dd></div>
+            <div><dt>Ends</dt><dd>{endsAt.toLocaleString()} {market.status === 'open' && <span className="dim">({formatDuration(market.expiry - now)} left)</span>}</dd></div>
+            <div><dt>Opened at / Now</dt><dd className="num">{price ? formatPrice(price, price.baseline) : '100.00'} / {fmtCurrent(market)}</dd></div>
+            <div><dt>How it settles</dt><dd>The final price is published on Hedera, then winners redeem for USDC.</dd></div>
+            <div>
+              <dt>Links</dt>
+              <dd>
+                <a className="link" href={market.hashscanUrl} target="_blank" rel="noreferrer">Contract ↗</a>
+                {market.index && <> · <a className="link" href={`/v1/index/evidence/${market.index.evidenceHash}`} target="_blank" rel="noreferrer">Latest evidence ↗</a></>}
+              </dd>
+            </div>
+          </dl>
+          <details className="tech">
+            <summary>Technical details</summary>
+            <dl className="info">
+              <div><dt><Hint term="market">Market</Hint></dt><dd>{marketName(market)} <span className="dim">({market.seriesId})</span></dd></div>
+              {idx !== null && <div><dt><Hint term="index">Index (100 at open)</Hint></dt><dd className="num">{idx.toFixed(2)}</dd></div>}
+              <div><dt><Hint term="pairRule">Payout rule</Hint></dt><dd>{bandRule(market)} Fully collateralized.</dd></div>
+              <div><dt><Hint term="fairValue">Fair value</Hint> Rises / Falls</dt><dd className="num">{claimPrice(market, 'LONG') === null ? '—' : `${usd(claimPrice(market, 'LONG') ?? 0, 3)} / ${usd(claimPrice(market, 'SHORT') ?? 0, 3)}`}</dd></div>
+              <div><dt><Hint term="settlementDeadline">Settlement deadline</Hint></dt><dd>{formatUtc(market.settlementDeadline)}</dd></div>
+              <div><dt><Hint term={market.underlying?.mode === 'live' ? 'live' : 'replay'}>Data mode</Hint></dt><dd>{market.underlying?.mode === 'live' ? 'Live public feed, anchored on Hedera HCS' : 'Operator-recorded reading'}</dd></div>
+              <div><dt>Contract address</dt><dd>{shortId(market.address)}</dd></div>
+            </dl>
+          </details>
+        </>
       )}
     </section>
   );

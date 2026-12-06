@@ -45,6 +45,12 @@ export function claimPrice(m: Market, side: ClaimSide): number | null {
   return side === 'LONG' ? long : 1 - long;
 }
 
+/** What one claim costs to buy now: fair value plus the maker's spread, capped at $1. Null before the first reading. */
+export function askPrice(m: Market, side: ClaimSide): number | null {
+  const fair = claimPrice(m, side);
+  return fair === null ? null : Math.min(1, fair * (1 + SPREAD));
+}
+
 export const band = (m: Market) => ({ lower: Number(m.lowerE6) / 1e6, upper: Number(m.upperE6) / 1e6 });
 
 /** Index level at which a claim bought at `price` exactly breaks even at settlement. */

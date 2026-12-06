@@ -12,6 +12,7 @@
 .stat { display: grid; gap: 2px; }
 .stat > span:first-child { font-size: 12px; color: var(--dim); white-space: nowrap; }
 .stat > span:last-child { font-family: var(--font-num); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.stat.big > span:last-child { font: 500 24px/1.2 var(--font-head); letter-spacing: -0.01em; display: flex; align-items: center; }
 .stat .up { color: var(--up); } .stat .down { color: var(--down); }
 .switch-wrap { position: relative; }
 .asset-switch { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border-radius: 0; border: 1px dashed var(--line2); background: var(--s2); font-weight: 500; font-size: 15px; }
@@ -84,15 +85,6 @@
 .trade-tx--confirmed { color: var(--up); }
 .trade-tx--failed { color: var(--down); }
 
-/* ── First-visit guide ── */
-.how { padding: 20px; display: grid; gap: 14px; }
-.how-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.how-head b { font: 500 16px/1.2 var(--font-head); }
-.how-steps { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; counter-reset: how; }
-.how-steps li { counter-increment: how; padding: 12px 14px; background: var(--s2); border: 1px dashed var(--line); font-size: 13px; line-height: 1.55; color: var(--muted); }
-.how-steps li::before { content: counter(how) " /"; display: block; margin-bottom: 4px; font-size: 11px; color: var(--accent-hi); }
-.how-steps li b { display: block; color: var(--fg); font-weight: 500; }
-@media (max-width: 760px) { .how-steps { grid-template-columns: minmax(0, 1fr); } }
 /* ── Bottom tabs ── */
 .tabs { display: flex; gap: 4px; }
 .tabs button { padding: 8px 14px; border-radius: 0; font-size: 14px; color: var(--muted); font-weight: 500; }
@@ -133,3 +125,5 @@
 .protect-sum p { margin: 0; }
 .protect-tbl { width: 100%; }
 .protect-tbl td:last-child, .protect-tbl th:last-child { text-align: right; }
+.chart-cap { margin: 0; padding: 10px 20px 0; font-size: 13px; }
+.tech { border-top: 1px dashed var(--line); } .tech summary { padding: 12px 20px; font-size: 12px; color: var(--dim); cursor: pointer; } .tech .info { padding-top: 4px; }
