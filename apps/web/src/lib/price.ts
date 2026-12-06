@@ -85,7 +85,7 @@ export function marketQuestion(m: Market, now: number): string {
   const u = m.underlying;
   if (u?.kind === 'polymarket') {
     const title = 'polymarket' in u && u.polymarket ? u.polymarket.title : 'this Polymarket market';
-    return open ? `Will the odds of ${title} rise?` : `Did the odds of ${title} rise?`;
+    return open ? `Will the odds of "${title}" be higher in ${formatLeft(left)}?` : `Did the odds of "${title}" end higher than they started?`;
   }
   const [thing, verb] = u?.kind === 'gpu' ? ['the H100 rental price', 'be'] : u?.kind === 'ai-cost-blend' || !u ? ['AI costs', 'be'] : [marketTicker(m), 'be'];
   return open ? `Will ${thing} ${verb} higher in ${formatLeft(left)}?` : `Did ${thing} end higher than it opened?`;
