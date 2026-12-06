@@ -22,6 +22,7 @@
     "agent:speculator": "tsx src/examples/agent-speculator.ts",
     "agent:maker": "tsx src/examples/agent-maker.ts",
     "agent:register": "tsx src/cli/register-agent.ts",
+    "agent:register-hcs10": "tsx src/cli/register-hcs10.ts",
     "mcp": "tsx src/mcp/server.ts"
   },
   "dependencies": {
