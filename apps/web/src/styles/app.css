@@ -207,3 +207,11 @@
 .docs .glossary { margin-top: 4px; }
 .docs .glossary > div { scroll-margin-top: 90px; }
 
+
+/* Snapshot notice under the header */
+.demo-banner { background: var(--bg); border-bottom: 1px dashed var(--dash); font-size: 12.5px; color: var(--meta); }
+.demo-banner-in { display: flex; align-items: center; gap: 14px; padding: 7px 0; }
+.demo-banner-in > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.demo-banner a, .demo-banner button { color: var(--accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; white-space: nowrap; }
+.demo-banner button:disabled { opacity: .6; cursor: default; }
+@media (max-width: 760px) { .demo-banner-in { align-items: flex-start; } .demo-banner-in > span { white-space: normal; } }

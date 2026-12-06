@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { evidenceHref } from '../../lib/demo';
 import type { CanonicalSnapshot, Evidence, IndexPoint, IndexSnapshot, PriceInfo } from '../../lib/api';
 import { formatPrice, priceFromIndex } from '../../lib/price';
 import { formatMicros, formatRate, formatUtc, shortId } from '../../lib/format';
@@ -81,7 +82,7 @@ export default function IndexCard({ index, status, evidence, history, hcsTopicUr
             <div><dt>Recorded at</dt><dd>{formatUtc(index.observedAt)}</dd></div>
             <div><dt>Source price read at</dt><dd>{formatUtc(index.sourceObservedAt)}</dd></div>
             <div><dt><Hint term="evidence">Evidence record</Hint></dt><dd>
-              <a className="term-link" href={`/v1/index/evidence/${encodeURIComponent(index.evidenceHash)}`}>
+              <a className="term-link" href={evidenceHref(index.evidenceHash)}>
                 {shortId(index.evidenceHash)} ↗
               </a>
             </dd></div>

@@ -4,6 +4,7 @@ import { formatDuration, formatLeft, formatUtc } from '../../lib/format';
 import { marketName, marketTicker } from '../../lib/market';
 import { fmtCurrent, fmtRange, marketQuestion, priceMove } from '../../lib/price';
 import { marketBlurb } from '../../lib/glossary';
+import { useDemoMode } from '../../lib/demo';
 import { useDismiss } from '../app/AppShell';
 
 export const STATUS: Record<Market['status'], { label: string; tone: string }> = {
@@ -59,16 +60,17 @@ export default function MarketHeader({ markets, market, onSelect, now }: { marke
   const status = STATUS[market.status];
   const tone = change === null || change === 0 ? '' : change > 0 ? 'up' : 'down';
   const open = market.status === 'open';
+  const demo = useDemoMode();
 
   return (
     <section className="t-frame mkt-bar" aria-label="Market">
       <MarketSwitcher markets={markets} current={market} onSelect={onSelect} now={now} />
       <div className="t-stats">
         <Stat big label="Price now" value={market.index === null ? <span className="skel" style={{ width: 80 }} aria-label="No price yet" /> : <>{fmtCurrent(market)}{change !== null && <span className={`chip ${tone}`} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{change >= 0 ? '+' : ''}{change.toFixed(2)}%</span>}</>} />
-        <Stat label={open ? 'Ends in' : 'Ended'} value={open ? formatLeft(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
+        <Stat label={open && !demo ? 'Ends in' : open ? 'Ends' : 'Ended'} value={open && !demo ? formatLeft(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
         <Stat label="Pays out between" value={fmtRange(market)} />
       </div>
-      <span className={`chip ${status.tone}`} style={{ marginLeft: 'auto' }}>{status.label}</span>
+      <span className={`chip ${status.tone}`} style={{ marginLeft: 'auto' }}>{demo ? (open ? 'Snapshot' : market.status === 'settling' ? 'Ended' : status.label) : status.label}</span>
       <p className="mkt-blurb">{marketQuestion(market, now)}</p>
     </section>
   );

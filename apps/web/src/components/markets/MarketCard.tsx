@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
+import { useDemoMode } from '../../lib/demo';
 import type { ClaimSide, IndexHistory, Market } from '../../lib/api';
 import { useResource } from '../../hooks/useResource';
-import { formatLeft } from '../../lib/format';
+import { formatLeft, formatUtc } from '../../lib/format';
 import { askPrice, bestMultiple, feeNote, fmtMultiple, fmtPayout, isLongShot } from '../../lib/market';
 import { buttonFor, sideSubtitle } from '../../lib/sides';
 import { fmtCurrent, marketQuestion, priceMove, priceOf, rangeLine } from '../../lib/price';
@@ -32,6 +33,7 @@ function SideButton({ market, side }: { market: Market; side: ClaimSide }) {
 /** An open market as a question. The title link stretches over the card; the two side buttons sit above it. */
 export default function MarketCard({ market: m, now, revision }: { market: Market; now: number; revision: number }) {
   const price = priceOf(m);
+  const demo = useDemoMode();
   const history = useResource<IndexHistory>(`/v1/index/history/${encodeURIComponent(m.seriesId)}`, revision);
   return (
     <article className="t-frame mk-card">
@@ -39,7 +41,7 @@ export default function MarketCard({ market: m, now, revision }: { market: Marke
       <div className="mk-idx">
         <div>
           <div className="mk-big num">{fmtCurrent(m)} <MoveChip market={m} /></div>
-          <div className="mk-label">{formatLeft(m.expiry - now)} left</div>
+          <div className="mk-label">{demo ? `Snapshot · ends ${formatUtc(m.expiry).slice(0, 16)}` : `${formatLeft(m.expiry - now)} left`}</div>
         </div>
         <Sparkline points={history.data?.points} loading={history.status === 'loading'} price={price} />
       </div>

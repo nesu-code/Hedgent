@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Market } from '../../lib/api';
 import AppGuides from './AppGuides';
 import { indexValue, marketTicker } from '../../lib/market';
+import { retryLive, useDemoMode, useSnapshotAt } from '../../lib/demo';
 import { fmtCurrent, priceMove } from '../../lib/price';
 
 const TAB_ICONS = {
@@ -71,6 +72,24 @@ function HederaMark() {
   );
 }
 
+/** Calm one-line notice while the pages show the recorded snapshot instead of the live server. */
+function DemoBanner() {
+  const demo = useDemoMode();
+  const at = useSnapshotAt();
+  const [busy, setBusy] = useState(false);
+  if (!demo) return null;
+  const date = at ? new Date(at * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : 'earlier';
+  return (
+    <div className="demo-banner" role="status">
+      <div className="gut"><div className="max demo-banner-in">
+        <span>Showing a recorded snapshot from {date}. The live server is offline. Everything here is real data from Hedera testnet; buying needs the live server.</span>
+        <a href="https://github.com/nesu-code/Hedgent#readme" target="_blank" rel="noreferrer">How to run it</a>
+        <button type="button" disabled={busy} onClick={() => { setBusy(true); void retryLive().finally(() => setBusy(false)); }}>{busy ? 'Checking…' : 'Try again'}</button>
+      </div></div>
+    </div>
+  );
+}
+
 /** Sticky app header: market marquee, brand, nav, network pill and a right-hand slot (wallet). */
 export default function AppShell({ active, markets, right }: { active: '/app' | '/console' | '/markets' | '/docs'; markets?: Market[]; right?: ReactNode }) {
   return (
@@ -92,6 +111,7 @@ export default function AppShell({ active, markets, right }: { active: '/app' | 
           </div>
         </div>
       </header>
+      <DemoBanner />
       <nav className="tabbar" aria-label="App">
         {NAV.map((n) => (
           <Link key={n.href} to={n.href} aria-current={active === n.href ? 'page' : undefined}>
