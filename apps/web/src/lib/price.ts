@@ -5,6 +5,7 @@
  * without `price` (AI cost blend, older APIs) fall back to the index.
  */
 import type { ClaimSide, Market, PriceInfo } from './api';
+import { formatLeft } from './format';
 import { band, breakEvenIndex, indexMove, indexValue, marketTicker } from './market';
 
 /** Polymarket odds are served as percent values with this unit, e.g. "63.5% chance". */
@@ -75,4 +76,23 @@ export function bandRule(m: Market): string {
   const { lower, upper } = band(m);
   const t = m.underlying?.kind === 'polymarket' ? 'the odds' : priceOf(m) ? marketTicker(m) : 'the index';
   return `Rises pays $0 if ${t} ends at or below ${fmtLevel(m, lower)}, $1 at or above ${fmtLevel(m, upper)}, and scales in between. Falls pays the rest.`;
+}
+
+/** The market as a yes/no question: "Will BTC be higher in 5h 46m?". Past tense once it has ended. */
+export function marketQuestion(m: Market, now: number): string {
+  const left = m.expiry - now;
+  const open = m.status === 'open' && left > 0;
+  const u = m.underlying;
+  if (u?.kind === 'polymarket') {
+    const title = 'polymarket' in u && u.polymarket ? u.polymarket.title : 'this Polymarket market';
+    return open ? `Will the odds of ${title} rise?` : `Did the odds of ${title} rise?`;
+  }
+  const [thing, verb] = u?.kind === 'gpu' ? ['the H100 rental price', 'be'] : u?.kind === 'ai-cost-blend' || !u ? ['AI costs', 'be'] : [marketTicker(m), 'be'];
+  return open ? `Will ${thing} ${verb} higher in ${formatLeft(left)}?` : `Did ${thing} end higher than it opened?`;
+}
+
+/** "$37,120 and $50,222": the two prices between which the payout scales. */
+export function fmtRange(m: Market): string {
+  const { lower, upper } = fmtBand(m);
+  return `${lower} and ${upper}`;
 }

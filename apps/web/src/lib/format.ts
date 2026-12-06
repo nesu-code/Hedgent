@@ -32,3 +32,9 @@ export function longPayoutUsd(indexE6: string, lowerE6: string, upperE6: string)
   if (i >= hi) return 1;
   return Number(((i - lo) * 1_000_000n) / (hi - lo)) / 1_000_000;
 }
+
+/** Time left in everyday words: "6 days" from two days up, else "5h 46m". */
+export function formatLeft(seconds: number): string {
+  if (seconds >= 2 * 86400) return `${Math.floor(seconds / 86400)} days`;
+  return formatDuration(seconds);
+}
