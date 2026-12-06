@@ -8,7 +8,7 @@ import type { UnderlyingKind } from '../benchmark/underlyings.js';
 export interface PriceInfo {
   unit: string;
   label: string;
-  /** Price at open, display units (USD, or percent for Polymarket odds). */
+  /** Price at open, display units (USD, rupiah per dollar for usd-idr, or percent for Polymarket odds). */
   baseline: number;
   /** Price implied by the latest anchored index, null before the first one. */
   current: number | null;
@@ -16,6 +16,9 @@ export interface PriceInfo {
   upper: number;
   decimals: number;
 }
+
+/** USD/IDR is the price of one dollar in rupiah: a bare number with its own unit, never a dollar amount. */
+export const IDR_UNIT = 'IDR per USD';
 
 export const GPU_PRICE_LABEL = { unit: '$/GPU-hour', label: 'H100 rental price' } as const;
 
@@ -28,6 +31,7 @@ export function priceDecimals(kind: string, baseline: number): number {
   if (kind === 'usdt-usd' || kind === 'usdc-usd') return 4;
   if (kind === 'polymarket') return 1;
   if (kind === 'gpu') return 2;
+  if (kind === 'usd-idr') return 0;
   if (baseline >= 1000) return 0;
   return baseline >= 1 ? 2 : 4;
 }
@@ -57,7 +61,7 @@ export function priceInfo(
   const scale = kind === 'polymarket' ? 100 : 1;
   const at = (e6: string) => round((base * scale * Number(e6)) / 1e8, decimals + 2);
   return {
-    unit: kind === 'gpu' ? GPU_PRICE_LABEL.unit : kind === 'polymarket' ? ODDS_UNIT : SPOT_UNIT,
+    unit: kind === 'gpu' ? GPU_PRICE_LABEL.unit : kind === 'polymarket' ? ODDS_UNIT : kind === 'usd-idr' ? IDR_UNIT : SPOT_UNIT,
     label,
     baseline: round(base * scale, decimals + 2),
     current: indexE6 === null ? null : at(indexE6),
