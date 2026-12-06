@@ -167,6 +167,8 @@ async function main(): Promise<void> {
     }
     const kindMarkets = exposures ? listKindMarkets(db, now) : [];
     for (const market of listMarkets(db)) {
+      // HEDGE_SERIES limits the loop to one series (each market costs a paid snapshot and inference call).
+      if (env.HEDGE_SERIES && market.seriesId !== env.HEDGE_SERIES) continue;
       if (now >= market.expiry - STOP_BEFORE_EXPIRY_SECONDS) continue;
       if (now - (lastAttempt.get(market.address) ?? 0) < cooldown) continue;
       let exposure: HedgeExposure | undefined;

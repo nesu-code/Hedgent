@@ -40,6 +40,7 @@ fill or a payment blindly, and nothing auto-sells.
 | `HEDGE_RISK_BPS` | 1..10000 — share of the paid inference bill exposed |
 | `HEDGE_BUDGET_MICROS` | total series budget cap |
 | `HEDGE_MAX_ORDER_MICROS` / `HEDGE_MAX_ORDER_UNITS` | per-order caps |
+| `HEDGE_SERIES` | optional: only run the loop for this series id (for example `h100-7d`); every market in the loop costs a paid snapshot and an inference call |
 | `HEDGE_APPROVAL_ABOVE_MICROS` | optional human-approval threshold; an order whose total exceeds it is parked for `market approve`. Unset = disabled |
 | `DECISION_MODEL` + provider key | decision seam (side selection); provider per `LLM_PROVIDER` (`openai`/`heurist`/`tokenrouter`), key `OPENAI_API_KEY`/`HEURIST_API_TOKEN`/`TOKENROUTER_API_KEY` |
 | HCS env (`HCS_ACCOUNT_ID`/`HCS_PRIVATE_KEY`/`HCS_TOPIC_ID`) | decision anchoring; required before any fill |
