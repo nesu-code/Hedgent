@@ -168,8 +168,7 @@ do not: Chainlink CRE settlement, Kuru order books for secondary trading, and pa
   independent, and a pool can be pushed around with enough capital. The cut limits a single bad source, not
   a coordinated move.
 - **Coverage stops at the band.** A claim pays between the lower and upper price of its market and not beyond.
-- **Not yet run on testnet:** the speculator loop and settlement of the
-  Polymarket, HBAR and H100 markets (they expire days from now; BTC v2 settlement is proven).
+- **Not yet run on testnet:** the speculator loop, a v3 market created through the app's own database, and settlement of the 7-day tail, SAUCE, USDC, USD/IDR, HBAR, Polymarket and H100 markets (a 5-minute Polymarket market and a 5-minute threshold market were settled by the keeper; BTC v2 settlement was proven earlier). The 7-day markets expire days from now.
 - **Simulation markets use synthetic rates** and are labeled so.
 - **Databases created before the approval guardrail** need to be recreated to use it (the run-state `CHECK`
   constraint changed).

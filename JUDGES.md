@@ -19,6 +19,7 @@ before anything is sent. Everything below ran on **Hedera testnet with test toke
 | **v3 recovery:** a market nobody settled was voided after its deadline; both sides redeemed at $0.50, vault ended at 0 | void [`0x252a…2c6f`](https://hashscan.io/testnet/transaction/0x252a0fa7f0404cc9bd8a356248c43e7e4b747dc414b65e9b768f1ce76b0b2c6f), market [`0xe50c…3f4d`](https://hashscan.io/testnet/contract/0xe50ced98a83490bbd616179a076c8f3943113f4d) |
 | **v3 protocol fee:** a fill paid 2,500 on top of a 500,000 quote | [`0x1a54…80b6`](https://hashscan.io/testnet/transaction/0x1a547c8c65d9d0b102213bfd3ef8c1dbe4e3cd0aae59111f11b79b6d0cdb80b6) |
 | **Human approval:** an order above the cap was parked, approved by a person, then filled | fill [`0xe994…dfa7`](https://hashscan.io/testnet/transaction/0xe994ada2f91d83be4043a51f39634999277e9663dcb0129d9af62d0609a0dfa7); the parked decision is anchored on HCS (sequence 745) |
+| **Settlement of the new market kinds** (5-minute markets, settled by the keeper after expiry): a Polymarket odds market and a threshold (binary-style) BTC market | Polymarket [`0xdbef…ca11`](https://hashscan.io/testnet/contract/0xdbefbe02738afdce5ee32f3f0e7847a0a7b5ca11), settle [`0x8ac2…99b6`](https://hashscan.io/testnet/transaction/0x8ac2543395cc35ac4d7bfec5045c5c9c26b4b69444fc95cad04fa1edd03b99b6); threshold [`0xef67…f887`](https://hashscan.io/testnet/contract/0xef67d1b37b5e70e50a724b033d8037f428eaf887), settle [`0x5ff8…f7ca`](https://hashscan.io/testnet/transaction/0x5ff84fa9b321552273199e63df19f38180b8b714b0ec0d49d1c099a992ccf7ca) |
 | A full lifecycle (deploy, quote, mint, fill, settle, redeem, vault ends at 0) | [README, Evidence](README.md#evidence-on-hedera-testnet) |
 
 Read the last three anchored decisions yourself (public mirror node, no key):
@@ -38,6 +39,7 @@ The message body is base64; decode it to see the decision record.
 | BTC above $44,600 at expiry (Yes/No), 7 days | [`0x2167…5d17`](https://hashscan.io/testnet/contract/0x2167d4b9098b50e59b477b174d43c57086f85d17) |
 | SAUCE/USD (SaucerSwap token), 7 days | [`0x70e0…782e`](https://hashscan.io/testnet/contract/0x70e0dcd8bef5971b53516f88a840becb7b34782e) |
 | USDC depeg shield (band 95 to 100.3), 7 days | [`0x7c8a…d03c`](https://hashscan.io/testnet/contract/0x7c8a8a25737c19e5f8b8b725f1cc667c0f2ed03c) |
+| **USD/IDR (the rupiah), band about Rp 17,500 to 20,400, 7 days** | [`0x10d8…2b8c`](https://hashscan.io/testnet/contract/0x10d8ad6d7ee032ee8b94b971b6a73416f7a82b8c) |
 | H100 GPU rental price, 7 days | [`0x7fa9…9914`](https://hashscan.io/testnet/contract/0x7fa92e64b8951dec7fa127f4c44fe9aacd1d9914) |
 | Polymarket odds (H100 price above $2.90 in Jan 2027), 7 days | [`0xB1E7…a6e0`](https://hashscan.io/testnet/contract/0xb1e7b8f1946276effb70dbcd47f5cc0ecd91a6e0) |
 | HBAR/USD, 7 days | [`0xA63A…70A8`](https://hashscan.io/testnet/contract/0xa63a95ec05cbdf2efad07bb1ad55ca99ebe570a8) |
@@ -52,9 +54,12 @@ HashScan shows the source. Check one: `curl -s https://sourcify.dev/server/v2/co
 | BTC 5h (`btc-v2-demo3`) | v2 | [`0x888e…7406`](https://repo.sourcify.dev/296/0x888e2b68b22C9f6FAB8102Bc73FA7FBD0ab27406) |
 | Polymarket odds (`pm-h100-jan27`) | v2 | [`0xB1E7…a6e0`](https://repo.sourcify.dev/296/0xB1E7b8f1946276EFFB70DbCd47F5Cc0eCD91a6e0) |
 | HBAR 7d (`hbar-v2-7d`) | v2 | [`0xA63A…70A8`](https://repo.sourcify.dev/296/0xA63A95ec05CBdF2efAD07BB1AD55cA99eBE570A8) |
-| BTC settled by the keeper (`btc-v2-s4`) | v2 | [`0x9d4A…eD73`](https://repo.sourcify.dev/296/0x9d4Aee6c020E011678f1a905F24EA38646C7eD73) |
-| BTC, never settled (keeper bug, `btc-v2-1h`) | v2 | [`0xa2E1…4046`](https://repo.sourcify.dev/296/0xa2E134614fff00C64259d131bEB5E14bdD994046) |
+| BTC settled by the keeper (`btc-v2-s4`, no longer listed in the app) | v2 | [`0x9d4A…eD73`](https://repo.sourcify.dev/296/0x9d4Aee6c020E011678f1a905F24EA38646C7eD73) |
+| BTC, never settled (keeper bug, `btc-v2-1h`, no longer listed in the app) | v2 | [`0xa2E1…4046`](https://repo.sourcify.dev/296/0xa2E134614fff00C64259d131bEB5E14bdD994046) |
 | H100 7d (`h100-7d`) | v1 | [`0x7fa9…9914`](https://repo.sourcify.dev/296/0x7fa92e64b8951DeC7Fa127f4c44FE9aACd1d9914) |
+| USD/IDR | v2 | [`0x10d8…2b8c`](https://repo.sourcify.dev/296/0x10d8aD6D7Ee032Ee8b94b971b6A73416f7A82b8c) |
+| USDC depeg, tail BTC, threshold BTC, SAUCE | v2 | exact matches on Sourcify (same source as above; look them up by address) |
+| Polymarket and threshold settle-proof markets | v2 | [`0xdbef…ca11`](https://repo.sourcify.dev/296/0xdbeFBE02738afDce5eE32f3F0e7847A0A7b5ca11), [`0xef67…f887`](https://repo.sourcify.dev/296/0xEF67d1B37b5e70E50a724b033d8037F428eAF887) |
 | v3 market settled by a 2-of-3 quorum | v3 | [`0x24db…3a7a`](https://repo.sourcify.dev/296/0x24Db59824eE8175C05cf7e0C9acD1B80Ca6e3a7A) |
 | v3 market voided after its deadline | v3 | [`0xe50c…3f4d`](https://repo.sourcify.dev/296/0xe50Ced98A83490bBd616179a076C8f3943113F4D) |
 | Full-lifecycle simulation market | v1 | [`0x2164…8FD4`](https://repo.sourcify.dev/296/0x2164d008d3802335b89c398f5EeeDaB95e3f8FD4) |
