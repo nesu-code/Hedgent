@@ -11,6 +11,9 @@ declare global {
 export const publicClient = createPublicClient({ chain: CHAIN, transport: http(RPC_URL) });
 
 const CHAIN_HEX = `0x${CHAIN.id.toString(16)}`;
+/** Set by Disconnect so the page does not silently reconnect on reload; cleared by Connect. */
+const DISCONNECTED_KEY = 'hedgent:wallet-disconnected';
+const wasDisconnected = () => typeof window !== 'undefined' && window.localStorage.getItem(DISCONNECTED_KEY) === '1';
 
 /**
  * Injected-wallet session (MetaMask or any EIP-1193 wallet). Keys stay in the
@@ -24,7 +27,7 @@ export function useWallet() {
 
   useEffect(() => {
     if (!provider) return;
-    const onAccounts = (accounts: string[]) => setAccount((accounts[0] as Address | undefined) ?? null);
+    const onAccounts = (accounts: string[]) => setAccount(wasDisconnected() ? null : ((accounts[0] as Address | undefined) ?? null));
     const onChain = (id: string) => setChainId(Number(id));
     void provider.request({ method: 'eth_accounts' }).then(onAccounts);
     void provider.request({ method: 'eth_chainId' }).then(onChain);
@@ -62,6 +65,7 @@ export function useWallet() {
       return;
     }
     try {
+      window.localStorage.removeItem(DISCONNECTED_KEY);
       const [first] = await provider.request({ method: 'eth_requestAccounts' });
       setAccount((first as Address | undefined) ?? null);
       await switchChain();
@@ -69,6 +73,19 @@ export function useWallet() {
       setError(err instanceof Error ? err.message : 'Wallet connection was rejected.');
     }
   }, [provider, switchChain]);
+
+  // An injected wallet cannot be told to disconnect, so: forget the account here, remember the choice, and
+  // ask the wallet to revoke this site's permission (MetaMask supports it; others may refuse, which is fine).
+  const disconnect = useCallback(async () => {
+    window.localStorage.setItem(DISCONNECTED_KEY, '1');
+    setAccount(null);
+    setError(null);
+    try {
+      await provider?.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] });
+    } catch {
+      /* not supported by this wallet */
+    }
+  }, [provider]);
 
   const walletClient = useMemo(
     () => (provider && account ? createWalletClient({ account, chain: CHAIN, transport: custom(provider) }) : null),
@@ -82,6 +99,7 @@ export function useWallet() {
     walletClient,
     error,
     connect,
+    disconnect,
     switchChain,
   };
 }

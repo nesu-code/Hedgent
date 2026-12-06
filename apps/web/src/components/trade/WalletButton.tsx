@@ -17,7 +17,12 @@ export default function WalletButton({ wallet, usdcMicros, loading = false }: { 
     );
   }
   if (wallet.wrongChain) {
-    return <button type="button" className="t-btn" style={{ height: 42, color: 'var(--warn)', borderColor: 'var(--warn)' }} onClick={() => void wallet.switchChain()}>Switch to Hedera</button>;
+    return (
+      <div className="wallet">
+        <button type="button" className="t-btn" style={{ height: 42, color: 'var(--warn)', borderColor: 'var(--warn)' }} onClick={() => void wallet.switchChain()}>Switch to Hedera</button>
+        <button type="button" className="addr" onClick={() => void wallet.disconnect()}>Disconnect</button>
+      </div>
+    );
   }
   // No USDC (or no data yet, e.g. a fresh wallet) reads as 0.00; the skeleton only shows while loading.
   const bal = usdcMicros ? formatMicros(usdcMicros).replace(/(\.\d{2})\d+$/, '$1') : loading ? null : '0.00';
@@ -29,6 +34,7 @@ export default function WalletButton({ wallet, usdcMicros, loading = false }: { 
         <div className="t-menu">
           <button type="button" onClick={() => { void navigator.clipboard?.writeText(wallet.account ?? '').catch(() => {}); close(); }}>Copy address</button>
           <a href={accountUrl(wallet.account)} target="_blank" rel="noreferrer" onClick={close}>View on HashScan ↗</a>
+          <button type="button" onClick={() => { close(); void wallet.disconnect(); }}>Disconnect</button>
         </div>
       )}
     </div>
