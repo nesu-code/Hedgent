@@ -1,5 +1,5 @@
 // Single source of truth for the proof screenshots. Swap TX_HASH when public/proof/hashscan-transaction.jpg changes.
-export const TX_HASH = "0xe7a36fcdb55da912fb2ad406e6cdb2916ff45501c3de635fa2f8e3e8a3c21c9f";
+export const TX_HASH = "0x48a05fa99dc46e86a11ecb700fe999ee500f36836b30e28232ae755ef5d92bab";
 export const TOPIC_ID = "0.0.11748945";
 export const CONTRACT_ID = "0.0.11760905";
 
