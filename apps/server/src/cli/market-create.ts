@@ -7,8 +7,12 @@
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
  *
- * Any command also takes --contract-version 1|2 (default 1). 2 deploys HedgentMarketV2, where any
+ * Any command also takes --contract-version 1|2|3 (default 1). 2 deploys HedgentMarketV2, where any
  * account may quote; the house maker key still seeds inventory and quotes as one maker among many.
+ * 3 deploys HedgentMarketV3 (v2's book plus a publisher quorum, voidMarket and a taker fee) and also takes
+ *   --publishers <n> --threshold <m> --fee-bps <b> (0..100) --settle-window <seconds>
+ * Publisher addresses are derived from PUBLISHER_PRIVATE_KEY, PUBLISHER2_PRIVATE_KEY, PUBLISHER3_PRIVATE_KEY (in that order).
+ * The fee recipient defaults to the house maker account. Publishers only sign off-chain; no gas.
  *
  * The opening reading becomes the series baseline, so every market opens at
  * index 100.
@@ -32,6 +36,7 @@ import { lookupPolymarket, readPolymarket } from '../benchmark/polymarket.js';
 import { buildPolymarketSpec, validatePolymarketArgs } from '../market/polymarket-spec.js';
 import { KIND_ALIASES, UNDERLYINGS } from '../benchmark/underlyings.js';
 import { bandAround, createMarket, type CreateMarketInput } from '../market/create.js';
+import { publisherKeysFromEnv } from '../market/observation.js';
 import { fail, openOperatorDb, requiredEnv } from './common.js';
 
 const DEFAULT_READING = { input: '75000', output: '250000', gpu: '1000000', sourceAt: 1796493691 };
@@ -60,8 +65,18 @@ async function main(): Promise<void> {
   const settleWindowSeconds = intFlag('settle-window', duration >= 86_400 ? 86_400 : 1200);
   // Default stays 1 (single house maker) until the owner flips it; 2 = permissionless makers.
   const contractVersion = intFlag('contract-version', 1);
-  if (contractVersion !== 1 && contractVersion !== 2) fail('--contract-version must be 1 or 2');
-  const base = { seriesId, durationSeconds: duration, makerPairs: BigInt(intFlag('pairs', 5)), settleWindowSeconds, contractVersion: contractVersion as 1 | 2 };
+  if (contractVersion !== 1 && contractVersion !== 2 && contractVersion !== 3) fail('--contract-version must be 1, 2 or 3');
+  if (flag('settle-window') !== undefined && (settleWindowSeconds < 60 || settleWindowSeconds > 86_400 * 7)) fail('--settle-window must be 60..604800 seconds');
+  // v3: M-of-N publisher quorum (keys from PUBLISHER_PRIVATE_KEY, PUBLISHER2_PRIVATE_KEY, PUBLISHER3_PRIVATE_KEY) and a taker fee.
+  const publisherCount = intFlag('publishers', 1);
+  const quorum = contractVersion === 3
+    ? { publishers: publisherCount, threshold: intFlag('threshold', publisherCount > 1 ? 2 : 1), feeBps: intFlag('fee-bps', 0) }
+    : undefined;
+  if (contractVersion !== 3 && (flag('publishers') || flag('threshold') || flag('fee-bps'))) fail('--publishers, --threshold and --fee-bps need --contract-version 3');
+  if (quorum && (quorum.publishers < 1 || quorum.publishers > 7 || quorum.threshold < 1 || quorum.threshold > quorum.publishers || quorum.feeBps > 100)) {
+    fail('need 1 <= publishers <= 7, 1 <= threshold <= publishers, 0 <= fee-bps <= 100');
+  }
+  const base = { seriesId, durationSeconds: duration, makerPairs: BigInt(intFlag('pairs', 5)), settleWindowSeconds, contractVersion: contractVersion as 1 | 2 | 3, ...(quorum ? { quorum } : {}) };
 
   let spec: CreateMarketInput;
   if (kind === 'h100') {
@@ -138,7 +153,7 @@ async function main(): Promise<void> {
     openOperatorDb(env),
     env,
     resolvePublicOrigin(requiredEnv(env, 'HEDGENT_PUBLIC_ORIGIN')),
-    { publisherKey: requiredEnv(env, 'PUBLISHER_PRIVATE_KEY') as Hex, makerKey: requiredEnv(env, 'MAKER_PRIVATE_KEY') as Hex },
+    { publisherKey: requiredEnv(env, 'PUBLISHER_PRIVATE_KEY') as Hex, makerKey: requiredEnv(env, 'MAKER_PRIVATE_KEY') as Hex, publisherKeys: publisherKeysFromEnv(env) },
     spec,
     (step, detail) => console.error(`market-create: ${step} ${detail === undefined ? '' : JSON.stringify(detail)}`),
   );

@@ -8,9 +8,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { parseAbi, parseEther, type Address, type Hex } from 'viem';
-import { parseManifest, type BenchmarkManifest, type GpuQuote, type ManifestUnderlying, type PolymarketBlock } from '../benchmark/index.js';
+import { parseManifest, type BenchmarkManifest, type QuorumBlock, type GpuQuote, type ManifestUnderlying, type PolymarketBlock } from '../benchmark/index.js';
 import { publishSnapshot } from '../benchmark/publish.js';
-import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HASHIO_RPC_URL, HEDGENT_MARKET_ABI, type MarketVersion } from '../chain/market.js';
+import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HASHIO_RPC_URL, HEDGENT_MARKET_ABI, hasOrderBook, type MarketVersion } from '../chain/market.js';
+import { addressOfKey } from './observation.js';
 import { chainNow, rpc, signer, write } from '../chain/rpc.js';
 import { registerMarket, type MarketRecord } from './store.js';
 
@@ -54,13 +55,17 @@ export interface CreateMarketInput {
   settleWindowSeconds?: number;
   /** HTS creation is priced in HBAR; unused value is refunded to the publisher. */
   provisionHbar?: string;
-  /** Contract to deploy: 1 = HedgentMarket (single house maker), 2 = HedgentMarketV2 (permissionless makers). Default 1. */
+  /** Contract to deploy: 1 = HedgentMarket (single house maker), 2 = HedgentMarketV2 (permissionless makers), 3 = HedgentMarketV3 (publisher quorum, void, taker fee). Default 1. */
   contractVersion?: MarketVersion;
+  /** v3 only: how many of the supplied publisher keys form the quorum, how many must sign, and the taker fee. */
+  quorum?: { publishers: number; threshold: number; feeBps: number; feeRecipient?: string };
 }
 
 export interface CreateMarketKeys {
   publisherKey: Hex;
   makerKey: Hex;
+  /** v3 only: all publisher keys in env order (the first is `publisherKey`). Only their addresses are used here. */
+  publisherKeys?: Hex[];
 }
 
 export const BASELINE_INDEX_E6 = 100_000_000n;
@@ -87,13 +92,33 @@ export async function createMarket(
   const expiry = (await chainNow()) + input.durationSeconds;
   const deadline = expiry + settleWindow;
   const version: MarketVersion = input.contractVersion ?? 1;
-  if (version !== 1 && version !== 2) throw new Error('contractVersion must be 1 or 2');
-  // v2 has no single maker in the constructor: quoters are permissionless.
+  if (version !== 1 && version !== 2 && version !== 3) throw new Error('contractVersion must be 1, 2 or 3');
+  let quorum: QuorumBlock | undefined;
+  if (version === 3) {
+    const q = input.quorum ?? { publishers: 1, threshold: 1, feeBps: 0 };
+    const all = keys.publisherKeys ?? [keys.publisherKey];
+    if (q.publishers < 1 || q.publishers > 7 || all.length < q.publishers) {
+      throw new Error(`--publishers ${q.publishers} needs that many publisher keys in the environment (have ${all.length}); see PUBLISHER2_PRIVATE_KEY, PUBLISHER3_PRIVATE_KEY`);
+    }
+    if (q.threshold < 1 || q.threshold > q.publishers) throw new Error('--threshold must be between 1 and --publishers');
+    if (q.feeBps < 0 || q.feeBps > 100) throw new Error('--fee-bps must be between 0 and 100');
+    quorum = {
+      publishers: all.slice(0, q.publishers).map(addressOfKey),
+      threshold: q.threshold,
+      feeBps: q.feeBps,
+      // The fee goes to an account that already holds the collateral token association: the house maker by default.
+      feeRecipient: (q.feeRecipient ?? maker.account.address).toLowerCase(),
+    };
+  }
+  // v2/v3 have no single maker in the constructor: quoters are permissionless.
+  const ctor = version === 3 && quorum
+    ? [USDC, `[${quorum.publishers.join(',')}]`, String(quorum.threshold), String(quorum.feeBps), quorum.feeRecipient]
+    : [USDC, ...(hasOrderBook(version) ? [] : [maker.account.address]), publisher.account.address];
   const out = execFileSync('forge', [
     'create', '--broadcast', '--rpc-url', HASHIO_RPC_URL, '--chain', '296',
     '--private-key', keys.publisherKey,
-    version === 2 ? 'src/HedgentMarketV2.sol:HedgentMarketV2' : 'src/HedgentMarket.sol:HedgentMarket',
-    '--constructor-args', USDC, ...(version === 2 ? [] : [maker.account.address]), publisher.account.address,
+    version === 3 ? 'src/HedgentMarketV3.sol:HedgentMarketV3' : version === 2 ? 'src/HedgentMarketV2.sol:HedgentMarketV2' : 'src/HedgentMarket.sol:HedgentMarket',
+    '--constructor-args', ...ctor,
     String(expiry), String(deadline), input.lowerE6.toString(), input.upperE6.toString(),
   ], { cwd: CONTRACTS_DIR, encoding: 'utf8' });
   const market = /Deployed to:\s*(0x[0-9a-fA-F]{40})/.exec(out)?.[1] as Address | undefined;
@@ -124,6 +149,7 @@ export async function createMarket(
     maxAgeSeconds: Math.min(MAX_WINDOW_SECONDS, Math.max(1800, input.durationSeconds + settleWindow)),
     lowerE6: input.lowerE6.toString(),
     upperE6: input.upperE6.toString(),
+    ...(quorum ? { quorum } : {}),
   });
   const now = Math.floor(Date.now() / 1000);
   const { snapshot } = await publishSnapshot(db, manifest, {
@@ -157,6 +183,7 @@ export async function createMarket(
     upperE6: input.upperE6.toString(),
     createdAt: now,
     version,
+    ...(quorum ? { publishers: quorum.publishers, threshold: quorum.threshold, feeBps: quorum.feeBps, feeRecipient: quorum.feeRecipient } : {}),
   };
   registerMarket(db, record);
   return { ...record, manifest };
