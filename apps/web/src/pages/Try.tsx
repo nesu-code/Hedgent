@@ -18,7 +18,7 @@ import '../components/try/try.css';
 
 const REFRESH_MS = 15_000;
 const STEPS = 5;
-const TITLES = ['Pick a price you worry about', 'Choose what you fear', 'How much to cover', 'Buy it', 'Watch an AI agent do it'];
+const TITLES = ['Pick a price you worry about', 'Choose what you fear', 'How much to cover', 'Buy it', 'Run our AI agent'];
 
 export default function Try() {
   const [revision, refetch] = useRevision(REFRESH_MS);
@@ -80,7 +80,7 @@ export default function Try() {
             {market && side && plan && <BuyStep market={market} side={side} plan={plan} onNext={() => go(5)} />}
           </Step>
           <Step n={5} title={TITLES[4]} state={plan ? stateOf(5) : 'locked'} summary={summaries[4]} onEdit={() => go(5)}>
-            <AgentStep markets={all} revision={revision} />
+            <AgentStep markets={all} revision={revision} market={market} />
           </Step>
         </div>
         <p className="ty-fine ty-foot">Testnet only. Test tokens, no real money.</p>

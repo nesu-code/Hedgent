@@ -85,3 +85,30 @@
 .ty-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 @media (prefers-reduced-motion: reduce) { .ty-receipt li { transition: none; } }
+
+/* Live agent (step 5) */
+.la { display: grid; gap: 12px; }
+.la-bar { align-items: center; }
+.la-go { min-height: 52px; padding: 0 22px; font-size: 16px; }
+.la-two { display: flex; flex-wrap: wrap; gap: 8px; }
+.la-hair { border-top: 1px solid var(--line); padding-top: 4px; }
+.la-note { color: var(--warn); }
+.la-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.la-step { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--muted); }
+.la-step.is-active, .la-step.is-done { color: var(--fg); }
+.la-ico { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1px dashed var(--line2); font: 600 12px/1 var(--mono); }
+.la-ico.ok { color: var(--up); border-style: solid; }
+.la-ico.bad { color: var(--down); }
+.la-spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line2); border-top-color: var(--accent-hi); border-radius: 50%; animation: la-rot .8s linear infinite; vertical-align: -2px; }
+@keyframes la-rot { to { transform: rotate(360deg); } }
+.la-decision .cs-label { font-size: 2rem; }
+.la-approve { border: 1px solid var(--accent); }
+.la-ask { margin: 0; font: 500 17px/1.4 var(--font-head); }
+.la-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.la-actions .t-btn { min-height: 48px; min-width: 120px; }
+.la-count { font: 600 13px/1 var(--mono); color: var(--fg); }
+.la-more { margin-top: 4px; }
+.la-more > summary { cursor: pointer; color: var(--fg2); min-height: 40px; display: flex; align-items: center; }
+.la-more[open] > summary { margin-bottom: 10px; }
+.ty-replay-tag { display: inline-block; padding: 2px 6px; border: 1px dashed var(--line2); color: var(--warn); font: 600 10px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+@media (prefers-reduced-motion: reduce) { .la-spin { animation-duration: 2.4s; } }

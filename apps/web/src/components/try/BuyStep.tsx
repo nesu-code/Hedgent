@@ -96,7 +96,7 @@ export default function BuyStep({ market, side, plan, onNext }: { market: Market
         <Simulation plan={plan} price={price} />
         <RealMode market={market} side={side} probe={probe} wallet={wallet} />
       </div>
-      <button type="button" className="t-btn acc ty-next" onClick={onNext}>Next: watch an AI agent do it</button>
+      <button type="button" className="t-btn acc ty-next" onClick={onNext}>Next: run our AI agent</button>
     </>
   );
 }

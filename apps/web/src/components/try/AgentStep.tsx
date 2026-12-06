@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { apiGet } from '../../lib/demo';
+import { useDemoMode } from './demoAdapter';
+import LiveAgent, { type LiveInfo, type ScenarioKey } from './LiveAgent';
 import { Link } from 'react-router-dom';
 import UseWithAgent from '../agent/UseWithAgent';
 import { useProofs } from '../../hooks/useProofs';
@@ -27,8 +30,8 @@ function featured(events: TimelineEvent[]): TimelineEvent[] {
   return (acted.length >= 2 ? acted : events).slice(0, EVENTS);
 }
 
-/** Step 5: the reference agent's latest decisions, replayable one proof at a time. */
-export default function AgentStep({ markets, revision }: { markets: Market[]; revision: number }) {
+/** The recorded decisions, replayable one proof at a time. */
+function Replay({ markets, revision }: { markets: Market[]; revision: number }) {
   const index = useResource<IndexSnapshot>('/v1/index', revision);
   const runway = useResource<Runway>('/v1/runway', revision);
   const seriesIds = useMemo(() => {
@@ -84,6 +87,36 @@ export default function AgentStep({ markets, revision }: { markets: Market[]; re
         <a className="t-btn" href={HCS_TOPIC_URL} target="_blank" rel="noreferrer">Verify on HashScan (topic {HCS_TOPIC})<span className="ty-sr"> (opens in a new tab)</span> ↗</a>
       </div>
       <UseWithAgent className="ty-ua" />
+    </>
+  );
+}
+
+const presetFor = (m?: Market): ScenarioKey | null => (m?.underlying?.kind === 'gpu' ? 'gpu' : m?.underlying?.kind === 'usd-idr' ? 'idr' : null);
+
+/**
+ * Step 5. Live when the page is not in snapshot mode and GET /v1/try/agent says enabled: the visitor runs the real agent.
+ * Otherwise (snapshot mode, server without the endpoint, or try_disabled) the recorded replay, labelled as such.
+ */
+export default function AgentStep({ markets, revision, market }: { markets: Market[]; revision: number; market?: Market }) {
+  const demo = useDemoMode();
+  const [info, setInfo] = useState<LiveInfo | null>(null);
+  const [off, setOff] = useState(false);
+  useEffect(() => {
+    if (demo) { setInfo(null); return; }
+    const ctl = new AbortController();
+    apiGet<LiveInfo>('/v1/try/agent', ctl.signal).then((r) => !ctl.signal.aborted && setInfo(r.data?.enabled ? r.data : null)).catch(() => !ctl.signal.aborted && setInfo(null));
+    return () => ctl.abort();
+  }, [demo]);
+
+  if (demo || off || !info) return <><p className="ty-fine"><span className="ty-replay-tag">Replay of a recorded run</span></p><Replay markets={markets} revision={revision} /></>;
+  return (
+    <>
+      <LiveAgent info={info} preset={presetFor(market)} onDisabled={() => setOff(true)} />
+      <details className="la-more">
+        <summary>Recorded runs</summary>
+        <p className="ty-fine"><span className="ty-replay-tag">Replay of a recorded run</span></p>
+        <Replay markets={markets} revision={revision} />
+      </details>
     </>
   );
 }
