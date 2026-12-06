@@ -21,7 +21,8 @@
     "agent": "tsx src/cli/agent.ts",
     "agent:speculator": "tsx src/examples/agent-speculator.ts",
     "agent:maker": "tsx src/examples/agent-maker.ts",
-    "agent:register": "tsx src/cli/register-agent.ts"
+    "agent:register": "tsx src/cli/register-agent.ts",
+    "mcp": "tsx src/mcp/server.ts"
   },
   "dependencies": {
     "@hedgent/shared": "workspace:*",
