@@ -88,3 +88,17 @@ export const underlyingSpec = (k: UnderlyingKind): SpotSpec => UNDERLYINGS[k];
 export const KIND_ALIASES: Record<string, UnderlyingKind> = {
   hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd',
 };
+
+/**
+ * The odds of one Polymarket market (see polymarket.ts). Not a spot asset: it has no exchange symbols,
+ * so it lives beside the registry instead of in it. The market it names (slug, token id, title) is
+ * frozen per market in the manifest's `polymarket` block. Prices are micro-probability: 1_000_000 = a
+ * 100% chance, and the index is 100 * p / p0 like every other kind.
+ */
+export const POLYMARKET_KIND = 'polymarket' as const;
+
+export const POLYMARKET_SPEC = {
+  units: 'micro-probability',
+  paysMoreIf: 'the Polymarket odds rise',
+  basisRisk: 'Settles on the Polymarket YES odds at expiry, NOT on how the event finally resolves: a hedge pays on the odds moving, so a position held to resolution can still win or lose differently. Two sources only (Polymarket Gamma outcomePrices and the CLOB midpoint), both run by Polymarket and reading the same market, so they catch a bad parse or a thin book but not Polymarket itself being wrong or manipulated. Thin markets can move several points on small trades; the 5-minute median damps single prints. A resolved or pinned market is refused, so a market whose event resolves before expiry may fail to settle.',
+} as const;

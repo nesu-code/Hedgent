@@ -5,8 +5,8 @@
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { latestAnchoredSnapshot, readManifest } from '../benchmark/store.js';
-import { llmPercentOf } from '../benchmark/index.js';
-import { UNDERLYINGS } from '../benchmark/underlyings.js';
+import { llmPercentOf, underlyingLabel, underlyingUnits } from '../benchmark/index.js';
+import { POLYMARKET_SPEC, UNDERLYINGS, type UnderlyingKind } from '../benchmark/underlyings.js';
 import { readAction } from '../agent/store.js';
 import { contractLink } from '../chain/explorer.js';
 import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
@@ -58,13 +58,14 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
         mode: manifest.mode,
         priceSku: manifest.gpuSku,
         priceSource: manifest.gpuSource,
-        priceUnits: UNDERLYINGS[manifest.underlying!].units,
+        priceUnits: underlyingUnits(manifest),
         baselinePriceMicros: manifest.baselineGpuHourlyMicros,
-        // Plain language for the UI, from the registry.
-        label: UNDERLYINGS[manifest.underlying!].label,
-        paysMoreIf: UNDERLYINGS[manifest.underlying!].paysMoreIf,
-        basisRisk: UNDERLYINGS[manifest.underlying!].basisRisk,
-        price: priceInfo(manifest.underlying!, UNDERLYINGS[manifest.underlying!].label, manifest.baselineGpuHourlyMicros, latest?.indexE6 ?? null, m.lowerE6, m.upperE6),
+        // Plain language for the UI, from the registry (or the frozen Polymarket block).
+        label: underlyingLabel(manifest),
+        paysMoreIf: manifest.polymarket ? POLYMARKET_SPEC.paysMoreIf : UNDERLYINGS[manifest.underlying as UnderlyingKind].paysMoreIf,
+        basisRisk: manifest.polymarket ? POLYMARKET_SPEC.basisRisk : UNDERLYINGS[manifest.underlying as UnderlyingKind].basisRisk,
+        ...(manifest.polymarket ? { polymarket: manifest.polymarket } : {}),
+        price: priceInfo(manifest.underlying!, underlyingLabel(manifest), manifest.baselineGpuHourlyMicros, latest?.indexE6 ?? null, m.lowerE6, m.upperE6),
       }
       : {
         kind: llmPercentOf(manifest) === 0 ? 'gpu' : 'ai-cost-blend',

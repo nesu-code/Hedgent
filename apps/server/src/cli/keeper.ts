@@ -4,7 +4,7 @@
  *
  *   tsx src/cli/keeper.ts [--once] [--interval 30] [--feed 60]
  *
- * Live-feed series (H100 GPU-only, and every v3 spot kind: HBAR, BTC, ETH, gold/PAXG): while open, the live composite
+ * Live-feed series (H100 GPU-only, every v3 spot kind: HBAR, BTC, ETH, gold/PAXG, and Polymarket odds): while open, the live composite
  * is re-anchored whenever it changes (checked every --feed seconds, heartbeat every 5 min),
  * and settlement uses a fresh live reading.
  *
@@ -21,6 +21,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createH100Feed } from '../benchmark/gpu-feed.js';
 import { createSpotFeed } from '../benchmark/spot-feed.js';
+import { createPolymarketFeed } from '../benchmark/polymarket.js';
 import type { UnderlyingKind } from '../benchmark/underlyings.js';
 import type { BenchmarkManifest, IndexObservation } from '../benchmark/index.js';
 import { PublishError, publishSnapshot } from '../benchmark/publish.js';
@@ -45,6 +46,7 @@ const isLiveFeed = (m: BenchmarkManifest) => isGpuOnly(m) || m.v === 3;
 // price for 10 minutes and the published value is a 5-minute rolling median.
 const readFeed = createH100Feed();
 const spotFeeds = new Map<UnderlyingKind, ReturnType<typeof createSpotFeed>>();
+const polymarketFeeds = new Map<string, ReturnType<typeof createPolymarketFeed>>();
 
 async function liveH100(): Promise<Rates> {
   const gpu = await readFeed();
@@ -59,7 +61,19 @@ async function liveSpot(kind: UnderlyingKind): Promise<Rates> {
   return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: spot.priceMicros, sourceObservedAt: spot.observedAt, gpuQuotes: spot.quotes };
 }
 
-const liveRates = (m: BenchmarkManifest) => (m.v === 3 ? liveSpot(m.underlying!) : liveH100());
+/**
+ * A Polymarket series reads the odds of the one market frozen in its manifest (both sources must agree).
+ * A closed or pinned market throws here, so settlement is skipped rather than made on a resolved event.
+ */
+async function livePolymarket(m: BenchmarkManifest): Promise<Rates> {
+  const pm = m.polymarket!;
+  let read = polymarketFeeds.get(m.seriesId);
+  if (!read) polymarketFeeds.set(m.seriesId, (read = createPolymarketFeed({ slug: pm.slug, tokenId: pm.tokenId, outcome: pm.outcome })));
+  const r = await read();
+  return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: r.priceMicros, sourceObservedAt: r.observedAt, gpuQuotes: r.quotes };
+}
+
+const liveRates = (m: BenchmarkManifest) => (m.v !== 3 ? liveH100() : m.polymarket ? livePolymarket(m) : liveSpot(m.underlying as UnderlyingKind));
 
 async function publishRates(db: DatabaseSync, manifest: BenchmarkManifest, rates: Rates, origin: string) {
   const observedAt = nowSeconds();

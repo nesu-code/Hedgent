@@ -35,6 +35,13 @@ export default function Docs() {
           <p><Link to="/markets">Browse markets</Link> · <Link to="/app">Open the trade view</Link> · <a href={API_DOCS} target="_blank" rel="noreferrer">API for agents ↗</a></p>
         </section>
 
+        <section className="t-frame docs-box" aria-labelledby="polymarket">
+          <h2 id="polymarket">Hedge a Polymarket bet</h2>
+          <p>A Polymarket market tracks the live chance, in percent, that an event happens. Here it is a market on those odds: <b>Price rises</b> pays if the odds go up, <b>Price falls</b> pays if they go down.</p>
+          <p>If you hold YES on Polymarket and fear the odds will fall, buy Falls here: if the odds drop, it pays you. It settles on the odds at expiry, <b>not</b> on the final yes or no outcome, so it protects against the odds moving before you sell, not against the result.</p>
+          <p className="muted">The odds come from two Polymarket sources that must agree. That is fewer than the price markets, and both are run by Polymarket. A market that has already resolved is refused.</p>
+        </section>
+
         <section className="t-frame docs-box" aria-labelledby="glossary">
           <h2 id="glossary">Glossary</h2>
           <dl className="glossary">

@@ -133,11 +133,11 @@ export interface Books {
 
 export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
 
-export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd';
+export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd' | 'polymarket';
 
 /** The index translated back to one real price; null/absent for blends and older APIs. */
 export interface PriceInfo {
-  /** '$/GPU-hour' or 'USD'. */
+  /** '$/GPU-hour', 'USD', or '% chance' for Polymarket odds (all values are then percent, 0-100). */
   unit: string;
   label: string;
   baseline: number;
@@ -186,6 +186,8 @@ export interface Market {
     priceUnits: string;
     baselinePriceMicros: string;
     price?: PriceInfo | null;
+    /** Only on kind 'polymarket': the one Polymarket market the odds come from. */
+    polymarket?: { slug: string; tokenId: string; outcome: string; title: string; endDate: number };
   } | null;
 }
 

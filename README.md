@@ -22,6 +22,7 @@ published and anchored on Hedera Consensus Service (HCS) so anyone can verify it
 | Easy to understand | The AI-agent use case |
 |---|---|
 | BTC/USD, ETH/USD, HBAR/USD, gold (PAXG/USD, tokenized gold used as a proxy), USDT/USD (a de-peg hedge): the median of Coinbase, Kraken, Binance and CoinGecko, 3-of-4 quorum, 5-minute rolling median | H100 GPU rental price (median of Vast.ai, RunPod, Verda and Shadeform, 3-of-4) and an AI cost blend (60% LLM token price, 40% GPU-hour) |
+| **Polymarket odds** (hedge a Polymarket bet): the live YES probability of one named market, average of Polymarket Gamma and the CLOB midpoint (2 sources, both from Polymarket, they must agree within 3 points), settles on the odds at expiry, not on the final yes/no outcome | |
 
 Every index is a proxy for your real exposure, so a hedge has basis risk (see [Known limits](#known-limits)).
 The market engine is generic: an underlying, a band and an expiry.
@@ -142,7 +143,7 @@ pnpm install --frozen-lockfile
 set -a && . ./.env && set +a                     # commands do not auto-load .env
 pnpm --filter @hedgent/server dev                # API on :3001 (MAKER_PRIVATE_KEY enables quotes)
 pnpm --filter @hedgent/web dev                   # app on :5173 → /app, /console
-pnpm --filter @hedgent/server market:create --kind h100 --duration 300   # open a 5-minute H100 market (or --kind btc|eth|hbar|gold|usdt-peg)
+pnpm --filter @hedgent/server market:create --kind h100 --duration 300   # open a 5-minute H100 market (or --kind btc|eth|hbar|gold|usdt-peg, or --kind polymarket --pm-slug <slug>)
 pnpm --filter @hedgent/server keeper             # stream the live feeds + settle markets after expiry
 pnpm --filter @hedgent/server sim:e2e            # full lifecycle on testnet in ~5 min
 ```

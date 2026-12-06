@@ -3,6 +3,7 @@
  *
  *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|usdt-peg[--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
+ *   tsx src/cli/market-create.ts --kind polymarket --pm-slug <slug> [--outcome Yes] [--band 20] [--duration 300] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
  *                                [--mode replay|live] [--in 75000] [--out 250000] [--gpu 1000000] [--source-at <unix>]
  *
@@ -16,6 +17,9 @@
  * - btc, eth, hbar, gold: spot USD price, median of four public exchange APIs
  *   (registry in benchmark/underlyings.ts). hbar is a rough proxy for an agent's
  *   gas exposure; gold is PAXG/USD, tokenized gold, a proxy for the gold price.
+ * - polymarket: the live odds (YES price) of one Polymarket market, two sources (Gamma and CLOB) that must
+ *   agree; --band is in probability points (default 20, clipped to stay inside 1%..99%). Settles on the
+ *   odds at expiry, not on the final outcome. Refused if Polymarket ends before our expiry + settle window.
  * - llm: the classic 60/40 blend. Defaults are the TokenRouter z-ai/glm-5.3-flash
  *   effective price recorded on 2026-12-06; there is no live GPU feed for this
  *   kind, so its GPU leg is held at baseline and labeled as such.
@@ -24,6 +28,8 @@ import type { Hex } from 'viem';
 import { resolvePublicOrigin } from '../config.js';
 import { readH100 } from '../benchmark/gpu-feed.js';
 import { readSpot } from '../benchmark/spot-feed.js';
+import { lookupPolymarket, readPolymarket } from '../benchmark/polymarket.js';
+import { buildPolymarketSpec, validatePolymarketArgs } from '../market/polymarket-spec.js';
 import { KIND_ALIASES, UNDERLYINGS } from '../benchmark/underlyings.js';
 import { bandAround, createMarket, type CreateMarketInput } from '../market/create.js';
 import { fail, openOperatorDb, requiredEnv } from './common.js';
@@ -48,7 +54,7 @@ async function main(): Promise<void> {
   if (duration < 120) fail('--duration must be at least 120 seconds (deploy + inventory take ~1 minute)');
   const kind = flag('kind') ?? 'h100';
   const spotKind = KIND_ALIASES[kind];
-  if (kind !== 'h100' && kind !== 'llm' && !spotKind) fail(`--kind must be h100, llm or ${Object.keys(KIND_ALIASES).join(', ')}`);
+  if (kind !== 'h100' && kind !== 'llm' && kind !== 'polymarket' && !spotKind) fail(`--kind must be h100, llm, polymarket or ${Object.keys(KIND_ALIASES).join(', ')}`);
   const seriesId = flag('series') ?? `${kind}-${Math.floor(Date.now() / 1000)}`;
   // Time after expiry in which the keeper must settle; longer markets deserve a longer safety margin.
   const settleWindowSeconds = intFlag('settle-window', duration >= 86_400 ? 86_400 : 1200);
@@ -74,6 +80,20 @@ async function main(): Promise<void> {
         gpuSource: 'https://console.vast.ai/',
       },
     };
+  } else if (kind === 'polymarket') {
+    const args = {
+      slug: flag('pm-slug'), outcome: flag('outcome'), bandPoints: flag('band') === undefined ? undefined : intFlag('band', 20),
+      durationSeconds: duration, settleWindowSeconds, now: Math.floor(Date.now() / 1000),
+    };
+    try {
+      const { slug, outcome } = validatePolymarketArgs(args);
+      const market = await lookupPolymarket(slug, outcome);
+      const reading = await readPolymarket({ slug, tokenId: market.tokenId, outcome });
+      console.error(`market-create: Polymarket ${slug} ${outcome} odds ${Number(reading.priceMicros) / 10_000}% from ${reading.quotes.map((q) => q.source).join(', ')}; ends ${market.endDate}`);
+      spec = { ...base, ...buildPolymarketSpec(args, market, reading) };
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'polymarket market could not be built');
+    }
   } else if (spotKind) {
     const u = UNDERLYINGS[spotKind];
     const spot = await readSpot(spotKind);

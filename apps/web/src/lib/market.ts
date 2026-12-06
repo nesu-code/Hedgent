@@ -10,12 +10,14 @@ const SPOT_NAMES: Record<SpotKind, { name: string; ticker: string }> = {
   'eth-usd': { name: 'ETH / USD', ticker: 'ETH' },
   'paxg-usd': { name: 'Gold (PAXG / USD)', ticker: 'GOLD' },
   'usdt-usd': { name: 'USDT / USD', ticker: 'USDT' },
+  polymarket: { name: 'Polymarket odds', ticker: 'ODDS' },
 };
 
 const spotKind = (m: Market): SpotKind | null => (m.underlying && m.underlying.kind in SPOT_NAMES ? (m.underlying.kind as SpotKind) : null);
 
 export function marketName(m: Market): string {
   const k = spotKind(m);
+  if (k === 'polymarket') return m.underlying && 'label' in m.underlying ? m.underlying.label : SPOT_NAMES[k].name;
   if (k) return SPOT_NAMES[k].name;
   return m.underlying?.kind === 'gpu' ? 'H100 GPU-hour' : 'AI cost index';
 }

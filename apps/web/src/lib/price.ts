@@ -7,10 +7,14 @@
 import type { ClaimSide, Market, PriceInfo } from './api';
 import { band, breakEvenIndex, indexMove, indexValue, marketTicker } from './market';
 
+/** Polymarket odds are served as percent values with this unit, e.g. "63.5% chance". */
+export const ODDS_UNIT = '% chance';
+
 export const priceOf = (m: Market): PriceInfo | null => m.underlying?.price ?? null;
 
 export function formatPrice(info: PriceInfo, value: number): string {
   const body = value.toLocaleString('en-US', { minimumFractionDigits: info.decimals, maximumFractionDigits: info.decimals });
+  if (info.unit === ODDS_UNIT) return `${body}${ODDS_UNIT}`;
   return `$${body}${info.unit === '$/GPU-hour' ? '/hr' : ''}`;
 }
 
@@ -48,6 +52,7 @@ function subject(m: Market, side: ClaimSide): string {
   const more = side === 'LONG';
   const kind = m.underlying?.kind;
   if (kind === 'gpu') return `H100 will cost ${more ? 'MORE' : 'LESS'}`;
+  if (kind === 'polymarket') return `the odds on ${m.underlying && 'polymarket' in m.underlying && m.underlying.polymarket ? m.underlying.polymarket.title : 'this Polymarket market'} will ${more ? 'RISE' : 'FALL'}`;
   if (kind === 'usdt-usd') return `USDT will trade ${more ? 'HIGHER' : 'LOWER'}`;
   if (kind === 'ai-cost-blend' || !kind) return `the AI cost index will end ${more ? 'HIGHER' : 'LOWER'}`;
   return `${marketTicker(m)} will be worth ${more ? 'MORE' : 'LESS'}`;
@@ -61,13 +66,13 @@ export function payoutSentence(m: Market, side: ClaimSide): string {
   const { lower, upper } = band(m);
   const [lo, hi, mid] = [fmtLevel(m, lower), fmtLevel(m, upper), fmtLevel(m, (lower + upper) / 2)];
   const [full, none] = side === 'LONG' ? [`${hi} or more`, `${lo} or less`] : [`${lo} or less`, `${hi} or more`];
-  const what = priceOf(m) ? 'price' : 'index';
+  const what = m.underlying?.kind === 'polymarket' ? 'odds' : priceOf(m) ? 'price' : 'index';
   return `You are betting ${subject(m, side)}. If the final ${what} is ${full}, each claim pays $1; at ${mid} it pays $0.50; at ${none} it pays $0.`;
 }
 
 /** The band rule from the Rises side, e.g. "Rises pays $0 if BTC ends at or below $37,103, $1 at or above $50,198 ...". */
 export function bandRule(m: Market): string {
   const { lower, upper } = band(m);
-  const t = priceOf(m) ? marketTicker(m) : 'the index';
+  const t = m.underlying?.kind === 'polymarket' ? 'the odds' : priceOf(m) ? marketTicker(m) : 'the index';
   return `Rises pays $0 if ${t} ends at or below ${fmtLevel(m, lower)}, $1 at or above ${fmtLevel(m, upper)}, and scales in between. Falls pays the rest.`;
 }

@@ -218,6 +218,11 @@ export const GLOSSARY = {
     label: 'Runway',
     short: 'One screen showing if the agent is protected: what it is exposed to, what it hedged, spent and got paid.',
   },
+  polymarketOdds: {
+    label: 'Polymarket odds',
+    short: 'A market on the live chance, in percent, that a Polymarket market shows for YES. Rises pays if the odds go up, Falls if they go down.',
+    long: 'It settles on the odds at expiry, not on how the event finally resolves. If you hold YES on Polymarket and fear the odds will fall, buy Falls here: if they drop, it pays you. It uses two sources, both from Polymarket, so it is thinner than the price markets.',
+  },
   scenario: {
     label: 'Simulation',
     short: 'A what-if using a made-up price move. It is not a forecast and not a real result.',
@@ -233,7 +238,7 @@ export const GLOSSARY_ORDER: GlossaryTerm[] = [
   'collateral', 'leverage', 'maxLoss', 'maxPayout', 'maxProfit', 'breakEven', 'mintPair', 'redeem', 'settlement',
   'settlementDeadline', 'evidence', 'anchor', 'replay', 'live', 'inBand', 'x402', 'hedgeRun', 'decision', 'guardrail',
   'order', 'payments', 'proofChain', 'netBill', 'ledger', 'positions', 'activity', 'marketInfo', 'wallet', 'usdc',
-  'positionPreview', 'costMove', 'runway', 'exposure', 'hedgeRatio', 'coverage', 'scenario',
+  'positionPreview', 'costMove', 'runway', 'exposure', 'hedgeRatio', 'coverage', 'scenario', 'polymarketOdds',
 ];
 
 /** Plain-English one-liner per market, from the underlying kind the API returns. Never invents data. */
@@ -241,6 +246,7 @@ export function marketBlurb(underlying: { kind: string } | null | undefined): st
   switch (underlying?.kind) {
     case 'gpu': return 'Pays more if H100 GPU rental prices rise';
     case 'hbar-usd': return 'Pays more if HBAR/USD rises';
+    case 'polymarket': return 'Pays more if the Polymarket odds rise';
     case 'ai-cost-blend': return 'Pays more if LLM + GPU costs rise';
     default: return 'Pays more if the tracked index rises';
   }

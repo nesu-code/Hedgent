@@ -29,7 +29,7 @@ import { latestAnchoredSnapshot } from '../benchmark/store.js';
 import { ERC20_ABI, EXPECTED_COLLATERAL_EVM, HASHIO_RPC_URL, parsePrivateKey, publicClient } from '../chain/market.js';
 import { resolveDbPath, resolvePublicOrigin } from '../config.js';
 import { listMarkets, type MarketRecord } from '../market/store.js';
-import { bandWidthIndexPoints, exposureSide, loadExposures, remainingUnits, targetUnits, type Exposure } from '../agent/exposure.js';
+import { bandWidthIndexPoints, exposureKey, exposureSide, loadExposures, remainingUnits, targetUnits, type Exposure } from '../agent/exposure.js';
 import { hedgedUnitsOpen, listKindMarkets } from '../agent/runway.js';
 import { fail, nowSeconds, openOperatorDb, positiveIntEnv, requiredEnv } from './common.js';
 
@@ -171,10 +171,10 @@ async function main(): Promise<void> {
       if (now - (lastAttempt.get(market.address) ?? 0) < cooldown) continue;
       let exposure: HedgeExposure | undefined;
       const kind = kindMarkets.find((m) => m.record.address === market.address)?.kind;
-      const declared = exposures?.find((e) => e.kind === kind);
+      const declared = exposures?.find((e) => exposureKey(e) === kind);
       if (declared) {
         const target = targetUnits(declared, bandWidthIndexPoints(BigInt(market.lowerE6), BigInt(market.upperE6)));
-        const remaining = remainingUnits(target, hedgedUnitsOpen(db, declared.kind, kindMarkets));
+        const remaining = remainingUnits(target, hedgedUnitsOpen(db, exposureKey(declared), kindMarkets));
         if (remaining <= 0) {
           log('skip: exposure target already hedged', { seriesId: market.seriesId, exposure: declared.id, target });
           continue;
