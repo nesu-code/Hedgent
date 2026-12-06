@@ -34,7 +34,7 @@
 
 /* chart */
 .chart-box { position: relative; height: 420px; }
-.chart-host { position: absolute; inset: 8px 8px 0 8px; }
+.chart-host { position: absolute; inset: 8px 8px 12px 8px; }
 .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); font-size: 14px; pointer-events: none; }
 .chart-box > .skel.block { position: absolute; inset: 0; border-radius: 0; }
 .chart-legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }

@@ -1,24 +1,16 @@
-import { useEffect, useRef } from 'react';
-import {
-  createChart, createSeriesMarkers, LineSeries, LineStyle,
-  type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
-} from 'lightweight-charts';
+import { useMemo, useState } from 'react';
+import { Liveline, type LivelinePoint } from 'liveline';
 import type { IndexPoint, Market, PriceInfo, Trade } from '../../lib/api';
 import { formatLeft } from '../../lib/format';
 import { formatPrice, fmtCurrent, priceFromIndex } from '../../lib/price';
 
-const COLORS = { price: '#f2f2f2', long: '#86c79a', short: '#d9808a', open: 'rgba(255,255,255,0.5)' };
-
-/** One value per second, ascending: lightweight-charts rejects duplicate times. */
-function dedupe(points: { time: UTCTimestamp; value: number }[]) {
-  const byTime = new Map<number, { time: UTCTimestamp; value: number }>();
-  for (const p of points) byTime.set(p.time, p);
-  return [...byTime.values()].sort((a, b) => a.time - b.time);
-}
+const ACCENT = '#d2582b';
+const fmtClock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /**
- * The real price the market follows (BTC in dollars, GPU per hour), read from the anchored index
- * readings. A dashed line marks the price at open; fills are arrows on the line (green = up, red = down).
+ * The real price the market follows (BTC in dollars, GPU per hour, odds in %), drawn as a live line
+ * (liveline: smooth motion, pulsing live dot, momentum colour, scrub to read any moment). The dashed
+ * reference line marks the price at open.
  */
 export default function PriceChart({ market, info, history, trades, now, loading = false }: {
   market: Market;
@@ -28,74 +20,22 @@ export default function PriceChart({ market, info, history, trades, now, loading
   now: number;
   loading?: boolean;
 }) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const refs = useRef<{ chart: IChartApi; line: ISeriesApi<'Line'>; markers: ISeriesMarkersPluginApi<Time>; guides: IPriceLine[] } | null>(null);
+  const data = useMemo<LivelinePoint[]>(() => {
+    const byTime = new Map<number, number>();
+    for (const p of history) byTime.set(p.observedAt, priceFromIndex(info, Number(p.indexE6) / 1e6));
+    return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value }));
+  }, [history, info]);
+  const latest = data.length ? data[data.length - 1].value : info.current ?? info.baseline;
+  const open = market.status === 'open';
 
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const chart = createChart(host, {
-      autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: '#a6a6a6', fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 11, attributionLogo: false },
-      grid: { vertLines: { color: 'rgba(255,255,255,0.08)' }, horzLines: { color: 'rgba(255,255,255,0.08)' } },
-      rightPriceScale: { borderColor: 'rgba(255,255,255,0.2)', scaleMargins: { top: 0.15, bottom: 0.15 } },
-      timeScale: { borderColor: 'rgba(255,255,255,0.2)', timeVisible: true, secondsVisible: false },
-      localization: { priceFormatter: (v: number) => formatPrice(info, v) },
-    });
-    const line = chart.addSeries(LineSeries, {
-      color: COLORS.price, lineWidth: 2, priceLineVisible: true, lastValueVisible: true,
-      // A slow market would draw a flat line: never zoom tighter than 0.4% of the price.
-      autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number }; margins?: unknown } | null) => {
-        const r = original();
-        if (!r) return r;
-        // Keep the open price in view so its dashed line is always visible.
-        const minValue = Math.min(r.priceRange.minValue, info.baseline);
-        const maxValue = Math.max(r.priceRange.maxValue, info.baseline);
-        const mid = (minValue + maxValue) / 2;
-        const minSpan = mid * 0.004;
-        return maxValue - minValue >= minSpan ? { ...r, priceRange: { minValue, maxValue } } : { ...r, priceRange: { minValue: mid - minSpan / 2, maxValue: mid + minSpan / 2 } };
-      },
-    });
-    refs.current = { chart, line, markers: createSeriesMarkers(line, []), guides: [] };
-    return () => {
-      chart.remove();
-      refs.current = null;
-    };
-  }, [info.decimals, info.unit]);
-
-  const tick = Math.floor(now / 15) * 15;
-  const end = market.status === 'open' ? tick : Math.min(tick, market.expiry);
-  useEffect(() => {
-    const r = refs.current;
-    if (!r) return;
-    const pts = history.map((p) => ({ time: p.observedAt as UTCTimestamp, value: priceFromIndex(info, Number(p.indexE6) / 1e6) }));
-    const last = pts[pts.length - 1];
-    if (last && end > last.time) pts.push({ time: end as UTCTimestamp, value: last.value });
-    const data = dedupe(pts);
-    r.line.setData(data);
-
-    for (const g of r.guides) r.line.removePriceLine(g);
-    r.guides = [r.line.createPriceLine({ price: info.baseline, color: COLORS.open, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: `Open ${formatPrice(info, info.baseline)}` })];
-
-    const priceAt = (t: number) => {
-      let v = data[0]?.value;
-      for (const p of data) { if (p.time <= t) v = p.value; else break; }
-      return v;
-    };
-    r.markers.setMarkers(
-      trades
-        .filter((t) => data.length && priceAt(t.timestamp) !== undefined)
-        .sort((a, b) => a.timestamp - b.timestamp)
-        .map((t) => ({
-          time: Math.max(t.timestamp, data[0].time) as UTCTimestamp,
-          position: t.side === 'LONG' ? 'belowBar' as const : 'aboveBar' as const,
-          shape: t.side === 'LONG' ? 'arrowUp' as const : 'arrowDown' as const,
-          color: t.side === 'LONG' ? COLORS.long : COLORS.short,
-          text: t.side === 'LONG' ? 'Up' : 'Down',
-        }))
-    );
-    r.chart.timeScale().fitContent();
-  }, [history, trades, info, end]);
+  // Window choices: only those shorter than the data we have, plus "All".
+  const span = data.length ? Math.max(now - data[0].time, 300) : 300;
+  const windows = useMemo(() => [
+    ...[{ label: '15m', secs: 900 }, { label: '1h', secs: 3600 }, { label: '6h', secs: 21600 }].filter((w) => w.secs < span),
+    { label: 'All', secs: Math.ceil(span * 1.05) },
+  ], [span]);
+  const [picked, setPicked] = useState<number | null>(null);
+  const windowSecs = picked !== null && windows.some((w) => w.secs === picked) ? picked : windows[windows.length - 1].secs;
 
   const left = market.expiry - now;
   const caption = market.status === 'open' && left > 0
@@ -106,14 +46,38 @@ export default function PriceChart({ market, info, history, trades, now, loading
       <div className="fh">
         <h2>{info.label}</h2>
         <div className="chart-legend num">
-          <span className="dim">arrows: your trades</span>
+          <span className="dim">live price · drag to read any moment</span>
         </div>
       </div>
       <p className="chart-cap muted">{caption}</p>
       <div className="chart-box">
         {loading && !history.length && <span className="skel block" aria-label="Loading chart" />}
-        <div ref={hostRef} className="chart-host" role="img" aria-label={`${info.label} over time, ${trades.length} trades`} />
-        {!loading && !history.length && <p className="chart-empty">No price readings yet for this market.</p>}
+        <div className="chart-host" role="img" aria-label={`${info.label} over time, ${trades.length} trades`}>
+          {data.length > 1 && (
+            <Liveline
+              data={data}
+              value={latest}
+              theme="dark"
+              color={ACCENT}
+              window={windowSecs}
+              windows={windows}
+              onWindowChange={setPicked}
+              windowStyle="rounded"
+              paused={!open}
+              pulse={open}
+              momentum
+              fill
+              grid
+              scrub
+              exaggerate
+              badge
+              referenceLine={{ value: info.baseline, label: `Open ${formatPrice(info, info.baseline)}` }}
+              formatValue={(v) => formatPrice(info, v)}
+              formatTime={fmtClock}
+            />
+          )}
+        </div>
+        {!loading && data.length < 2 && <p className="chart-empty">{data.length ? 'Collecting price readings...' : 'No price readings yet for this market.'}</p>}
       </div>
       <div className="chart-foot num muted">
         {history.length ? `${fmtCurrent(market)} now · ${trades.length} trades` : 'Waiting for the first price reading'}

@@ -65,6 +65,9 @@ importers:
       lightweight-charts:
         specifier: ^5.3.0
         version: 5.3.0
+      liveline:
+        specifier: ^0.0.7
+        version: 0.0.7(react@19.3.1)
       react:
         specifier: ^19.1.0
         version: 19.3.1
@@ -1040,6 +1043,12 @@ packages:
 
   lightweight-charts@5.3.0:
     resolution: {integrity: sha512-w16fu2/FteUkIJdgc9G2tOCKs1fwFSqnqF8+kMgHGv0uGIfcfpEJhziSaQbML1yrkbeg4nQXV3msjmhBzhLNhw==}
+
+  liveline@0.0.7:
+    resolution: {integrity: sha512-S1Weo1kmefiOCNaW/WFXErqJXlV8A/ldIkIthaOeT57I2ZhqhKLKQDJ1wfabtMSK9vJeU8PeMNHd8Sr8TLByWQ==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      react: '>=18'
 
   lodash.camelcase@4.3.0:
     resolution: {integrity: sha512-TwuEnCnxbc3rAvhf/LbG7tJUDzhqXyFnv3dtzLOPgCG/hODL7WFnsbwktkD7yUV0RrreP/l1PALq/YSg6VvjlA==}
@@ -2124,6 +2133,10 @@ snapshots:
   lightweight-charts@5.3.0:
     dependencies:
       fancy-canvas: 2.1.0
+
+  liveline@0.0.7(react@19.3.1):
+    dependencies:
+      react: 19.3.1
 
   lodash.camelcase@4.3.0: {}
 
