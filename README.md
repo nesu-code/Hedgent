@@ -74,7 +74,7 @@ Agent interface for MCP clients (Claude Desktop, Claude Code, Cursor): [`docs/MC
 |---|---|
 | Agent decides and executes a DeFi action on Hedera | Yes, live: model-chosen side, deterministic size, on-chain fill (see Evidence) |
 | Reacts to live data | Yes: H100 composite and spot kinds from public feeds |
-| Guardrails (spending limits, human approval) | Order, budget, wallet and inventory caps ran live. Human approval above `HEDGE_APPROVAL_ABOVE_MICROS` is implemented and unit-tested, not yet run on testnet |
+| Guardrails (spending limits, human approval) | Order, budget, wallet and inventory caps ran live. Human approval ran live: an order above `HEDGE_APPROVAL_ABOVE_MICROS` was parked, a person ran `market approve`, and it filled ([`0xe994…dfa7`](https://hashscan.io/testnet/transaction/0xe994ada2f91d83be4043a51f39634999277e9663dcb0129d9af62d0609a0dfa7)). Running it live found two real problems, now fixed: an older database rejected the parked state (automatic migration), and the signed quote expired before approval (set `QUOTE_TTL_SECONDS` above the time a person needs) |
 | Decision audit trail on HCS | Yes, live: HOLD and fill decisions are anchored before any order |
 | Multiple agents | Hedger, house maker and a separate maker agent (live on v2); the speculator is implemented, not run live |
 | Pays for its own data via x402 | Yes, live: the hedger buys the index snapshot ($0.01) and pays inference. The buyer is our own account |
@@ -161,7 +161,7 @@ do not: Chainlink CRE settlement, Kuru order books for secondary trading, and pa
   independent, and a pool can be pushed around with enough capital. The cut limits a single bad source, not
   a coordinated move.
 - **Coverage stops at the band.** A claim pays between the lower and upper price of its market and not beyond.
-- **Not yet run on testnet:** human approval, the speculator loop, and settlement of the
+- **Not yet run on testnet:** the speculator loop and settlement of the
   Polymarket, HBAR and H100 markets (they expire days from now; BTC v2 settlement is proven).
 - **Simulation markets use synthetic rates** and are labeled so.
 - **Databases created before the approval guardrail** need to be recreated to use it (the run-state `CHECK`

@@ -18,6 +18,7 @@ before anything is sent. Everything below ran on **Hedera testnet with test toke
 | **v3 quorum:** a market settled by 2 of 3 publisher signatures, relayed by a different account | settle [`0x5e46…fc62`](https://hashscan.io/testnet/transaction/0x5e46ab36040ab95ee75dc4c1745cb0df626533d873ee06f48b4e7f089984fc62), market [`0x24db…3a7a`](https://hashscan.io/testnet/contract/0x24db59824ee8175c05cf7e0c9acd1b80ca6e3a7a) |
 | **v3 recovery:** a market nobody settled was voided after its deadline; both sides redeemed at $0.50, vault ended at 0 | void [`0x252a…2c6f`](https://hashscan.io/testnet/transaction/0x252a0fa7f0404cc9bd8a356248c43e7e4b747dc414b65e9b768f1ce76b0b2c6f), market [`0xe50c…3f4d`](https://hashscan.io/testnet/contract/0xe50ced98a83490bbd616179a076c8f3943113f4d) |
 | **v3 protocol fee:** a fill paid 2,500 on top of a 500,000 quote | [`0x1a54…80b6`](https://hashscan.io/testnet/transaction/0x1a547c8c65d9d0b102213bfd3ef8c1dbe4e3cd0aae59111f11b79b6d0cdb80b6) |
+| **Human approval:** an order above the cap was parked, approved by a person, then filled | fill [`0xe994…dfa7`](https://hashscan.io/testnet/transaction/0xe994ada2f91d83be4043a51f39634999277e9663dcb0129d9af62d0609a0dfa7); the parked decision is anchored on HCS (sequence 745) |
 | A full lifecycle (deploy, quote, mint, fill, settle, redeem, vault ends at 0) | [README, Evidence](README.md#evidence-on-hedera-testnet) |
 
 Read the last three anchored decisions yourself (public mirror node, no key):
@@ -85,7 +86,7 @@ Tests: `pnpm --filter @hedgent/server test` (294 pass) and `forge test` in `cont
   not yet independent trust.
 - **Weak points we know:** the open markets still use v2 (one publisher); v2 and v3 are unaudited;
   our first v2 market was never settled because of a keeper bug (fixed), so its collateral is locked.
-- **Not run on testnet yet:** human approval above the cap and the speculator loop.
+- **Not run on testnet yet:** the speculator loop.
 - **Related work:** PIRY and Agate (Monad Metropolis) use the same capped-claim design on the H100 price; see
   [Related work](README.md#related-work).
 
