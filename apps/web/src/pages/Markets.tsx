@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
+import UseWithAgent from '../components/agent/UseWithAgent';
 import MarketCard from '../components/markets/MarketCard';
 import MarketsFrame from '../components/markets/MarketsFrame';
 import SettledTable from '../components/markets/SettledTable';
@@ -31,6 +32,7 @@ function MarketsList() {
       <div className="mk-head">
         <h1>Markets</h1>
       </div>
+      <UseWithAgent marketAddress={open[0]?.address ?? null} className="mk-agent" />
 
       {markets.status === 'error' ? (
         <section className="t-frame empty err" style={{ padding: '72px 20px' }}>

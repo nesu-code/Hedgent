@@ -73,3 +73,5 @@
   .mk-table td:first-child::before { content: none; }
 }
 
+
+.mk-agent { margin-bottom: var(--space); }

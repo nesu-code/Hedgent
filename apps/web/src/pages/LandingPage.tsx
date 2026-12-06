@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import UseWithAgent from '../components/agent/UseWithAgent';
 import ArtboardGuides from '../components/layout/ArtboardGuides';
 import SiteFooter from '../components/layout/SiteFooter';
 import SiteHeader from '../components/layout/SiteHeader';
@@ -99,6 +100,9 @@ export default function LandingPage() {
           <div className="lp lp-embed" inert={menuOpen}>
             <Steps />
             <AgentStrip runs={data.runs} status={data.runsStatus} />
+            <section className="lp-section lp-agent" aria-label="Use Hedgent with your agent">
+              <UseWithAgent />
+            </section>
             <ProofBar readings={data.readings} fills={data.fills} />
             <FinalCta />
           </div>

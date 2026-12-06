@@ -23,7 +23,7 @@
 .ua-dialog .ua-fine { margin: 12px 0 0; font-size: 12px; }
 .ua-code { position: relative; margin: 0 0 8px; }
 .ua-code pre { margin: 0; padding: 12px 14px; padding-right: 5.5rem; overflow: auto; max-height: 40vh; border: 1px dashed var(--ua-line); background: rgba(0, 0, 0, 0.35); font: 400 12px/1.55 var(--mono, monospace); color: #d3d3d3; }
-.ua-code code { color: inherit; font: inherit; }
+.ua-code code, .cs .ua-code code { color: inherit; font: inherit; }
 .ua-copy { position: absolute; top: 8px; right: 8px; min-width: 4.6rem; min-height: 32px; border: 1px dashed var(--ua-line); background: #121212; color: var(--ua-ink); font: 500 12px/1 var(--mono, monospace); cursor: pointer; }
 .ua-copy:hover { border-color: var(--ua-acc); }
 .ua-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
