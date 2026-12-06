@@ -15,6 +15,9 @@ before anything is sent. Everything below ran on **Hedera testnet with test toke
 | A different wallet bought from a second, independent maker (contract v2) | [`0x24ca…0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05) |
 | The keeper settled a v2 market after expiry | [`0x07c8…8d38`](https://hashscan.io/testnet/transaction/0x07c84eea88cdf4d9f1155c28dfde36716d182e0cc5172fca9e9470099ea38d78) |
 | The hedger and the maker are registered as agents (HCS-14 UAIDs match the HOL SDK; the hedger is also an HCS-10 agent in the HOL registry broker, not on-chain registry) | topic messages #590 (hedger) and #591 (maker): `curl -s https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11748945/messages/590`; older #467/#468 used a non-matching format. Details: `docs/AGENT_IDENTITY.md` |
+| **v3 quorum:** a market settled by 2 of 3 publisher signatures, relayed by a different account | settle [`0x5e46…fc62`](https://hashscan.io/testnet/transaction/0x5e46ab36040ab95ee75dc4c1745cb0df626533d873ee06f48b4e7f089984fc62), market [`0x24db…3a7a`](https://hashscan.io/testnet/contract/0x24db59824ee8175c05cf7e0c9acd1b80ca6e3a7a) |
+| **v3 recovery:** a market nobody settled was voided after its deadline; both sides redeemed at $0.50, vault ended at 0 | void [`0x252a…2c6f`](https://hashscan.io/testnet/transaction/0x252a0fa7f0404cc9bd8a356248c43e7e4b747dc414b65e9b768f1ce76b0b2c6f), market [`0xe50c…3f4d`](https://hashscan.io/testnet/contract/0xe50ced98a83490bbd616179a076c8f3943113f4d) |
+| **v3 protocol fee:** a fill paid 2,500 on top of a 500,000 quote | [`0x1a54…80b6`](https://hashscan.io/testnet/transaction/0x1a547c8c65d9d0b102213bfd3ef8c1dbe4e3cd0aae59111f11b79b6d0cdb80b6) |
 | A full lifecycle (deploy, quote, mint, fill, settle, redeem, vault ends at 0) | [README, Evidence](README.md#evidence-on-hedera-testnet) |
 
 Read the last three anchored decisions yourself (public mirror node, no key):
@@ -30,6 +33,10 @@ The message body is base64; decode it to see the decision record.
 | Market | Contract |
 |---|---|
 | BTC/USD, 5 hours | [`0x888e…7406`](https://hashscan.io/testnet/contract/0x888e2b68b22c9f6fab8102bc73fa7fbd0ab27406) |
+| BTC long shot (about 20x best case), 7 days | [`0xc70c…8546`](https://hashscan.io/testnet/contract/0xc70cc9ea07eb902e30e3c1def6503bd2085a8546) |
+| BTC above $44,600 at expiry (Yes/No), 7 days | [`0x2167…5d17`](https://hashscan.io/testnet/contract/0x2167d4b9098b50e59b477b174d43c57086f85d17) |
+| SAUCE/USD (SaucerSwap token), 7 days | [`0x70e0…782e`](https://hashscan.io/testnet/contract/0x70e0dcd8bef5971b53516f88a840becb7b34782e) |
+| USDC depeg shield (band 95 to 100.3), 7 days | [`0x7c8a…d03c`](https://hashscan.io/testnet/contract/0x7c8a8a25737c19e5f8b8b725f1cc667c0f2ed03c) |
 | H100 GPU rental price, 7 days | [`0x7fa9…9914`](https://hashscan.io/testnet/contract/0x7fa92e64b8951dec7fa127f4c44fe9aacd1d9914) |
 | Polymarket odds (H100 price above $2.90 in Jan 2027), 7 days | [`0xB1E7…a6e0`](https://hashscan.io/testnet/contract/0xb1e7b8f1946276effb70dbcd47f5cc0ecd91a6e0) |
 | HBAR/USD, 7 days | [`0xA63A…70A8`](https://hashscan.io/testnet/contract/0xa63a95ec05cbdf2efad07bb1ad55ca99ebe570a8) |
@@ -47,6 +54,8 @@ HashScan shows the source. Check one: `curl -s https://sourcify.dev/server/v2/co
 | BTC settled by the keeper (`btc-v2-s4`) | v2 | [`0x9d4A…eD73`](https://repo.sourcify.dev/296/0x9d4Aee6c020E011678f1a905F24EA38646C7eD73) |
 | BTC, never settled (keeper bug, `btc-v2-1h`) | v2 | [`0xa2E1…4046`](https://repo.sourcify.dev/296/0xa2E134614fff00C64259d131bEB5E14bdD994046) |
 | H100 7d (`h100-7d`) | v1 | [`0x7fa9…9914`](https://repo.sourcify.dev/296/0x7fa92e64b8951DeC7Fa127f4c44FE9aACd1d9914) |
+| v3 market settled by a 2-of-3 quorum | v3 | [`0x24db…3a7a`](https://repo.sourcify.dev/296/0x24Db59824eE8175C05cf7e0C9acD1B80Ca6e3a7A) |
+| v3 market voided after its deadline | v3 | [`0xe50c…3f4d`](https://repo.sourcify.dev/296/0xe50Ced98A83490bBd616179a076C8f3943113F4D) |
 | Full-lifecycle simulation market | v1 | [`0x2164…8FD4`](https://repo.sourcify.dev/296/0x2164d008d3802335b89c398f5EeeDaB95e3f8FD4) |
 
 Unfinished deployments from failed attempts (no collateral, not listed in the app) are not verified.
@@ -64,15 +73,17 @@ See [Run locally](README.md#run-locally). Then:
 | `curl localhost:3001/v1/runway` | The agent's exposure and coverage |
 | [`docs/MCP.md`](docs/MCP.md) | An MCP server (8 read-only tools) so Claude Desktop or any agent can read markets, the agent's decisions and get a signed quote. It holds no keys |
 
-Tests: `pnpm --filter @hedgent/server test` (262 pass) and `forge test` in `contracts/` (74 pass).
+Tests: `pnpm --filter @hedgent/server test` (294 pass) and `forge test` in `contracts/` (98 pass).
 
 ## 4. What is real and what is not
 
 - **Real on testnet:** the autonomous hedger loop, HCS anchoring, x402 data purchases, the Advisor, two maker
   models (house and a permissionless order book on v2), keeper settlement of a v2 market, four live markets.
 - **Not proven:** demand. The market and the maker are our own accounts and outside revenue is **$0**
-  (`GET /v1/books` separates our own purchases from outside ones).
-- **Weak points we know:** one publisher settles markets (a quorum is the next step); contract v2 is unaudited;
+  (`GET /v1/books` separates our own purchases from outside ones). Contract v3 (quorum, void, fee) is
+  proven on two throwaway markets, but its three publisher keys are ours, so the quorum is a mechanism and
+  not yet independent trust.
+- **Weak points we know:** the open markets still use v2 (one publisher); v2 and v3 are unaudited;
   our first v2 market was never settled because of a keeper bug (fixed), so its collateral is locked.
 - **Not run on testnet yet:** human approval above the cap and the speculator loop.
 - **Related work:** PIRY and Agate (Monad Metropolis) use the same capped-claim design on the H100 price; see
