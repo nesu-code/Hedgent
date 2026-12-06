@@ -69,7 +69,7 @@ Unfinished deployments from failed attempts (no collateral, not listed in the ap
 
 ## 3. Run it yourself (about 3 minutes)
 
-See [Run locally](README.md#run-locally). Then:
+See [Run locally](README.md#quickstart-run-locally). Then:
 
 | Open | You see |
 |---|---|
@@ -96,4 +96,4 @@ Tests: `pnpm --filter @hedgent/server test` (294 pass) and `forge test` in `cont
 - **Related work:** PIRY and Agate (Monad Metropolis) use the same capped-claim design on the H100 price; see
   [Related work](README.md#related-work).
 
-Full list: [Known limits](README.md#known-limits).
+Full list: [Security, trust and honest limits](README.md#security-trust-and-honest-limits).
