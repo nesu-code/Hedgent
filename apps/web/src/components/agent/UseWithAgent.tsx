@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useResource } from '../../hooks/useResource';
 import type { Market } from '../../lib/api';
-import { AGENTS_DOC, MCP_CONFIG, MCP_DOC, PLACEHOLDER_MARKET, SKILL_GITHUB_RAW, SKILL_INSTALL, curlMarkets, curlQuote, skillFile, skillPrompt, tsSnippet } from '../../lib/agentSnippets';
+import { AGENTS_DOC, MCP_CONFIG, MCP_DOC, PLACEHOLDER_MARKET, SKILL_GITHUB_RAW, SKILL_INSTALL, curlMarkets, curlQuote, skillPrompt, tsSnippet } from '../../lib/agentSnippets';
 import AgentIcons from './AgentIcons';
 import CodeBlock from './CodeBlock';
 import './agent.css';
@@ -77,15 +77,6 @@ export default function UseWithAgent({ marketAddress, className = '' }: { market
     window.setTimeout(() => setCopied('idle'), 2500);
   };
 
-  const downloadSkill = () => {
-    const url = URL.createObjectURL(new Blob([skillFile(api)], { type: 'text/markdown' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'SKILL.md';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <section className={`ua ${className}`} aria-labelledby="ua-title">
       <div className="ua-main-block">
@@ -98,11 +89,7 @@ export default function UseWithAgent({ marketAddress, className = '' }: { market
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></g></svg>
           {copied === 'ok' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'}
         </button>
-        <div className="ua-more">
-          <button type="button" className="ua-link" onClick={downloadSkill}>Skill file</button>
-          <span aria-hidden="true">·</span>
-          <button type="button" className="ua-link" onClick={() => setWay('Skill')}>Setup</button>
-        </div>
+        <button type="button" className="ua-link" onClick={() => setWay('Skill')}>Manual setup</button>
       </div>
       <span className="ua-sr" role="status" aria-live="polite">{copied === 'ok' ? 'Prompt copied' : ''}</span>
       <dialog
