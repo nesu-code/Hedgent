@@ -6,7 +6,7 @@ import { initIdentityStore, registerOnce, listAgents } from '../src/agent/identi
 import { canonicalJson } from '../src/benchmark/index.js';
 
 const base = { topicId: '0.0.100', marketAddress: '0x' + '1'.repeat(40), seriesId: 'hedgent-ai-cost-v1' };
-const hedger: AgentIdentityInput = { ...base, role: 'hedger', nativeId: 'hedera:testnet:0.0.555', accountId: '0.0.555' };
+const hedger: AgentIdentityInput = { ...base, role: 'hedger', nativeId: 'hedera:testnet:0.0.555' };
 const maker: AgentIdentityInput = { ...base, role: 'maker', nativeId: 'eip155:296:0x' + '2'.repeat(40) };
 const anchor = { topicId: '0.0.100', sequence: '7', transactionId: '0.0.1-1-1' };
 
@@ -20,7 +20,7 @@ test('identity is deterministic and role/account specific', () => {
   assert.notEqual(buildIdentity(hedger).uaid, buildIdentity(maker).uaid);
   assert.match(
     buildIdentity(hedger).uaid,
-    /^uaid:aid:[1-9A-HJ-NP-Za-km-z]+;uid=0\.0\.555;registry=hedgent;proto=hedgent-v1;nativeId=hedera:testnet:0\.0\.555$/
+    /^uaid:aid:[1-9A-HJ-NP-Za-km-z]+;uid=0;registry=hedgent;proto=hcs-10;nativeId=hedera:testnet:0\.0\.555$/
   );
 });
 

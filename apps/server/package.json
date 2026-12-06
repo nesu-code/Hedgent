@@ -22,9 +22,11 @@
     "agent:speculator": "tsx src/examples/agent-speculator.ts",
     "agent:maker": "tsx src/examples/agent-maker.ts",
     "agent:register": "tsx src/cli/register-agent.ts",
+    "agent:register-hcs10": "tsx src/cli/register-hcs10.ts",
     "mcp": "tsx src/mcp/server.ts"
   },
   "dependencies": {
+    "@hashgraphonline/standards-sdk": "^0.1.192",
     "@hedgent/shared": "workspace:*",
     "@hiero-ledger/sdk": "2.90.1",
     "@hono/node-server": "^1.19.0",

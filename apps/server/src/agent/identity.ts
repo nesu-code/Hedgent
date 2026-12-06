@@ -1,26 +1,28 @@
 /**
  * Deterministic on-chain agent identity for the hedger and the maker.
  *
- * FORMAT STATUS: "HCS-14-style, unverified format". The UAID layout follows
- * what the public HCS-14 pages describe (`uaid:aid:<base58 sha-384 of a
- * canonical six-field JSON>;uid=..;registry=..;proto=..;nativeId=..`), but no
- * published test vector with a concrete hash exists, so byte-for-byte
- * interoperability with the Hashgraph Online SDK is NOT claimed. See
- * docs/AGENT_IDENTITY.md. Pure functions only: no I/O, no keys.
+ * FORMAT: HCS-14 `uaid:aid`. Checked byte for byte against the Hashgraph
+ * Online `@hashgraphonline/standards-sdk` (HCS14Client) in
+ * test/identity-sdk-vectors.test.ts: same canonical JSON, SHA-384, Base58
+ * and param order. See docs/AGENT_IDENTITY.md for what is and is not covered.
+ * Pure functions only: no I/O, no keys.
  */
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../benchmark/index.js';
 
 export type AgentRole = 'hedger' | 'maker';
 
-export const IDENTITY_FORMAT = 'hcs-14-style-unverified';
+export const IDENTITY_FORMAT = 'hcs-14';
+/** Format string of the first two registrations (topic messages #467 and #468). */
+export const LEGACY_IDENTITY_FORMAT = 'hcs-14-style-unverified';
 export const IDENTITY_REGISTRY = 'hedgent';
-export const IDENTITY_PROTOCOL = 'hedgent-v1';
+/** The hedger is a real HCS-10 agent (see register-hcs10); the maker has no HCS-10 presence. */
+export const PROTOCOLS: Record<AgentRole, string> = { hedger: 'hcs-10', maker: 'hedgent-v1' };
 export const IDENTITY_VERSION = '1';
 
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
-/** Bitcoin-alphabet base58 (the alphabet HCS-14 uses is not verified). */
+/** Bitcoin-alphabet base58, the alphabet the SDK's `base58Encode` uses. */
 export function base58(bytes: Uint8Array): string {
   let n = 0n;
   for (const b of bytes) n = (n << 8n) | BigInt(b);
@@ -38,10 +40,13 @@ export function base58(bytes: Uint8Array): string {
 
 export interface AgentIdentityInput {
   role: AgentRole;
-  /** CAIP-10 style native id, e.g. `hedera:testnet:0.0.123` or `eip155:296:0x..`. */
+  /** CAIP-10 native id, e.g. `hedera:testnet:0.0.123` or `eip155:296:0x..`. */
   nativeId: string;
-  /** Hedera account id when known (hedger); the uid parameter falls back to nativeId. */
-  accountId?: string;
+  /**
+   * HCS-14 `uid` param. HCS-10 agents use `<inboundTopicId>@<accountId>`; `0`
+   * (the spec's "not applicable") when omitted. Not part of the hash.
+   */
+  uid?: string;
   /** HCS topic where this agent's decisions/registration are anchored. */
   topicId: string;
   /** Market contract address the agent operates on. */
@@ -55,27 +60,40 @@ export interface AgentIdentity {
   idFormat: typeof IDENTITY_FORMAT;
   nativeId: string;
   name: string;
+  protocol: string;
 }
 
 const NAMES: Record<AgentRole, string> = { hedger: 'hedgent-hedger', maker: 'hedgent-maker' };
 
-/** The six hashed fields per the HCS-14 description; skills left empty (taxonomy not verified). */
+/**
+ * The six hashed fields. Normalization and key order match the SDK's
+ * `canonicalizeAgentData`: registry/protocol lowercased, strings trimmed,
+ * skills sorted numerically, keys in the SDK's fixed order skills, name,
+ * nativeId, protocol, registry, version (not plain alphabetical, which the
+ * first two registrations used). Skills are empty: no taxonomy ids claimed.
+ */
 export function canonicalAidInput(input: Pick<AgentIdentityInput, 'role' | 'nativeId'>): string {
-  return canonicalJson({
-    registry: IDENTITY_REGISTRY,
-    name: NAMES[input.role],
-    version: IDENTITY_VERSION,
-    protocol: IDENTITY_PROTOCOL,
-    nativeId: input.nativeId.trim(),
-    skills: [],
+  const nativeId = input.nativeId.trim();
+  if (PROTOCOLS[input.role] === 'hcs-10' && !/^hedera:(mainnet|testnet|previewnet|devnet):\d+\.\d+\.\d+$/.test(nativeId)) {
+    throw new Error('HCS-14: for protocol hcs-10 nativeId must be CAIP-10 hedera:<network>:<account>');
+  }
+  return JSON.stringify({
+    skills: [] as number[],
+    name: NAMES[input.role].trim(),
+    nativeId,
+    protocol: PROTOCOLS[input.role].trim().toLowerCase(),
+    registry: IDENTITY_REGISTRY.trim().toLowerCase(),
+    version: IDENTITY_VERSION.trim(),
   });
 }
 
 export function buildIdentity(input: AgentIdentityInput): AgentIdentity {
   const hash = base58(createHash('sha384').update(canonicalAidInput(input), 'utf8').digest());
-  const uid = input.accountId ?? input.nativeId;
-  const uaid = `uaid:aid:${hash};uid=${uid};registry=${IDENTITY_REGISTRY};proto=${IDENTITY_PROTOCOL};nativeId=${input.nativeId}`;
-  return { role: input.role, uaid, idFormat: IDENTITY_FORMAT, nativeId: input.nativeId, name: NAMES[input.role] };
+  const protocol = PROTOCOLS[input.role];
+  const nativeId = input.nativeId.trim();
+  // Param order uid, registry, proto, nativeId, as the SDK's buildParamString.
+  const uaid = `uaid:aid:${hash};uid=${input.uid ?? '0'};registry=${IDENTITY_REGISTRY};proto=${protocol};nativeId=${nativeId}`;
+  return { role: input.role, uaid, idFormat: IDENTITY_FORMAT, nativeId, name: NAMES[input.role], protocol };
 }
 
 const CAPABILITIES: Record<AgentRole, { does: string; guardrails: string[] }> = {
@@ -97,7 +115,7 @@ const CAPABILITIES: Record<AgentRole, { does: string; guardrails: string[] }> = 
 export interface AgentRegistration {
   v: 1;
   kind: 'agent-registration';
-  idFormat: typeof IDENTITY_FORMAT;
+  idFormat: typeof IDENTITY_FORMAT | typeof LEGACY_IDENTITY_FORMAT;
   uaid: string;
   role: AgentRole;
   name: string;
