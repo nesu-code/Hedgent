@@ -75,7 +75,8 @@ Agent interface for MCP clients (Claude Desktop, Claude Code, Cursor): [`docs/MC
 | Decision audit trail on HCS | Yes, live: HOLD and fill decisions are anchored before any order |
 | Multiple agents | Hedger, house maker and a separate maker agent (live on v2); the speculator is implemented, not run live |
 | Pays for its own data via x402 | Yes, live: the hedger buys the index snapshot ($0.01) and pays inference. The buyer is our own account |
-| On-chain agent identity | HCS-14-style registration, live: the hedger and the maker are anchored on the decision topic ([#467](https://hashscan.io/testnet/topic/0.0.11748945) and #468, `GET /v1/agents`). The format is not verified against the standard, see [`docs/AGENT_IDENTITY.md`](docs/AGENT_IDENTITY.md). No ERC-8004 |
+| On-chain agent identity | HCS-14 UAIDs checked byte for byte against the Hashgraph Online SDK (test vectors), anchored on the decision topic ([#590](https://hashscan.io/testnet/topic/0.0.11748945) hedger, #591 maker; the older #467 and #468 used a non-matching format). The hedger is also an HCS-10 agent (inbound and outbound topics, registered in the HOL registry broker; no on-chain HCS-11 profile or registry transaction, because the SDK's storage and registry services no longer respond). `GET /v1/agents`, [`docs/AGENT_IDENTITY.md`](docs/AGENT_IDENTITY.md). No ERC-8004 |
+| Hedera Agent Accounts | **Not integrated**: early access only, no public SDK or contracts found. Our caps are enforced in server code; mapping and plan in [`docs/AGENT_ACCOUNTS.md`](docs/AGENT_ACCOUNTS.md) |
 
 **Most Profitable Agent.** The data route and the Advisor are live and the ledger at `GET /v1/books` records every
 sale, but so far the only payer was our own hedger account (a self-test, listed under `builderOwned`). Revenue

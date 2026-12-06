@@ -14,7 +14,7 @@ before anything is sent. Everything below ran on **Hedera testnet with test toke
 | The agent paid $0.01 over x402 for the price data | [`0.0.7162784-1796512792-945889797`](https://hashscan.io/testnet/transaction/0.0.7162784-1796512792-945889797) |
 | A different wallet bought from a second, independent maker (contract v2) | [`0x24ca…0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05) |
 | The keeper settled a v2 market after expiry | [`0x07c8…8d38`](https://hashscan.io/testnet/transaction/0x07c84eea88cdf4d9f1155c28dfde36716d182e0cc5172fca9e9470099ea38d78) |
-| The hedger and the maker are registered as agents (HCS-14-style, format unverified) | topic messages #467 and #468: `curl -s https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11748945/messages/467` |
+| The hedger and the maker are registered as agents (HCS-14 UAIDs match the HOL SDK; the hedger is also an HCS-10 agent in the HOL registry broker, not on-chain registry) | topic messages #590 (hedger) and #591 (maker): `curl -s https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11748945/messages/590`; older #467/#468 used a non-matching format. Details: `docs/AGENT_IDENTITY.md` |
 | A full lifecycle (deploy, quote, mint, fill, settle, redeem, vault ends at 0) | [README, Evidence](README.md#evidence-on-hedera-testnet) |
 
 Read the last three anchored decisions yourself (public mirror node, no key):
