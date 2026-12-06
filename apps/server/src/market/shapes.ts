@@ -85,7 +85,7 @@ export function thresholdSpec(
   const widthPct = opts.widthPct ?? DEFAULT_THRESHOLD_WIDTH_PCT;
   if (!Number.isFinite(strikeUsd) || strikeUsd < bounds.minUsd || strikeUsd > bounds.maxUsd) throw new Error(`--threshold must be a USD price between ${bounds.minUsd} and ${bounds.maxUsd}`);
   if (!Number.isFinite(widthPct) || widthPct < THRESHOLD_WIDTH_MIN_PCT || widthPct > THRESHOLD_WIDTH_MAX_PCT) {
-    throw new Error(`--threshold-width-pct must be between ${THRESHOLD_WIDTH_MIN_PCT} and ${THRESHOLD_WIDTH_MAX_PCT}`);
+    throw new Error(`--strike-width-pct must be between ${THRESHOLD_WIDTH_MIN_PCT} and ${THRESHOLD_WIDTH_MAX_PCT}`);
   }
   const strike = BigInt(Math.round(strikeUsd * 1_000_000));
   if (strike <= 0n || spotMicros <= 0n) throw new Error('strike and spot must be positive');

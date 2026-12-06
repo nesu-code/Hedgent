@@ -4,7 +4,7 @@
  *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|sauce|usdt-peg|usdc-peg [--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   Tail (long-shot) band: add --band-lower-pct 98 --band-upper-pct 140 (Rises pays from 98% to 140% of the opening price; replaces --band).
- *   Threshold ("above $X at expiry?"): --kind btc --threshold 44000 [--threshold-width-pct 0.5] [--force]; the strike is the baseline
+ *   Threshold ("above $X at expiry?"): --kind btc --strike 44000 [--strike-width-pct 0.5] [--force]; the strike is the baseline
  *   (index 100) and the band is 100 +/- width. A strike more than 15% from spot is refused without --force.
  *   tsx src/cli/market-create.ts --kind polymarket --pm-slug <slug> [--outcome Yes] [--band 20] [--duration 300] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   tsx src/cli/market-create.ts --kind llm  [--duration 300] [--band 20] [--pairs 5] [--series <id>]
@@ -125,17 +125,17 @@ async function main(): Promise<void> {
     const u = UNDERLYINGS[spotKind];
     const spot = await readSpot(spotKind, fetch, currentSpotSources(spotKind));
     console.error(`market-create: ${u.label} composite ${spot.priceMicros} ${u.units} from ${spot.quotes.map((q) => q.source).join(', ')}`);
-    const threshold = numFlag('threshold');
+    const threshold = numFlag('strike');
     const lowerPct = numFlag('band-lower-pct');
     const upperPct = numFlag('band-upper-pct');
     if ((lowerPct === undefined) !== (upperPct === undefined)) fail('--band-lower-pct and --band-upper-pct go together');
-    if (threshold !== undefined && (lowerPct !== undefined || flag('band') !== undefined)) fail('--threshold sets its own band (--threshold-width-pct); do not combine it with --band or --band-lower-pct');
-    if (threshold === undefined && flag('threshold-width-pct') !== undefined) fail('--threshold-width-pct needs --threshold');
+    if (threshold !== undefined && (lowerPct !== undefined || flag('band') !== undefined)) fail('--strike sets its own band (--strike-width-pct); do not combine it with --band or --band-lower-pct');
+    if (threshold === undefined && flag('strike-width-pct') !== undefined) fail('--strike-width-pct needs --strike');
     if (lowerPct !== undefined && flag('band') !== undefined) fail('use either --band or --band-lower-pct/--band-upper-pct');
     let shape: Pick<CreateMarketInput, 'lowerE6' | 'upperE6' | 'threshold'>;
     try {
       if (threshold !== undefined) {
-        const t = thresholdSpec(threshold, BigInt(spot.priceMicros), { minUsd: u.minUsd, maxUsd: u.maxUsd }, { widthPct: numFlag('threshold-width-pct'), force: process.argv.includes('--force') });
+        const t = thresholdSpec(threshold, BigInt(spot.priceMicros), { minUsd: u.minUsd, maxUsd: u.maxUsd }, { widthPct: numFlag('strike-width-pct'), force: process.argv.includes('--force') });
         shape = { lowerE6: t.lowerE6, upperE6: t.upperE6, threshold: { strikeMicros: t.strikeMicros } };
         const fair = risesFairAt(t.openingIndexE6, t.lowerE6, t.upperE6);
         console.error(`market-create: threshold ${u.label} above ${threshold}; spot ${Number(spot.priceMicros) / 1e6} is ${t.distancePct.toFixed(2)}% ${t.distancePct >= 0 ? 'below' : 'above'} the strike; opens at index ${Number(t.openingIndexE6) / 1e6}, Yes fair $${fair.toFixed(4)}, No fair $${(1 - fair).toFixed(4)}`);
