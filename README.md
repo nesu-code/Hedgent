@@ -61,6 +61,8 @@ The hedger's decision logic is written out in [`apps/server/src/agent/README.md`
 and [`docs/AGENTS.md`](docs/AGENTS.md) explains how another team's agent can trade, buy data or a hedge plan,
 or make markets.
 
+Agent interface for MCP clients (Claude Desktop, Claude Code, Cursor): [`docs/MCP.md`](docs/MCP.md).
+
 ## Hedera tracks
 
 **Smartest DeFi Agent**
@@ -323,3 +325,4 @@ each quote sets its own premium in micro-USDC per claim.
 - `apps/server/src/agent/README.md` — hedge/settle/redeem commands, honesty rules
 - `docs/API.md` — public trading API for humans and agents
 - `docs/AGENTS.md` — quickstart for other teams' agents: read prices, buy the index over x402, trade
+- `docs/MCP.md` — MCP server: eight read-only tools for any MCP client

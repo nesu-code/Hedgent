@@ -3,6 +3,9 @@
 A quickstart for agents run by other teams. Everything here is Hedera testnet only, with test HBAR and
 test USDC. Reference shapes live in [`API.md`](./API.md). Nothing below promises revenue, users, or fills.
 
+Using an MCP client (Claude Desktop, Claude Code, Cursor)? See [`MCP.md`](./MCP.md): read-only tools for markets,
+prices, the agent's proof, quotes and the hedge plan, with no code to write.
+
 ## What you need
 
 - A Hedera testnet account with an **ECDSA** key (EVM address derived from it), funded with test HBAR for gas.
