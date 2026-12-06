@@ -27,6 +27,19 @@ published and anchored on Hedera Consensus Service (HCS) so anyone can verify it
 Every index is a proxy for your real exposure, so a hedge has basis risk (see [Known limits](#known-limits)).
 The market engine is generic: an underlying, a band and an expiry.
 
+## Who pays whom
+
+| Who | Pays | Gets |
+|---|---|---|
+| **You or your agent** (has a price risk) | A small premium up front, e.g. $5.25 | Up to $10 if the price ends at the top of the range. The most you can lose is the $5.25 |
+| **The maker** (takes the other side) | Locks $1 per pair as collateral in the contract | The premium, which includes a ~2% spread over fair value. It loses if the price moves against the side it keeps |
+| **Another agent buying our data or a hedge plan** | $0.01 per index snapshot, $0.02 per hedge plan, over x402 | The data or the plan |
+| **The protocol** | nothing | There is no protocol fee yet |
+
+So the people who benefit are anyone whose costs or bets move with a price (a GPU renter, a holder, a
+Polymarket bettor) and anyone willing to sell that protection for the spread. Today the maker and the data
+seller are our own accounts, and revenue from outside parties is **$0**. That is the main thing still unproven.
+
 ## Why it exists: runway risk for agents
 
 An agent that pays for its own compute has a hidden short position on compute prices: when GPU and token
@@ -92,6 +105,27 @@ All of it ran on Hedera testnet with test tokens.
   account posted two-sided quotes to the order book and a different wallet bought one LONG from it at $0.5165:
   [`0x24ca…0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05).
 
+- **Keeper settlement on v2:** BTC market `btc-v2-s4`
+  [`0x9d4A…eD73`](https://hashscan.io/testnet/contract/0x9d4aee6c020e011678f1a905f24ea38646c7ed73) was settled by the
+  keeper after expiry: settle tx [`0x07c8…8d38`](https://hashscan.io/testnet/transaction/0x07c84eea88cdf4d9f1155c28dfde36716d182e0cc5172fca9e9470099ea38d78).
+- **Open markets for the demo (created, not yet expired):** BTC `btc-v2-demo3`
+  [`0x888e…7406`](https://hashscan.io/testnet/contract/0x888e2b68b22c9f6fab8102bc73fa7fbd0ab27406), Polymarket odds
+  `pm-h100-jan27` [`0xB1E7…a6e0`](https://hashscan.io/testnet/contract/0xb1e7b8f1946276effb70dbcd47f5cc0ecd91a6e0),
+  HBAR `hbar-v2-7d` [`0xA63A…70A8`](https://hashscan.io/testnet/contract/0xa63a95ec05cbdf2efad07bb1ad55ca99ebe570a8).
+
+## Related work
+
+Capped, fully backed claims on a GPU rental price are not unique to us. At the Monad Metropolis hackathon,
+**PIRY** ([repo](https://github.com/Cassxbt/piry)) sells capped long and short claims on the H100 rental price
+("a hedge that can't liquidate you") and **Agate** ([repo](https://github.com/s0nderlabs/agate)) runs monthly H100
+price markets with an MCP server for agents; both were Track 1 winners. The payoff shape (a linear ramp between
+two prices, 1 long + 1 short = $1) is the same family as ours. Facts here are from their public READMEs.
+
+What Hedgent adds: an agent that pays for its own data over x402 and decides under hard caps, with every decision
+anchored on Hedera Consensus Service before it acts; markets beyond GPUs (crypto spot and Polymarket odds); a
+permissionless maker order book on contract v2; and an Advisor other agents can pay for. What they have that we
+do not: Chainlink CRE settlement, Kuru order books for secondary trading, and passkey sign-in with no wallet.
+
 ## Known limits
 
 - **Testnet only, and the market is mostly ours.** The house maker, hedger, Advisor and the x402 seller are run
@@ -99,13 +133,15 @@ All of it ran on Hedera testnet with test tokens.
   activity is not evidence of demand.
 - **Settlement is operator-published.** One publisher key calls `settle` with an HCS-anchored price; if it
   misses the deadline the collateral stays locked. A quorum of publishers is the next step.
-- **Contract v2 is new and unaudited.** It was proven with one live fill; v1 markets are unchanged.
+- **Contract v2 is new and unaudited.** It was proven with one live fill and one keeper settlement
+  (`btc-v2-s4`); v1 markets are unchanged. Our first v2 market (`btc-v2-1h`) was never settled because the
+  keeper read it as a v1 contract; its collateral is locked. The bug is fixed and covered by the second market.
 - **Index quality.** The feeds are composites of public sources. A real agent's bill follows its own models and
   providers, so a hedge has basis risk. HBAR/USD only roughly proxies gas exposure, and PAXG/USD is a token
   that proxies the gold price.
 - **Coverage stops at the band.** A claim pays between the lower and upper price of its market and not beyond.
-- **Not yet run on testnet:** human approval, the speculator loop, `agent:register`, and settlement of the spot
-  markets by the keeper.
+- **Not yet run on testnet:** human approval, the speculator loop, `agent:register`, and settlement of the
+  Polymarket, HBAR and H100 markets (they expire days from now; BTC v2 settlement is proven).
 - **Simulation markets use synthetic rates** and are labeled so.
 - **Databases created before the approval guardrail** need to be recreated to use it (the run-state `CHECK`
   constraint changed).
