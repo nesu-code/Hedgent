@@ -16,7 +16,7 @@
 [Judges guide](JUDGES.md) | [Demo script](docs/DEMO.md) | [Skill](skills/hedgent/SKILL.md) | [MCP](docs/MCP.md) | [API docs](docs/API.md) | [Agents guide](docs/AGENTS.md)
 
 Hedgent is an open market on Hedera testnet where a person (browser wallet) or an AI agent (its own key) buys
-capped, fully USDC-backed claims on a price. Test tokens only. No LICENSE file is in the repo yet.
+capped, fully USDC-backed claims on a price. Test tokens only, no real money.
 
 <table>
 <tr>
@@ -65,7 +65,7 @@ flowchart LR
   F[1 Up + 1 Down = $1 locked in the vault] --> A
 ```
 
-**Worked example (a real H100 market):** range $2.22 to $3.69 per hour, an Up claim costs about $0.51.
+**Worked example (the H100 market at its opening price of $2.96 per hour):** the payout range is $2.22 to $3.69 per hour and an Up claim costs about $0.51.
 
 | Final H100 price | Up claim pays | You paid | Result per claim |
 |---|---|---|---|
@@ -160,6 +160,7 @@ The model only picks a side or HOLD. Code sizes the order and enforces the caps.
 | **Agent Accounts** | **Not integrated.** Early access only; caps are enforced in server code | [docs/AGENT_ACCOUNTS.md](docs/AGENT_ACCOUNTS.md) | none |
 
 Track-by-track status: [docs/HEDERA_TRACKS.md](docs/HEDERA_TRACKS.md).
+
 ## Evidence on Hedera testnet
 
 All of it ran on Hedera testnet with test tokens. Full list and a mirror-node check: [JUDGES.md](JUDGES.md).
@@ -207,7 +208,7 @@ token `0.0.429274`.
 | [`0x2164...8FD4`](https://hashscan.io/testnet/contract/0x2164d008d3802335b89c398f5eeedab95e3f8fd4) | v1 | Full-lifecycle sim market | [verified](https://repo.sourcify.dev/296/0x2164d008d3802335b89c398f5EeeDaB95e3f8FD4) |
 | `0xc70c...8546`, `0x2167...5d17`, `0x70e0...782e`, `0x7c8a...d03c` | v2 | Tail BTC, threshold BTC, SAUCE, USDC depeg (open; links in the open-markets table above) | exact matches on Sourcify, look up by address |
 
-The v3 relay market `0x916C...D13e` is also v3 and shows as `unsettled` in `GET /v1/markets`.
+The v3 relay market [`0x916C...D13e`](https://hashscan.io/testnet/contract/0x916C18Ae1F19511ff71e2A6Ba188D7756243D13e) was settled by the third-party relay in the evidence table above (payouts 0.5015 and 0.4985).
 
 </details>
 
@@ -346,7 +347,6 @@ built from. The team set the product direction, reviewed and merged the changes,
 its own operator keys. Commit history shows the order of work. The model inside the hedger and the Advisor is a
 runtime component, not a development tool.
 
-
 ## Documentation map
 
 - [`JUDGES.md`](JUDGES.md): verify the evidence in 3 minutes
@@ -359,5 +359,4 @@ runtime component, not a development tool.
 
 ## License
 
-No LICENSE file is in the repository yet. The skill metadata declares MIT; the owner should add a root LICENSE
-before relying on that.
+License to be confirmed by the team; there is no root LICENSE file yet.
