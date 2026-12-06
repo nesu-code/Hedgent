@@ -8,12 +8,21 @@ const ACCENT = '#d2582b';
 /** Nice candle widths in seconds; the chart picks the one that gives about 30 candles in view. */
 const CANDLE_SECS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400];
 
-/** Bucket readings into OHLC candles. Each candle opens at the previous close so gaps stay continuous. */
+/**
+ * Bucket readings into OHLC candles. Each candle opens at the previous close so gaps stay continuous, and a bucket
+ * with no reading (the keeper only records a reading when the price moves) becomes a flat candle at the last
+ * price, so the series is never broken by holes.
+ */
 function buildCandles(data: LivelinePoint[], width: number): CandlePoint[] {
   const out: CandlePoint[] = [];
   for (const p of data) {
     const t = Math.floor(p.time / width) * width;
-    const last = out[out.length - 1];
+    let last = out[out.length - 1];
+    while (last && t - last.time > width) {
+      const flat = last.close;
+      out.push({ time: last.time + width, open: flat, high: flat, low: flat, close: flat });
+      last = out[out.length - 1];
+    }
     if (last && last.time === t) {
       last.high = Math.max(last.high, p.value);
       last.low = Math.min(last.low, p.value);
@@ -24,6 +33,14 @@ function buildCandles(data: LivelinePoint[], width: number): CandlePoint[] {
     }
   }
   return out;
+}
+
+/** Candle width: at least ~4 readings per candle (from the median gap) and no more than ~40 candles in view. */
+function pickCandleSecs(data: LivelinePoint[], windowSecs: number): number {
+  const gaps = data.slice(1).map((p, i) => p.time - data[i].time).filter((g) => g > 0).sort((a, b) => a - b);
+  const median = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 60;
+  const wanted = Math.max(60, median * 4, windowSecs / 40);
+  return CANDLE_SECS.find((c) => c >= wanted) ?? CANDLE_SECS[CANDLE_SECS.length - 1];
 }
 
 const fmtClock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -66,7 +83,7 @@ export default function PriceChart({ market, info, history, trades, now, loading
   const [showLine, setShowLine] = useState(true);
   const windowSecs = picked !== null && windows.some((w) => w.secs === picked) ? picked : windows[windows.length - 1].secs;
 
-  const candleSecs = CANDLE_SECS.find((c) => windowSecs / c <= 30) ?? CANDLE_SECS[CANDLE_SECS.length - 1];
+  const candleSecs = useMemo(() => pickCandleSecs(data, windowSecs), [data, windowSecs]);
   const allCandles = useMemo(() => buildCandles(data, candleSecs), [data, candleSecs]);
   const liveCandle = allCandles[allCandles.length - 1];
   const candles = allCandles.slice(0, -1);
