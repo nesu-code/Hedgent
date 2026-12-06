@@ -1,41 +1,41 @@
 import { useState } from 'react';
-import type { Check, TimelineEvent } from '../../lib/timeline';
+import type { Chip, TimelineEvent } from '../../lib/timeline';
 import { whenText } from '../../lib/timeline';
 
-const PAGE = 6;
-const MARK: Record<Check['tone'], string> = { ok: '✓', warn: '…', bad: '✕', idle: '–' };
-const MARK_WORD: Record<Check['tone'], string> = { ok: 'Done', warn: 'Pending', bad: 'Problem', idle: 'Not applicable' };
+const PAGE = 5;
 
-function CheckRow({ check }: { check: Check }) {
-  const [open, setOpen] = useState(false);
+function ChipView({ chip }: { chip: Chip }) {
+  const inner = (
+    <>
+      <span className="cs-glyph" aria-hidden="true">{chip.glyph}</span>
+      {chip.word}
+      {chip.href && <span className="cs-sr"> (opens in a new tab)</span>}
+    </>
+  );
+  const cls = `cs-chip cs-chip--${chip.tone}`;
   return (
-    <li className={`cs-check cs-check--${check.tone}`}>
-      <span className="cs-mark" role="img" aria-label={MARK_WORD[check.tone]}>{MARK[check.tone]}</span>
-      <div className="cs-check-body">
-        <span>
-          {check.text}
-          {check.links.map((l) => (
-            <a key={l.href} className="term-link cs-chip-link" href={l.href} target="_blank" rel="noreferrer">{l.label} ↗</a>
-          ))}
-          <button type="button" className="cs-why" aria-expanded={open} aria-label={`What does this prove? ${check.text}`} onClick={() => setOpen((v) => !v)}>?</button>
-        </span>
-        {open && <span className="cs-proves">{check.proves}</span>}
-      </div>
+    <li>
+      {chip.href
+        ? <a className={cls} href={chip.href} target="_blank" rel="noreferrer" title={chip.title}>{inner}</a>
+        : <span className={cls} title={chip.title} tabIndex={0}>{inner}</span>}
     </li>
   );
 }
 
 function EventCard({ event }: { event: TimelineEvent }) {
+  const [open, setOpen] = useState(false);
   return (
     <li className="cs-event">
       <article aria-label={`${event.label}, ${event.market}`}>
-        <header className="cs-event-head">
+        <div className="cs-event-head">
+          <span className="cs-event-time">{event.at === null ? '--' : whenText(event.at).replace(' UTC', '')}</span>
           <span className={`cs-label cs-label--${event.tone}`}>{event.label}</span>
           <span className="cs-event-market">{event.market}</span>
-          <span className="cs-event-time">{whenText(event.at)}</span>
-        </header>
-        {event.reason && <p className="cs-reason">{event.reason}</p>}
-        <ul className="cs-checks">{event.checks.map((c) => <CheckRow key={c.key} check={c} />)}</ul>
+          {event.reason && (
+            <button type="button" className={`cs-reason${open ? ' is-open' : ''}`} aria-expanded={open} title={open ? undefined : 'Tap to read the full reason'} onClick={() => setOpen((v) => !v)}>{event.reason}</button>
+          )}
+        </div>
+        <ul className="cs-chips" aria-label="Proof">{event.chips.map((c) => <ChipView key={c.key} chip={c} />)}</ul>
       </article>
     </li>
   );
@@ -62,14 +62,13 @@ export default function AgentTimeline({ events, loading, failed }: { events: Tim
     <>
       <ul className="cs-timeline">{events.slice(0, shown).map((e) => <EventCard key={e.id} event={e} />)}</ul>
       {events.length > shown && (
-        <button type="button" className="t-btn sm cs-more" onClick={() => setShown((n) => n + PAGE)}>Show older decisions ({events.length - shown})</button>
+        <button type="button" className="t-btn sm cs-more" onClick={() => setShown((n) => n + PAGE)}>Show older ({events.length - shown})</button>
       )}
     </>
   );
   return (
     <section className="cs-section" aria-labelledby="cs-timeline-h">
       <h2 id="cs-timeline-h" className="cs-h2">Agent timeline</h2>
-      <p className="cs-sub">Newest first. Tap a ? to see what a step proves.</p>
       {body}
     </section>
   );

@@ -32,25 +32,42 @@ function Row({ e }: { e: RunwayExposure }) {
   );
 }
 
-/** The agent's budget in plain words: what it protects, how much is covered, what it spent. */
+/** Per-exposure cover and what-if numbers, for the auditor details. */
+export function BudgetExposures({ runway }: { runway: Runway | undefined }) {
+  if (!runway?.profile.configured || !runway.exposures.length) return null;
+  return (
+    <section className="cs-section" aria-labelledby="cs-exp-h">
+      <h2 id="cs-exp-h" className="cs-h2">Budget by exposure</h2>
+      <ul className="cs-budget-list">{runway.exposures.map((e) => <Row key={e.id} e={e} />)}</ul>
+    </section>
+  );
+}
+
+const coverage = (exposures: RunwayExposure[]) => {
+  const total = exposures.reduce((n, e) => n + e.valueUsd, 0);
+  return total > 0 ? exposures.reduce((n, e) => n + e.valueUsd * e.coveragePct, 0) / total : 0;
+};
+
+/** The agent's budget: three numbers and one bar. */
 export default function BudgetPanel({ runway, status, onRetry }: { runway: Runway | undefined; status: ResourceStatus; onRetry: () => void }) {
   let body;
-  if (status === 'loading') body = <Skeleton lines={4} />;
+  if (status === 'loading') body = <Skeleton lines={2} />;
   else if (status === 'error') {
     body = <p role="status" className="cs-note">Could not load the budget. <button type="button" className="t-btn sm" onClick={onRetry}>Retry</button></p>;
   } else if (!runway || !runway.profile.configured) {
-    body = <p className="cs-note">No budget is set up for this agent yet.</p>;
+    body = <p className="cs-note">No budget set up yet.</p>;
   } else {
     const t = runway.totals;
+    const pct = coverage(runway.exposures);
     body = (
       <>
         <p className="cs-budget-total">
           <span><b>{money(t.exposureUsd)}</b> to protect</span>
-          <span><b>{money(t.spentUsd)}</b> spent on cover so far</span>
-          <span><b>{t.paidOutUsd === null ? 'Nothing' : money(t.paidOutUsd)}</b> paid back yet</span>
+          <span><b>{money(t.spentUsd)}</b> spent</span>
+          <span><b>{t.paidOutUsd === null ? '$0' : money(t.paidOutUsd)}</b> paid back</span>
         </p>
-        {runway.exposures.length ? <ul className="cs-budget-list">{runway.exposures.map((e) => <Row key={e.id} e={e} />)}</ul> : <p className="cs-note">Nothing to protect is listed.</p>}
-        <p className="cs-fine">Cover only works inside the price range of its market. Outside that range the payout stops growing.</p>
+        <Bar pct={pct} label="Share of the budget that is covered" />
+        <p className="cs-fine">{Math.round(clamp(pct))}% covered</p>
       </>
     );
   }

@@ -4,12 +4,14 @@ import { marketTicker } from './market';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'idle';
 
-export interface Check {
-  key: string;
+/** One small proof chip: a glyph, a one-word label, and a link to Hedera when there is one. */
+export interface Chip {
+  key: 'paid' | 'hedera' | 'safety' | 'order';
   tone: Tone;
-  text: string;
-  proves: string;
-  links: { label: string; href: string }[];
+  glyph: string;
+  word: string;
+  title: string;
+  href: string | null;
 }
 
 export interface TimelineEvent {
@@ -20,7 +22,7 @@ export interface TimelineEvent {
   tone: Tone;
   market: string;
   reason: string | null;
-  checks: Check[];
+  chips: Chip[];
 }
 
 /** Display-only: the stored decision text keeps LONG/SHORT. */
@@ -55,101 +57,46 @@ function runTime(run: HedgeRun): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const link = (label: string, href: string | null | undefined) => (href ? [{ label, href }] : []);
-
 function headline(run: HedgeRun): { label: string; tone: Tone } {
   const side = run.decision?.side;
   const dir = side === 'LONG' ? 'Up' : 'Down';
   switch (run.approval?.status) {
-    case 'pending': return { label: 'Waiting for a human', tone: 'warn' };
-    case 'denied': return { label: 'A person said no', tone: 'bad' };
-    case 'approved': return run.fill ? { label: `Bought ${dir}`, tone: 'ok' } : { label: 'Approved, filling next', tone: 'warn' };
+    case 'pending': return { label: 'Waiting for a person', tone: 'warn' };
+    case 'denied': return { label: 'Denied', tone: 'bad' };
+    case 'approved': return run.fill ? { label: `Bought ${dir}`, tone: 'ok' } : { label: 'Approved', tone: 'warn' };
   }
   if (run.fill) return { label: `Bought ${dir}`, tone: 'ok' };
   if (run.state === 'HOLD' || side === 'HOLD') return { label: 'HOLD', tone: 'idle' };
-  if (run.state === 'REVERTED') return { label: 'Order failed', tone: 'bad' };
-  if (run.state === 'SUBMITTED') return { label: 'Order sent', tone: 'warn' };
+  if (run.state === 'REVERTED') return { label: 'Failed', tone: 'bad' };
+  if (run.state === 'SUBMITTED') return { label: 'Sending', tone: 'warn' };
   if (run.state === 'DECIDING') return { label: 'Deciding', tone: 'warn' };
-  if (run.guardReason && run.decision) return { label: 'Blocked by a safety rule', tone: 'bad' };
+  if (run.guardReason && run.decision) return { label: 'Blocked', tone: 'bad' };
   return { label: 'Stopped', tone: 'bad' };
 }
 
-function checksFor(run: HedgeRun): Check[] {
-  const checks: Check[] = [];
+function chipsFor(run: HedgeRun): Chip[] {
   const data = run.dataPurchase;
   const model = run.payment;
-  const paidParts = [data && `${usd(data.debitedMicros)} for price data`, model && `${usd(model.debitedMicros)} for the AI model`].filter(Boolean);
-  checks.push({
-    key: 'paid',
-    tone: paidParts.length ? 'ok' : 'idle',
-    text: paidParts.length ? `Paid ${paidParts.join(' and ')}` : 'No payment on record',
-    proves: 'The agent pays small amounts of test USDC over x402 for what it uses. Each link is that payment on Hedera, so you can check the amount.',
-    links: [...link('data payment', data?.hashscanUrl), ...link('model payment', model?.hashscanUrl)],
-  });
-
   const d = run.decision;
-  checks.push({
-    key: 'decision',
-    tone: d?.hcsTopicId ? 'ok' : 'bad',
-    text: d?.hcsTopicId ? `Decision written to Hedera (message #${d.hcsSequence ?? '?'})` : 'No decision written to Hedera',
-    proves: 'The decision is posted to a public Hedera topic before the agent acts. Nobody can change it afterwards, so the reason you read here is the one it had at the time.',
-    links: link('Hedera message', d?.hcsTopicUrl),
-  });
-
   const approval = run.approval;
-  if (run.state === 'HOLD' || d?.side === 'HOLD') {
-    checks.push({ key: 'order', tone: 'idle', text: 'No order: the agent chose to wait', proves: 'Waiting is a decision too. It is recorded on Hedera like any other, and no money moves.', links: [] });
-    return checks;
-  }
+  const hold = run.state === 'HOLD' || d?.side === 'HOLD';
+  const paid = !!(data || model);
+  const paidAmount = [data && `${usd(data.debitedMicros)} for price data`, model && `${usd(model.debitedMicros)} for the AI model`].filter(Boolean).join(' and ');
+  const blocked = !!run.guardReason && !approval && !!d;
 
-  if (!d) {
-    checks.push({ key: 'stopped', tone: 'bad', text: `Stopped before an order${run.guardReason ? `: ${plainSides(run.guardReason)}` : ''}`, proves: 'The run ended without a decision, so nothing was bought.', links: [] });
-    return checks;
-  }
-  const blocked = !!run.guardReason && !approval;
-  checks.push({
-    key: 'guard',
-    tone: blocked ? 'bad' : 'ok',
-    text: blocked ? `Safety rule blocked it: ${plainSides(run.guardReason ?? '')}` : 'Safety rules passed',
-    proves: 'Fixed rules check the size, the price and the budget before any order. If one fails, nothing is bought.',
-    links: [],
-  });
-  if (blocked) return checks;
+  const order: Pick<Chip, 'tone' | 'word' | 'title' | 'href'> = run.fill
+    ? { tone: 'ok', word: `Filled ${usd(run.fill.totalMicros)}`, title: `Order filled: ${run.fill.units ?? '?'} claims`, href: run.fill.hashscanUrl ?? null }
+    : approval?.status === 'pending' ? { tone: 'warn', word: 'Waiting', title: 'Order above the limit: waiting for a person to approve', href: null }
+    : approval?.status === 'denied' ? { tone: 'bad', word: 'Denied', title: 'A person denied the order. Nothing was bought', href: null }
+    : run.submission ? { tone: run.state === 'REVERTED' ? 'bad' : 'warn', word: run.state === 'REVERTED' ? 'Rejected' : 'Sent', title: run.state === 'REVERTED' ? 'Hedera rejected the order. Nothing was bought' : 'Order sent, waiting for Hedera to confirm', href: run.submission.hashscanUrl ?? null }
+    : { tone: 'idle', word: 'No order', title: hold ? 'The agent chose to wait. No money moved' : 'No order was placed', href: null };
 
-  if (approval) {
-    const amount = approval.totalMicros ? ` (${usd(approval.totalMicros)})` : '';
-    checks.push({
-      key: 'approval',
-      tone: approval.status === 'denied' ? 'bad' : approval.status === 'pending' ? 'warn' : 'ok',
-      text: approval.status === 'pending' ? `Order above the limit${amount}: waiting for a person to approve`
-        : approval.status === 'denied' ? 'Order above the limit: a person denied it, nothing was bought'
-        : `Order above the limit${amount}: approved by a person`,
-      proves: 'Large orders are parked until a person approves them. The agent cannot spend above the limit on its own.',
-      links: [],
-    });
-    if (approval.status === 'denied' || approval.status === 'pending') return checks;
-  }
-
-  if (run.fill) {
-    checks.push({
-      key: 'fill',
-      tone: 'ok',
-      text: `${approval ? 'Then filled' : 'Order filled'}: ${run.fill.units ?? '?'} claims for ${usd(run.fill.totalMicros)}`,
-      proves: 'The order is a real Hedera transaction. The link shows the buyer, the amount and the time.',
-      links: link('Hedera transaction', run.fill.hashscanUrl),
-    });
-  } else if (run.submission) {
-    checks.push({
-      key: 'fill',
-      tone: run.state === 'REVERTED' ? 'bad' : 'warn',
-      text: run.state === 'REVERTED' ? 'Order sent, but Hedera rejected it. Nothing was bought' : 'Order sent, waiting for Hedera to confirm',
-      proves: 'The order was sent to Hedera. The link shows what the network did with it.',
-      links: link('Hedera transaction', run.submission.hashscanUrl),
-    });
-  } else {
-    checks.push({ key: 'fill', tone: 'idle', text: 'No order placed', proves: 'The run ended before an order was sent.', links: [] });
-  }
-  return checks;
+  return [
+    { key: 'paid', tone: paid ? 'ok' : 'idle', glyph: '$', word: paid ? 'Paid' : 'Unpaid', title: paid ? `Paid ${paidAmount}` : 'No payment on record', href: data?.hashscanUrl ?? model?.hashscanUrl ?? null },
+    { key: 'hedera', tone: d?.hcsTopicId ? 'ok' : 'bad', glyph: '#', word: d?.hcsTopicId ? `On Hedera #${d.hcsSequence ?? '?'}` : 'Not on Hedera', title: d?.hcsTopicId ? 'Decision written to Hedera before the agent acted' : 'No decision written to Hedera', href: d?.hcsTopicUrl ?? null },
+    { key: 'safety', tone: blocked ? 'bad' : d && !hold ? 'ok' : 'idle', glyph: '✓', word: blocked ? 'Blocked' : d && !hold ? 'Checked' : 'Skipped', title: blocked ? `Safety rule blocked it: ${plainSides(run.guardReason ?? '')}` : d && !hold ? 'Safety rules passed' : 'No order, so no safety check was needed', href: null },
+    { key: 'order', glyph: '→', ...order },
+  ];
 }
 
 export function buildEvents(proofs: Proof[], markets: Market[]): TimelineEvent[] {
@@ -166,7 +113,7 @@ export function buildEvents(proofs: Proof[], markets: Market[]): TimelineEvent[]
         tone,
         market: plainMarket(proof.seriesId, bySeries.get(proof.seriesId)),
         reason: run.decision?.reason ? plainSides(run.decision.reason) : run.guardReason ? plainSides(run.guardReason) : null,
-        checks: checksFor(run),
+        chips: chipsFor(run),
       });
     });
   });

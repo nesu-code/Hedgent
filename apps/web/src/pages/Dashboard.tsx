@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import AppShell from '../components/app/AppShell';
 import { TestnetBanner } from '../components/app/HowItWorks';
 import AgentTimeline from '../components/console/AgentTimeline';
-import BudgetPanel from '../components/console/BudgetPanel';
+import BudgetPanel, { BudgetExposures } from '../components/console/BudgetPanel';
 import HedgeRunsCard from '../components/console/HedgeRunsCard';
 import IndexCard from '../components/console/IndexCard';
 import LedgerCard from '../components/console/LedgerCard';
@@ -119,6 +119,7 @@ export default function Dashboard() {
               </div>
               <HedgeRunsCard proof={mergedProof} proofStatus={proofStatus} indexStatus={index.status} hasSeries={!!seriesId} />
               <LedgerCard books={books.data} status={books.status} />
+              <BudgetExposures runway={runway.data} />
             </div>
           )}
         </details>

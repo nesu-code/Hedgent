@@ -16,21 +16,15 @@ function Tile({ value, label, href, linkText, loading }: { value: ReactNode; lab
 export default function OverviewBand({ totals, loading, failed }: { totals: Totals; loading: boolean; failed: boolean }) {
   return (
     <section className="cs-band" aria-labelledby="cs-what-h">
-      <h2 id="cs-what-h" className="cs-h2">What you are looking at</h2>
-      <p className="cs-lead">The live record of an AI agent that protects a budget from price moves.</p>
-      <ol className="cs-steps">
-        <li>It buys price data and pays for it.</li>
-        <li>A model decides Up, Down or HOLD and explains why.</li>
-        <li>Every decision is written to Hedera before the agent acts.</li>
-      </ol>
+      <h2 id="cs-what-h" className="cs-lead">An AI agent protects a budget. Every decision is on Hedera.</h2>
       {failed ? (
-        <p role="status" className="cs-note">Cannot reach the Hedgent API right now. Check that the server is running, then press Refresh.</p>
+        <p role="status" className="cs-note">Cannot reach the API. Press Refresh.</p>
       ) : (
         <ul className="cs-tiles">
-          <Tile loading={loading} value={totals.decisions} label="decisions recorded" />
+          <Tile loading={loading} value={totals.decisions} label="decisions" />
           <Tile loading={loading} value={totals.fills} label="orders filled" />
-          <Tile loading={loading} value={totals.dataPurchases} label={`data purchases paid (${usd(totals.dataMicros)})`} />
-          <Tile loading={loading} value={totals.anchored} label="decisions written to Hedera" href={totals.topicUrl} linkText="See the topic on HashScan" />
+          <Tile loading={loading} value={totals.dataPurchases} label={`data paid, ${usd(totals.dataMicros)}`} />
+          <Tile loading={loading} value={totals.anchored} label="on Hedera" href={totals.topicUrl} linkText="HashScan" />
         </ul>
       )}
     </section>
