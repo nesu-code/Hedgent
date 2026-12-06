@@ -40,6 +40,8 @@ function TradeApp() {
   const market = list.find((m) => m.address === selected) ?? list[0];
   const history = useResource<IndexHistory>(market ? `/v1/index/history/${encodeURIComponent(market.seriesId)}` : null, revision);
   const trades = useResource<{ trades: Trade[] }>(market ? `/v1/markets/${market.address}/trades` : null, revision);
+  const sideParam = params.get('side');
+  const initialSide = sideParam === 'SHORT' ? 'SHORT' : 'LONG';
   const position = positions.data?.positions.find((p) => p.market === market?.address);
 
   return (
@@ -84,7 +86,7 @@ function TradeApp() {
                 now={now}
               />
             </div>
-            <OrderPanel market={market} wallet={wallet} position={position} usdcMicros={positions.data?.usdcMicros} onDone={refresh} />
+            <OrderPanel key={market.address} market={market} wallet={wallet} initialSide={initialSide} position={position} usdcMicros={positions.data?.usdcMicros} onDone={refresh} />
           </div>
         </main>
       )}

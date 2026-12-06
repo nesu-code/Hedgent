@@ -133,3 +133,17 @@
 .protect-sum p { margin: 0; }
 .protect-tbl { width: 100%; }
 .protect-tbl td:last-child, .protect-tbl th:last-child { text-align: right; }
+.protect-pick.two { grid-template-columns: 1fr 1fr; }
+.protect-pick.two button b { font-size: 16px; }
+.protect-pick.two button span { font-size: 12px; }
+.protect-card { display: grid; gap: 10px; padding: 14px; background: var(--s2); border: 1px dashed var(--line); }
+.protect-card p { margin: 0; }
+.protect-line { font-size: 14px; line-height: 1.5; color: var(--fg2); }
+.protect-stats { display: grid; gap: 8px; }
+.protect-stats > div { display: flex; align-items: baseline; gap: 8px; }
+.protect-stats span { flex: 1; font-size: 13px; color: var(--muted); }
+.protect-stats b { font-size: 22px; font-weight: 600; }
+.protect-stats em { font-style: normal; font-size: 13px; color: var(--muted); }
+.protect-more summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 4px 0; }
+.protect-more[open] summary { margin-bottom: 8px; }
+a.cta { display: block; text-align: center; text-decoration: none; }
