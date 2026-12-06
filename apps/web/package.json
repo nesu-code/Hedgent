@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "predev": "node scripts/sync-skill.mjs",
+    "sync-skill": "node scripts/sync-skill.mjs",
+    "prebuild": "node scripts/sync-skill.mjs",
     "build": "vite build",
     "typecheck": "tsc --noEmit"
   },
