@@ -85,7 +85,19 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
 }
 
 export function registerMarketRoutes(app: Hono, db: DatabaseSync): void {
-  app.get('/v1/markets', (c) => c.json({ markets: listMarkets(db).map((m) => marketView(db, m)) }));
+  // One market whose manifest this build cannot read (for example a newer asset kind created by another
+  // checkout sharing the database) must not take the whole list down: skip it and say so in the log.
+  app.get('/v1/markets', (c) => {
+    const markets: ReturnType<typeof marketView>[] = [];
+    for (const m of listMarkets(db)) {
+      try {
+        markets.push(marketView(db, m));
+      } catch (err) {
+        console.error(`markets: skipping ${m.address}: ${err instanceof Error ? err.message : 'unreadable manifest'}`);
+      }
+    }
+    return c.json({ markets });
+  });
 
   app.get('/v1/markets/:address', (c) => {
     const address = c.req.param('address');
