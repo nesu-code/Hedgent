@@ -9,7 +9,7 @@ import { shortId } from '../../lib/format';
 import { askPrice, band, claimPrice, feeNote, fmtMultiple, isLongShot, isThreshold, SPREAD, usd } from '../../lib/market';
 import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
 import { bandWidth, DEFAULT_EXPOSURE, MAX_QUOTE_UNITS, MIN_EXPOSURE, protectSize, payoutRows, winSize } from '../../lib/protect';
-import { chipFor, sideLabels, sideSubject } from '../../lib/sides';
+import { chipFor, sideLabels, sideSubject, sideSubtitle } from '../../lib/sides';
 import { useToast } from '../app/Toasts';
 import { Hint, InfoTip } from '../ui/Hint';
 import BandPayoff from './BandPayoff';
@@ -272,6 +272,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                   {(['LONG', 'SHORT'] as const).map((sd) => (
                     <button key={sd} type="button" className={sd === 'LONG' ? 'l' : 's'} aria-pressed={side === sd} onClick={() => setSide(sd)}>
                       <b>{labels[sd]}</b>
+                      {sideSubtitle(market, sd) && <small className="mk-sub">{sideSubtitle(market, sd)}</small>}
                       <span>{sideExample(market, sd)}</span>
                     </button>
                   ))}
@@ -392,6 +393,7 @@ function sideExample(market: Market, side: 'LONG' | 'SHORT'): string {
   if (kind === 'gpu') return side === 'LONG' ? 'e.g. you rent GPUs' : 'e.g. you rent GPUs out';
   if (kind === 'polymarket') return side === 'LONG' ? 'e.g. you hold NO' : 'e.g. you hold YES';
   if (kind === 'usdt-usd') return side === 'LONG' ? 'e.g. you owe USDT' : 'e.g. you hold USDT';
+  if (kind === 'usd-idr') return side === 'LONG' ? 'e.g. you pay USD bills like Claude or cloud' : 'e.g. you earn in USD';
   if (kind === 'usdc-usd') return side === 'LONG' ? 'e.g. you owe USDC' : 'e.g. you hold USDC and fear a depeg';
   if (kind === 'ai-cost-blend') return side === 'LONG' ? 'e.g. you pay for AI compute' : 'e.g. you sell AI compute';
   return side === 'LONG' ? 'e.g. you plan to buy it' : 'e.g. you hold it';

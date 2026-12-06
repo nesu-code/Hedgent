@@ -112,6 +112,7 @@
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px dashed var(--line); font-size: 11px; font-weight: 500; white-space: nowrap; background: transparent; color: var(--muted); }
 .chip.up { background: var(--up-soft); color: var(--up); } .chip.down { background: var(--down-soft); color: var(--down); }
 .chip.acc { background: var(--accent-soft); color: var(--accent-hi); } .chip.warn { background: rgba(224, 180, 90, 0.1); color: var(--warn); }
+.mk-sub { display: block; font-size: 11px; font-weight: 400; opacity: 0.75; }
 .chip.mk-longshot { margin-left: 8px; background: var(--accent-soft); color: var(--accent-hi); font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: middle; }
 .tbl-wrap { overflow-x: auto; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }

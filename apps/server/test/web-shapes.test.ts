@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Market } from '../../web/src/lib/api.js';
 import { bestMultiple, fmtMultiple, fmtPayout, isLongShot, isThreshold, askPrice, marketTicker } from '../../web/src/lib/market.js';
-import { bandRule, marketQuestion, payoutSentence, rangeLine, referenceLabel, priceOf } from '../../web/src/lib/price.js';
-import { buttonFor, chipFor, sideLabels } from '../../web/src/lib/sides.js';
+import { breakEvenLevel, bandRule, formatPrice, marketQuestion, payoutSentence, rangeLine, referenceLabel, priceOf } from '../../web/src/lib/price.js';
+import { buttonFor, chipFor, sideLabels, sideSubtitle } from '../../web/src/lib/sides.js';
 
-function market(over: { threshold?: boolean; lowerE6: string; upperE6: string; baseline: number; current: number; kind?: 'btc-usd' | 'sauce-usd' }): Market {
+function market(over: { threshold?: boolean; lowerE6: string; upperE6: string; baseline: number; current: number; kind?: 'btc-usd' | 'sauce-usd' | 'usd-idr'; unit?: string }): Market {
   const baselineMicros = String(Math.round(over.baseline * 1e6));
   const idx = (over.current / over.baseline) * 100;
   return {
@@ -18,7 +18,7 @@ function market(over: { threshold?: boolean; lowerE6: string; upperE6: string; b
       kind: over.kind ?? 'btc-usd', label: 'BTC/USD', paysMoreIf: '', basisRisk: '', mode: 'live', priceSku: '', priceSource: '', priceUnits: '',
       baselinePriceMicros: baselineMicros,
       ...(over.threshold ? { threshold: { strikeMicros: baselineMicros } } : {}),
-      price: { unit: 'USD', label: 'BTC/USD', baseline: over.baseline, current: over.current, lower: (over.baseline * Number(over.lowerE6)) / 1e8, upper: (over.baseline * Number(over.upperE6)) / 1e8, decimals: 0 },
+      price: { unit: over.unit ?? 'USD', label: 'BTC/USD', baseline: over.baseline, current: over.current, lower: (over.baseline * Number(over.lowerE6)) / 1e8, upper: (over.baseline * Number(over.upperE6)) / 1e8, decimals: 0 },
     },
   } as Market;
 }
@@ -78,4 +78,23 @@ test('threshold market: Yes/No wording, strike line and question', () => {
 test('SAUCE ticker', () => {
   const sauce = market({ kind: 'sauce-usd', lowerE6: '75000000', upperE6: '125000000', baseline: 0.0075, current: 0.0075 });
   assert.equal(marketTicker(sauce), 'SAUCE');
+});
+
+test('USD/IDR: Rp prices with separators, rupiah wording, plain Up/Down subtitles', () => {
+  const idr = market({ kind: 'usd-idr', unit: 'IDR per USD', lowerE6: '95000000', upperE6: '111000000', baseline: 18_400, current: 18_413 });
+  const info = priceOf(idr)!;
+  assert.equal(formatPrice(info, 18_413), 'Rp 18,413');
+  assert.equal(formatPrice(info, 20_424), 'Rp 20,424');
+  assert.equal(marketTicker(idr), 'USD/IDR');
+  assert.equal(marketQuestion(idr, 2_000_000_000 - 6 * 86_400), 'Will the rupiah be weaker in 6 days? (USD/IDR above Rp 18,400)');
+  assert.match(payoutSentence(idr, 'LONG'), /the rupiah will be WEAKER.* Rp 20,424 or more, each claim pays \$1/);
+  assert.match(payoutSentence(idr, 'SHORT'), /the rupiah will be STRONGER/);
+  assert.match(bandRule(idr), /Rises pays \$0 if USD\/IDR ends at or below Rp 17,480, \$1 at or above Rp 20,424/);
+  assert.deepEqual(sideLabels(idr), { LONG: 'Up', SHORT: 'Down' });
+  assert.equal(buttonFor(idr, 'LONG'), '▲ Up');
+  assert.equal(sideSubtitle(idr, 'LONG'), 'Rupiah weaker');
+  assert.equal(sideSubtitle(idr, 'SHORT'), 'Rupiah stronger');
+  assert.equal(sideSubtitle(tail, 'LONG'), null);
+  // break-even is printed as a rupiah level, not dollars
+  assert.equal(breakEvenLevel(idr, 'LONG', 0.3125), 'Rp 18,400');
 });
