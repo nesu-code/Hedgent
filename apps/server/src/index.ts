@@ -14,6 +14,8 @@ import { registerBenchmarkRoutes } from './benchmark/routes.js';
 import { initBenchmarkStore } from './benchmark/store.js';
 import { initHedgeStore } from './agent/store.js';
 import { registerProofRoutes } from './agent/proof-routes.js';
+import { TryAgent } from './agent/try-agent.js';
+import { registerTryRoutes } from './agent/try-routes.js';
 import { registerRunwayRoutes } from './agent/runway.js';
 import { initMarketStore } from './market/store.js';
 import { registerMarketRoutes } from './market/routes.js';
@@ -57,6 +59,7 @@ registerAdvisorRoutes(app, stateDb, advisorConfig, quoteConfig?.spreadBps ?? 200
 registerBenchmarkRoutes(app, stateDb);
 registerProofRoutes(app, stateDb);
 registerRunwayRoutes(app, stateDb);
+registerTryRoutes(app, new TryAgent({ db: stateDb, env: process.env }));
 registerAgentRoutes(app, stateDb);
 registerMarketRoutes(app, stateDb);
 registerSettlementRoutes(app, stateDb);

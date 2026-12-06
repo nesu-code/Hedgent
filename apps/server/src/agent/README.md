@@ -181,6 +181,25 @@ redemption records with HashScan links. Bill comparison
 (`paid + entry cost - payout`) appears only after a verified redemption and
 only for `live` series — replay data never claims real cost movement.
 
+## Try the agent (public demo)
+
+`/v1/try/agent` lets a website visitor run this agent once and act as the human approver
+(see `docs/API.md`). The server spawns `tsx src/cli/agent.ts --once --cooldown 0` with an
+allowlisted environment (no maker, publisher or relayer keys) and parses its log lines into
+steps: `bought snapshot` finishes "data", the `hedge <series> {...}` line finishes decision,
+anchor and safety checks, and its outcome (`hold`, `pending_approval`, `submitted`) sets the
+state. Approving runs `market approve`, `market hedge` and `market reconcile` for that job,
+reading the market, snapshot round and exposure from the stored run, never from the client.
+Set `QUOTE_TTL_SECONDS` high enough (for example 300) for a person to approve in time.
+
+| Variable | Meaning |
+|---|---|
+| `HEDGENT_TRY_ENABLED` | `1` turns the endpoints on; otherwise they answer 503 `try_disabled` |
+| `HEDGENT_TRY_GPU_SERIES` / `HEDGENT_TRY_IDR_SERIES` | series ids for the `gpu` and `idr` scenarios (defaults `h100-7d`, `usd-idr-7d`) |
+| `HEDGENT_TRY_DAILY_MAX` | runs per UTC day, default 12 |
+| `HEDGENT_TRY_MAX_ORDER_MICROS` / `HEDGENT_TRY_BUDGET_MICROS` | per-run order and budget caps (defaults 1500000 / 5000000) |
+| `HEDGENT_TRY_EXPOSURES_FILE` | exposure profile for runs (default `data/exposures.json`) |
+
 ## Remaining test requirements (not yet done)
 
 - native HTS behavior of the market contract on testnet (funded spike per
