@@ -1,10 +1,31 @@
 import { useMemo, useState } from 'react';
-import { Liveline, type LivelinePoint } from 'liveline';
+import { Liveline, type CandlePoint, type LivelinePoint } from 'liveline';
 import type { IndexPoint, Market, PriceInfo, Trade } from '../../lib/api';
 import { formatLeft } from '../../lib/format';
 import { formatPrice, fmtCurrent, priceFromIndex } from '../../lib/price';
 
 const ACCENT = '#d2582b';
+/** Nice candle widths in seconds; the chart picks the one that gives about 30 candles in view. */
+const CANDLE_SECS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400];
+
+/** Bucket readings into OHLC candles. Each candle opens at the previous close so gaps stay continuous. */
+function buildCandles(data: LivelinePoint[], width: number): CandlePoint[] {
+  const out: CandlePoint[] = [];
+  for (const p of data) {
+    const t = Math.floor(p.time / width) * width;
+    const last = out[out.length - 1];
+    if (last && last.time === t) {
+      last.high = Math.max(last.high, p.value);
+      last.low = Math.min(last.low, p.value);
+      last.close = p.value;
+    } else {
+      const open = last ? last.close : p.value;
+      out.push({ time: t, open, high: Math.max(open, p.value), low: Math.min(open, p.value), close: p.value });
+    }
+  }
+  return out;
+}
+
 const fmtClock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /**
@@ -35,7 +56,13 @@ export default function PriceChart({ market, info, history, trades, now, loading
     { label: 'All', secs: Math.ceil(span * 1.05) },
   ], [span]);
   const [picked, setPicked] = useState<number | null>(null);
+  const [showLine, setShowLine] = useState(true);
   const windowSecs = picked !== null && windows.some((w) => w.secs === picked) ? picked : windows[windows.length - 1].secs;
+
+  const candleSecs = CANDLE_SECS.find((c) => windowSecs / c <= 30) ?? CANDLE_SECS[CANDLE_SECS.length - 1];
+  const allCandles = useMemo(() => buildCandles(data, candleSecs), [data, candleSecs]);
+  const liveCandle = allCandles[allCandles.length - 1];
+  const candles = allCandles.slice(0, -1);
 
   const left = market.expiry - now;
   const caption = market.status === 'open' && left > 0
@@ -58,6 +85,14 @@ export default function PriceChart({ market, info, history, trades, now, loading
               data={data}
               value={latest}
               theme="dark"
+              mode="candle"
+              candles={candles}
+              candleWidth={candleSecs}
+              liveCandle={liveCandle}
+              lineMode={showLine}
+              lineData={data}
+              lineValue={latest}
+              onModeChange={(m) => setShowLine(m === 'line')}
               color={ACCENT}
               window={windowSecs}
               windows={windows}
