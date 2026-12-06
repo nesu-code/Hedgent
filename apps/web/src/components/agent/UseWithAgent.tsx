@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { useResource } from '../../hooks/useResource';
 import type { Market } from '../../lib/api';
-import { AGENTS_DOC, MCP_CONFIG, MCP_DOC, PLACEHOLDER_MARKET, agentPrompt, curlMarkets, curlQuote, skillFile, tsSnippet } from '../../lib/agentSnippets';
+import { AGENTS_DOC, MCP_CONFIG, MCP_DOC, PLACEHOLDER_MARKET, SKILL_GITHUB_RAW, SKILL_INSTALL, curlMarkets, curlQuote, skillFile, skillPrompt, tsSnippet } from '../../lib/agentSnippets';
 import CodeBlock from './CodeBlock';
 import './agent.css';
 
-const WAYS = ['MCP', 'HTTP', 'TypeScript'] as const;
+const WAYS = ['Skill', 'MCP', 'HTTP', 'TypeScript'] as const;
 type Way = (typeof WAYS)[number];
 
 function Body({ way, api, market }: { way: Way; api: string; market: string }) {
+  if (way === 'Skill') {
+    return (
+      <>
+        <p>Your agent can read the skill from this address, or you can install it once.</p>
+        <CodeBlock code={`${api}/skills.md`} label="skill address" />
+        <CodeBlock code={SKILL_INSTALL} label="install command" />
+        <a className="ua-doc" href={SKILL_GITHUB_RAW} target="_blank" rel="noreferrer">Skill on GitHub ↗</a>
+      </>
+    );
+  }
   if (way === 'MCP') {
     return (
       <>
@@ -58,7 +68,7 @@ export default function UseWithAgent({ marketAddress, className = '' }: { market
 
   const copyPrompt = async () => {
     try {
-      await navigator.clipboard.writeText(agentPrompt(api));
+      await navigator.clipboard.writeText(skillPrompt(api));
       setCopied('ok');
     } catch {
       setCopied('failed');
@@ -79,14 +89,14 @@ export default function UseWithAgent({ marketAddress, className = '' }: { market
     <section className={`ua ${className}`} aria-labelledby="ua-title">
       <div className="ua-copy-text">
         <h2 id="ua-title" className="ua-title">Use Hedgent with your agent</h2>
-        <p className="ua-line">Paste one prompt into Claude, Cursor or any agent. It learns the markets, quotes and proof.</p>
+        <p className="ua-line">Paste one line into Claude, Cursor or any agent. It reads our skill and learns the markets, quotes and proof.</p>
       </div>
       <div className="ua-btns" role="group" aria-label="Connect an agent">
         <button type="button" className="ua-btn ua-main" onClick={() => void copyPrompt()}>
           {copied === 'ok' ? 'Copied. Paste it into your agent' : copied === 'failed' ? 'Copy failed' : 'Copy prompt for your agent'}
         </button>
         <button type="button" className="ua-link" onClick={downloadSkill}>Skill file</button>
-        <button type="button" className="ua-link" onClick={() => setWay('MCP')}>Manual setup</button>
+        <button type="button" className="ua-link" onClick={() => setWay('Skill')}>Manual setup</button>
       </div>
       <span className="ua-sr" role="status" aria-live="polite">{copied === 'ok' ? 'Prompt copied' : ''}</span>
       <dialog

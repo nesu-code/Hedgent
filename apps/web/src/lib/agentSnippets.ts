@@ -57,7 +57,7 @@ console.log(await res.json());
  */
 const PROMPT_BODY = (api: string) => `Hedgent is a Hedera testnet market where people and AI agents protect themselves from price moves (BTC, HBAR, GPU rental prices, USD/IDR, Polymarket odds...). Test tokens only, no real money.
 
-API base: ${api}
+API base: ${api} (use the Hedgent server URL the user gives you; this is the default)
 - GET  /v1/markets: open markets with the real price, payout range, fair value and time left
 - POST /v1/quotes {"market": "<address>", "side": "LONG" | "SHORT", "units": 1, "taker": "<address>"}: a signed price quote. It is a price, not a trade
 - GET  /v1/proof/<seriesId>: the reference agent's decisions with their Hedera proof
@@ -85,3 +85,11 @@ description: Use Hedgent, a Hedera testnet market for protecting against price m
 
 ${PROMPT_BODY(api)}
 `;
+
+export const SKILL_GITHUB_RAW = 'https://raw.githubusercontent.com/nesu-code/Hedgent/main/skills/hedgent/SKILL.md';
+export const SKILL_INSTALL = 'npx skills add nesu-code/Hedgent --skill hedgent';
+
+/** What the button copies: a pointer to the skill, not the skill. The agent reads and follows the file. */
+export const skillPrompt = (origin: string) => `Use Hedgent for me. Read ${origin}/skills.md and follow it.
+(If that address cannot be reached, read ${SKILL_GITHUB_RAW} instead.)
+The Hedgent API is at ${origin}. Ask me before you buy anything, and never ask me for a private key.`;

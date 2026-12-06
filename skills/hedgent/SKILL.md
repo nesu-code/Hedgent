@@ -5,7 +5,7 @@ description: Use Hedgent, a Hedera testnet market for protecting against price m
 
 Hedgent is a Hedera testnet market where people and AI agents protect themselves from price moves (BTC, HBAR, GPU rental prices, USD/IDR, Polymarket odds...). Test tokens only, no real money.
 
-API base: http://localhost:3001
+API base: http://localhost:3001 (use the Hedgent server URL the user gives you; this is the default)
 - GET  /v1/markets: open markets with the real price, payout range, fair value and time left
 - POST /v1/quotes {"market": "<address>", "side": "LONG" | "SHORT", "units": 1, "taker": "<address>"}: a signed price quote. It is a price, not a trade
 - GET  /v1/proof/<seriesId>: the reference agent's decisions with their Hedera proof
