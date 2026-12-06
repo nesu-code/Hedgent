@@ -1,16 +1,21 @@
 /* Self-contained: this card renders on pages with different theme variables, so colors are fixed here. */
-.ua { --ua-line: rgba(255, 255, 255, 0.28); --ua-ink: #f2f2f2; --ua-mute: #b4b4b4; --ua-acc: #d2582b; --ua-acc-hi: #e0653a;
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 16px; border: 1px dashed var(--ua-line); color: var(--ua-ink); font-family: var(--sans, system-ui, sans-serif); }
-.ua-copy-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-width: 0; }
-.ua .ua-title { margin: 0; font-weight: 600; font-size: 15px; line-height: 1.3; max-width: none; letter-spacing: 0; }
-.ua .ua-line { margin: 0; color: var(--ua-mute); font-size: 13px; line-height: 1.4; }
-.ua-btns { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ua-btn.ua-main { background: var(--ua-acc); border: 1px solid var(--ua-acc); color: #fff; padding: 0 18px; min-height: 40px; }
-.ua-btn.ua-main:hover { background: var(--ua-acc-hi); color: #fff; }
-.ua-link { background: none; border: 0; padding: 0; color: var(--ua-mute); font: 400 13px/1 var(--mono, monospace); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ua { --ua-line: rgba(255, 255, 255, 0.12); --ua-ink: #f2f2f2; --ua-mute: #a9a9a9; --ua-acc: #d2582b; --ua-acc-hi: #e0653a;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 28px; padding: 18px 22px; border: 1px solid var(--ua-line); border-radius: 14px; background: linear-gradient(180deg, #181818, #131313); color: var(--ua-ink); font-family: var(--sans, system-ui, sans-serif); }
+.ua-main-block { display: grid; gap: 6px; min-width: 0; flex: 1 1 360px; }
+.ua .ua-title { margin: 0; font-weight: 600; font-size: 16px; line-height: 1.3; max-width: none; letter-spacing: -0.01em; }
+.ua .ua-line { margin: 0; color: var(--ua-mute); font-size: 13px; line-height: 1.45; }
+.ua-agents { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; padding: 0; }
+.ua-agent { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--ua-line); background: rgba(255, 255, 255, 0.03); transition: background .15s, border-color .15s, transform .15s; }
+.ua-agent:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.28); transform: translateY(-1px); }
+.ua-agent-more { margin-left: 4px; font-size: 12px; color: var(--ua-mute); }
+.ua-actions { display: grid; justify-items: end; gap: 8px; }
+.ua-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 20px; border: 0; border-radius: 10px; background: var(--ua-acc); color: #fff; font: 600 14px/1 var(--sans, system-ui, sans-serif); cursor: pointer; box-shadow: 0 6px 18px rgba(210, 88, 43, 0.28); transition: background .15s, transform .15s, box-shadow .15s; }
+.ua-cta:hover { background: var(--ua-acc-hi); transform: translateY(-1px); box-shadow: 0 8px 22px rgba(210, 88, 43, 0.38); }
+.ua-cta:active { transform: translateY(0); }
+.ua-more { display: flex; align-items: center; gap: 8px; color: #6f6f6f; font-size: 12px; }
+.ua-link { background: none; border: 0; padding: 2px 0; color: var(--ua-mute); font: 400 13px/1 var(--sans, system-ui, sans-serif); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, 0.25); }
 .ua-link:hover { color: var(--ua-ink); }
 .ua-btn { min-height: 36px; min-width: 44px; padding: 0 14px; border: 1px dashed var(--ua-line); background: transparent; color: var(--ua-ink); font: 500 13px/1 var(--mono, monospace); cursor: pointer; }
-.ua-btn:hover { border-color: var(--ua-acc); color: var(--ua-acc-hi); }
 .ua button:focus-visible, .ua-dialog a:focus-visible, .ua-dialog pre:focus-visible { outline: 2px solid var(--ua-acc-hi); outline-offset: 2px; }
 .ua-dialog { width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 48px); margin: auto; padding: 16px; border: 1px dashed var(--ua-line); background: #121212; color: var(--ua-ink); font-family: var(--sans, system-ui, sans-serif); }
 .ua-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
@@ -31,4 +36,4 @@
 .ua-copy { position: absolute; top: 8px; right: 8px; min-width: 4.6rem; min-height: 32px; border: 1px dashed var(--ua-line); background: #121212; color: var(--ua-ink); font: 500 12px/1 var(--mono, monospace); cursor: pointer; }
 .ua-copy:hover { border-color: var(--ua-acc); }
 .ua-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-@media (max-width: 34rem) { .ua { padding: 12px; } .ua-btns { width: 100%; } .ua-btn { flex: 1; } }
+@media (max-width: 34rem) { .ua { padding: 16px; } .ua-actions { justify-items: stretch; width: 100%; } .ua-cta { width: 100%; } .ua-more { justify-content: center; } }

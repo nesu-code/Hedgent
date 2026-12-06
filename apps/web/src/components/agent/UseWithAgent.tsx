@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useResource } from '../../hooks/useResource';
 import type { Market } from '../../lib/api';
 import { AGENTS_DOC, MCP_CONFIG, MCP_DOC, PLACEHOLDER_MARKET, SKILL_GITHUB_RAW, SKILL_INSTALL, curlMarkets, curlQuote, skillFile, skillPrompt, tsSnippet } from '../../lib/agentSnippets';
+import AgentIcons from './AgentIcons';
 import CodeBlock from './CodeBlock';
 import './agent.css';
 
@@ -87,16 +88,21 @@ export default function UseWithAgent({ marketAddress, className = '' }: { market
 
   return (
     <section className={`ua ${className}`} aria-labelledby="ua-title">
-      <div className="ua-copy-text">
+      <div className="ua-main-block">
         <h2 id="ua-title" className="ua-title">Use Hedgent with your agent</h2>
-        <p className="ua-line">Paste one line into Claude, Cursor or any agent. It reads our skill and learns the markets, quotes and proof.</p>
+        <p className="ua-line">One line to paste. Your agent reads our skill and learns the markets, quotes and proof.</p>
+        <AgentIcons />
       </div>
-      <div className="ua-btns" role="group" aria-label="Connect an agent">
-        <button type="button" className="ua-btn ua-main" onClick={() => void copyPrompt()}>
-          {copied === 'ok' ? 'Copied. Paste it into your agent' : copied === 'failed' ? 'Copy failed' : 'Copy prompt for your agent'}
+      <div className="ua-actions" role="group" aria-label="Connect an agent">
+        <button type="button" className="ua-cta" onClick={() => void copyPrompt()}>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></g></svg>
+          {copied === 'ok' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'}
         </button>
-        <button type="button" className="ua-link" onClick={downloadSkill}>Skill file</button>
-        <button type="button" className="ua-link" onClick={() => setWay('Skill')}>Manual setup</button>
+        <div className="ua-more">
+          <button type="button" className="ua-link" onClick={downloadSkill}>Skill file</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" className="ua-link" onClick={() => setWay('Skill')}>Setup</button>
+        </div>
       </div>
       <span className="ua-sr" role="status" aria-live="polite">{copied === 'ok' ? 'Prompt copied' : ''}</span>
       <dialog
