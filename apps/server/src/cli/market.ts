@@ -824,7 +824,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(() => {
-  // Raw errors can embed signed transaction bytes or RPC payloads — never print them.
+main().catch((err) => {
+  // Raw errors can embed signed transaction bytes or RPC payloads — never print them. HEDGENT_DEBUG=1 prints only
+  // the error name, the first line of its message and the top stack frames (operator debugging on a private shell).
+  if (process.env.HEDGENT_DEBUG === '1' && err instanceof Error) {
+    console.error(`debug: ${err.name}: ${err.message.split('\n')[0].slice(0, 200)}\n${(err.stack ?? '').split('\n').slice(1, 5).join('\n')}`);
+  }
   fail('unexpected internal error; inspect state manually before any retry');
 });

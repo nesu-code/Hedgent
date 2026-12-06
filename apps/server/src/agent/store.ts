@@ -54,9 +54,8 @@ export const HUMAN_DENIED = 'human denied';
 const ACTIVE_RUN_STATES = "'DECIDING','RESERVED','SUBMITTED'";
 const ACTIVE_ACTION_STATES = "'RESERVED','SUBMITTED'";
 
-export function initHedgeStore(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS hedge_runs (
+/** The hedge_runs columns and checks; `name` lets the migration build the new table beside the old one. */
+const hedgeRunsDdl = (name: string) => `CREATE TABLE ${name} (
       payment_tx TEXT PRIMARY KEY REFERENCES payments(tx_id),
       job_id TEXT NOT NULL UNIQUE,
       series_id TEXT NOT NULL,
@@ -79,7 +78,11 @@ export function initHedgeStore(db: DatabaseSync): void {
       gas_fee_wei_decimal TEXT,
       error TEXT,
       created_at INTEGER NOT NULL
-    ) STRICT;
+    ) STRICT;`;
+
+export function initHedgeStore(db: DatabaseSync): void {
+  db.exec(`
+    ${hedgeRunsDdl('IF NOT EXISTS hedge_runs')}
     CREATE TABLE IF NOT EXISTS market_actions (
       action_key TEXT PRIMARY KEY,
       kind TEXT NOT NULL CHECK(kind IN ('settle','redeem')),
@@ -98,6 +101,25 @@ export function initHedgeStore(db: DatabaseSync): void {
       created_at INTEGER NOT NULL
     ) STRICT;
   `);
+  migrateHedgeRunStates(db);
+}
+
+/**
+ * Databases created before the human-approval guardrail have a run-state CHECK without PENDING_APPROVAL and
+ * APPROVED, so parking an order for approval failed with an internal error. Rebuild the table once, keeping rows.
+ */
+function migrateHedgeRunStates(db: DatabaseSync): void {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'hedge_runs'").get() as { sql: string } | undefined;
+  if (!row || row.sql.includes('PENDING_APPROVAL')) return;
+  const cols = (db.prepare('PRAGMA table_info(hedge_runs)').all() as { name: string }[]).map((c) => c.name).join(', ');
+  db.exec('BEGIN');
+  try {
+    db.exec(`${hedgeRunsDdl('hedge_runs_new')} INSERT INTO hedge_runs_new (${cols}) SELECT ${cols} FROM hedge_runs; DROP TABLE hedge_runs; ALTER TABLE hedge_runs_new RENAME TO hedge_runs;`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 /** Which declared exposure a hedge run served, and the remaining target it was capped at. */
