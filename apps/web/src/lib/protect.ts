@@ -11,7 +11,7 @@ import { band, indexValue, usd } from './market';
 import { fmtLevel, priceOf } from './price';
 
 /** One signed quote covers at most this many claims (the order panel's own cap). */
-export const MAX_QUOTE_UNITS = 10;
+export const MAX_QUOTE_UNITS = 100;
 export const DEFAULT_EXPOSURE = 100;
 export const MIN_EXPOSURE = 1;
 
@@ -29,6 +29,12 @@ export interface ProtectSize {
   capped: boolean;
   /** Exposure in USD that MAX_QUOTE_UNITS claims cover, rounded. */
   coveredUsd: number;
+}
+
+/** "Win up to $X" mode: every claim pays at most $1, so X dollars of best case is X claims. */
+export function winSize(targetUsd: number, width: number): ProtectSize {
+  const wanted = Math.max(1, Math.round(targetUsd));
+  return { claims: Math.min(MAX_QUOTE_UNITS, wanted), capped: wanted > MAX_QUOTE_UNITS, coveredUsd: width > 0 ? Math.round(MAX_QUOTE_UNITS / width) : 0 };
 }
 
 export function protectSize(exposureUsd: number, width: number): ProtectSize {

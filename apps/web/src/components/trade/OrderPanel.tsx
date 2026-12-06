@@ -8,7 +8,7 @@ import { ERC20_ABI, FAUCETS, MARKET_ABI, MARKET_ABI_V2, accountUrl, txUrl, USDC 
 import { shortId } from '../../lib/format';
 import { band, claimPrice, SPREAD, usd } from '../../lib/market';
 import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
-import { bandWidth, DEFAULT_EXPOSURE, MIN_EXPOSURE, protectSize, payoutRows } from '../../lib/protect';
+import { bandWidth, DEFAULT_EXPOSURE, MAX_QUOTE_UNITS, MIN_EXPOSURE, protectSize, payoutRows, winSize } from '../../lib/protect';
 import { SIDE_CHIP, sideLabels, sideSubject } from '../../lib/sides';
 import { useToast } from '../app/Toasts';
 import { Hint, InfoTip } from '../ui/Hint';
@@ -20,6 +20,7 @@ type Position = Positions['positions'][number];
 const SIDE_INDEX: Record<ClaimSide, number> = { LONG: 0, SHORT: 1 };
 const PRESETS = [1, 5, 10];
 const EXPOSURE_PRESETS = [10, 50, 100];
+const WIN_PRESETS = [10, 50, 100, 500];
 
 function Row({ label, value, tone }: { label: ReactNode; value: string; tone?: string }) {
   return (
@@ -45,6 +46,8 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
   const [units, setUnits] = useState(1);
   const [advanced, setAdvanced] = useState(false);
   const [exposure, setExposure] = useState(String(DEFAULT_EXPOSURE));
+  // "cover": dollars of exposure to protect. "win": the best-case payout you want (each claim pays at most $1).
+  const [by, setBy] = useState<'cover' | 'win'>('cover');
   const [quote, setQuote] = useState<{ key: string; res: QuoteResponse; allowed: boolean } | null>(null);
   const [quoting, setQuoting] = useState(false);
   const now = useNow();
@@ -80,7 +83,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
   const exposureUsd = Number(exposure);
   const exposureOk = Number.isFinite(exposureUsd) && exposureUsd >= MIN_EXPOSURE;
   const width = bandWidth(market);
-  const sized = protectSize(exposureOk ? exposureUsd : DEFAULT_EXPOSURE, width);
+  const sized = (by === 'win' ? winSize : protectSize)(exposureOk ? exposureUsd : DEFAULT_EXPOSURE, width);
   const claims = sized.claims;
   const quoteKey = `${market.address}:${side}:${claims}:${wallet.account ?? ''}`;
   const live = quote && quote.key === quoteKey && Number(quote.res.quote.validUntil) > now ? quote : null;
@@ -187,7 +190,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
 
   const unitsInput = (
     <div className="field">
-      <div className="field-top"><label htmlFor="px-units">Size (<Hint term="claim">claims</Hint>)</label><span className="num">max 10</span></div>
+      <div className="field-top"><label htmlFor="px-units">Size (<Hint term="claim">claims</Hint>)</label><span className="num">max {MAX_QUOTE_UNITS}</span></div>
       <div className="inp">
         <button type="button" className="step" aria-label="Decrease size" onClick={() => setUnits((u) => Math.max(1, u - 1))}>−</button>
         <input id="px-units" type="number" min={1} max={10} inputMode="numeric" value={units} style={{ textAlign: 'center' }}
@@ -270,9 +273,13 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                 </div>
 
                 <div className="field">
-                  <div className="field-top"><label htmlFor="px-exposure">How much do you want to cover?</label></div>
+                  <div className="quick" role="group" aria-label="How to size">
+                    <button type="button" aria-pressed={by === 'cover'} onClick={() => { setBy('cover'); setExposure(String(DEFAULT_EXPOSURE)); }}>Cover a position</button>
+                    <button type="button" aria-pressed={by === 'win'} onClick={() => { setBy('win'); setExposure('100'); }}>Win up to</button>
+                  </div>
+                  <div className="field-top"><label htmlFor="px-exposure">{by === 'win' ? 'How much do you want to win at best?' : 'How much do you want to cover?'}</label></div>
                   <div className="quick" role="group" aria-label="Amount presets">
-                    {EXPOSURE_PRESETS.map((p) => (
+                    {(by === 'win' ? WIN_PRESETS : EXPOSURE_PRESETS).map((p) => (
                       <button key={p} type="button" aria-pressed={exposureOk && exposureUsd === p} onClick={() => setExposure(String(p))}>${p}</button>
                     ))}
                   </div>
@@ -282,7 +289,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                       aria-invalid={!exposureOk} onChange={(e) => setExposure(e.target.value)} />
                   </div>
                   {!exposureOk && <p className="hint down">Enter at least ${MIN_EXPOSURE}.</p>}
-                  {exposureOk && sized.capped && <p className="hint">One purchase covers ${sized.coveredUsd.toLocaleString('en-US')} of your ${exposureUsd.toLocaleString('en-US')}. Buy again for the rest.</p>}
+                  {exposureOk && sized.capped && <p className="hint">{by === 'win' ? `One purchase can win up to ${usd(sized.claims)}. Buy again for more.` : `One purchase covers $${sized.coveredUsd.toLocaleString('en-US')} of your $${exposureUsd.toLocaleString('en-US')}. Buy again for the rest.`}</p>}
                 </div>
 
                 <div className="protect-card">
@@ -318,7 +325,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                   : wallet.wrongChain ? cta('', () => undefined)
                   : protectCost > balance ? <a className="cta" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC to protect</a>
                   : cta(
-                    step === 'quote' ? `Protect ${usd(sized.capped ? sized.coveredUsd : exposureOk ? exposureUsd : DEFAULT_EXPOSURE)}` : step === 'approve' ? 'Approve USDC' : `Confirm and pay ${usd(protectCost)}`,
+                    step === 'quote' ? by === 'win' ? `Win up to ${usd(claims)}` : `Protect ${usd(sized.capped ? sized.coveredUsd : exposureOk ? exposureUsd : DEFAULT_EXPOSURE)}` : step === 'approve' ? 'Approve USDC' : `Confirm and pay ${usd(protectCost)}`,
                     () => void (step === 'quote' ? getQuote() : step === 'approve' ? approveUsdc() : confirmPurchase()),
                     '',
                     !exposureOk || quoting,

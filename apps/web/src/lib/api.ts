@@ -276,7 +276,13 @@ export interface Positions {
 export async function requestQuote(body: { market: string; side: ClaimSide; units: number; taker: string }): Promise<QuoteResponse> {
   const res = await fetch('/v1/quotes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const json = (await res.json()) as QuoteResponse & { error?: string; detail?: string };
-  if (!res.ok) throw new Error(json.detail ?? json.error ?? `quote failed (${res.status})`);
+  if (!res.ok) {
+    const e = json as { error?: string; detail?: string; available?: string; maxUnits?: string };
+    // Plain words for the two limits a larger order runs into.
+    if (e.error === 'insufficient_maker_inventory') throw new Error(`The maker only has ${e.available ?? 'a few'} claims on this side right now. Try a smaller amount.`);
+    if (e.error === 'units_over_cap') throw new Error(`One purchase is limited to ${e.maxUnits ?? 'a few'} claims. Buy again for more.`);
+    throw new Error(e.detail ?? e.error ?? `quote failed (${res.status})`);
+  }
   return json;
 }
 
