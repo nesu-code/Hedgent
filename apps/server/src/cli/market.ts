@@ -513,7 +513,7 @@ async function cmdSettle(seriesId: string, evidenceHash: string): Promise<void> 
   const manifest = readManifest(db, seriesId);
   if (!manifest) fail('no frozen manifest for series');
 
-  const config = await readMarketConfig(client, marketAddress);
+  const config = await readMarketConfig(client, marketAddress, readMarket(db, marketAddress)?.version ?? 1);
   assertMarketMatchesManifest(config, manifest);
   if (config.settled) fail('market already settled');
   const publisher = privateKeyToAccount(publisherKey).address;
@@ -575,7 +575,7 @@ async function cmdRedeem(jobId: string): Promise<void> {
   const hedger = privateKeyToAccount(hedgerKey).address;
   if (hedger.toLowerCase() !== run.taker) fail('hedger key does not match the stored fill taker');
   const marketAddress = run.marketAddress as Address;
-  const config = await readMarketConfig(client, marketAddress);
+  const config = await readMarketConfig(client, marketAddress, readMarket(db, marketAddress)?.version ?? 1);
   if (!config.settled) fail('market not settled yet');
 
   const sideNum = run.side === 'LONG' ? 0 : 1;
