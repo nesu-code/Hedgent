@@ -130,7 +130,7 @@ export default function LiveAgent({ info, preset, onDisabled }: { info: LiveInfo
         ) : <span className="ty-fine" role="status">{state === 'awaiting_approval' ? 'Waiting for you' : `Running: ${labelOf(scenario ?? 'gpu')}`}</span>}
         <span className="ty-fine la-hair">Test network, real transactions</span>
       </div>
-      {idle && !run && <p className="ty-fine">About a minute. The agent buys data, decides, writes the decision to Hedera, then asks you.</p>}
+      {idle && !run && <p className="ty-fine">About a minute. The agent buys data, decides, writes the decision to Hedera, then buys on its own within its limits.</p>}
       {note && <p className="ty-note la-note" role="status">{note}</p>}
 
       {run && (
