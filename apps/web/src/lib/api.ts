@@ -126,6 +126,7 @@ export interface Books {
   qualification: string;
   revenueMicros: string;
   expenseMicros: string;
+  netMeasured?: { independentRevenueMicros: string; builderAccountsConfigured: boolean };
   revenue: BookEntry[];
   expenses: BookEntry[];
 }

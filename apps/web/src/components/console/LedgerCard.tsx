@@ -5,7 +5,11 @@ import { Hint } from '../ui/Hint';
 import { Card, CardState, ExtLink } from './primitives';
 
 export default function LedgerCard({ books, status }: { books: Books | undefined; status: ResourceStatus }) {
-  const net = books ? BigInt(books.revenueMicros) - BigInt(books.expenseMicros) : null;
+  // With builder accounts declared, only outside buyers count as earnings; our own purchases are shown apart.
+  const outside = books?.netMeasured?.builderAccountsConfigured ? BigInt(books.netMeasured.independentRevenueMicros) : null;
+  const earned = books ? (outside ?? BigInt(books.revenueMicros)) : null;
+  const ownBought = books && outside !== null ? BigInt(books.revenueMicros) - outside : null;
+  const net = books && earned !== null ? earned - BigInt(books.expenseMicros) : null;
 
   return (
     <Card
@@ -17,7 +21,8 @@ export default function LedgerCard({ books, status }: { books: Books | undefined
       {books ? (
         <>
           <dl className="term-books">
-            <div><dt>Earned from index sales</dt><dd>{formatMicros(books.revenueMicros)} <span>USDC</span></dd></div>
+            <div><dt>{outside !== null ? 'Earned from outside buyers' : 'Earned from index sales'}</dt><dd>{formatMicros(earned ?? 0n)} <span>USDC</span></dd></div>
+            {ownBought !== null && <div><dt>Bought by our own accounts (not counted)</dt><dd>{formatMicros(ownBought)} <span>USDC</span></dd></div>}
             <div><dt>Spent on AI calls</dt><dd>{formatMicros(books.expenseMicros)} <span>USDC</span></dd></div>
             <div><dt>Net</dt><dd className={net !== null && net >= 0n ? 'term-long' : 'term-short'}>
               {net !== null ? formatMicros(net) : '—'} <span>USDC</span>
@@ -25,7 +30,7 @@ export default function LedgerCard({ books, status }: { books: Books | undefined
             <div><dt>Seller</dt><dd className="term-mono">{books.sellerAccountId}</dd></div>
           </dl>
           <div className="term-ledger-cols">
-            <LedgerList title="Earned" entries={books.revenue} empty="No snapshot sales yet." detail={(e) => `from ${e.payerAccountId}`} />
+            <LedgerList title={outside !== null ? 'All sales (incl. our own)' : 'Earned'} entries={books.revenue} empty="No snapshot sales yet." detail={(e) => `from ${e.payerAccountId}`} />
             <LedgerList
               title="AI spend"
               entries={books.expenses}
