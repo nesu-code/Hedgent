@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import type { Market } from '../../lib/api';
-import { formatDuration, formatUtc } from '../../lib/format';
+import { formatDuration, formatLeft, formatUtc } from '../../lib/format';
 import { marketName, marketTicker } from '../../lib/market';
 import { fmtCurrent, fmtRange, marketQuestion, priceMove } from '../../lib/price';
 import { marketBlurb } from '../../lib/glossary';
@@ -65,7 +65,7 @@ export default function MarketHeader({ markets, market, onSelect, now }: { marke
       <MarketSwitcher markets={markets} current={market} onSelect={onSelect} now={now} />
       <div className="t-stats">
         <Stat big label="Price now" value={market.index === null ? <span className="skel" style={{ width: 80 }} aria-label="No price yet" /> : <>{fmtCurrent(market)}{change !== null && <span className={`chip ${tone}`} style={{ marginLeft: 10, verticalAlign: 'middle' }}>{change >= 0 ? '+' : ''}{change.toFixed(2)}%</span>}</>} />
-        <Stat label={open ? 'Ends in' : 'Ended'} value={open ? formatDuration(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
+        <Stat label={open ? 'Ends in' : 'Ended'} value={open ? formatLeft(market.expiry - now) : formatUtc(market.expiry).slice(0, 16)} />
         <Stat label="Pays out between" value={fmtRange(market)} />
       </div>
       <span className={`chip ${status.tone}`} style={{ marginLeft: 'auto' }}>{status.label}</span>
