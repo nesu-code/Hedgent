@@ -133,12 +133,13 @@ test('start: disabled, unknown scenario, busy, rate limit, spawns agent', () => 
   assert.equal(first.ok, true);
   assert.deepEqual(h.children[0]!.args.slice(1), ['--once', '--cooldown', '0']);
   assert.equal(h.children[0]!.env.HEDGE_SERIES, 'h100-7d');
-  assert.equal((h.agent.start('idr', 'ip2') as { status: number }).status, 409);
+  assert.equal(h.agent.start('idr', 'ip2').ok, true);
+  assert.equal(h.agent.start('gpu', 'ip3').ok, true);
+  assert.equal((h.agent.start('idr', 'ip4') as { status: number }).status, 409);
   h.children[0]!.child.emit('close', 0);
   assert.equal(h.agent.get(RUN)!.state, 'failed');
   const again = h.agent.start('idr', 'ip1');
   assert.equal(again.ok === false && again.status, 429);
-  assert.equal(h.agent.start('idr', 'ip2').ok, true);
   assert.equal(h.children[1]!.env.HEDGE_SERIES, 'usd-idr-7d');
 });
 
@@ -232,6 +233,8 @@ test('routes: validation, no-store, no secrets', async () => {
   const status = await (await app.request(`/v1/try/agent/${body.runId}`)).text();
   assert.ok(!status.includes('0xsecret'));
   assert.equal((await app.request(`/v1/try/agent/${body.runId}/approve`, { method: 'POST' })).status, 409);
-  const again = await app.request('/v1/try/agent', { method: 'POST', body: JSON.stringify({ scenario: 'idr' }) });
-  assert.equal(again.status, 409);
+  const ips = ['1.1.1.1', '2.2.2.2', '3.3.3.3'];
+  const codes: number[] = [];
+  for (const ip of ips) codes.push((await app.request('/v1/try/agent', { method: 'POST', body: JSON.stringify({ scenario: 'idr' }), headers: { 'x-forwarded-for': ip } })).status);
+  assert.deepEqual(codes, [202, 202, 409]); // the first run above plus two more make 3; the fourth is refused
 });

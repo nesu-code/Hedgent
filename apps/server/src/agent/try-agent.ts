@@ -64,6 +64,8 @@ export const publicRun = (r: TryRun): PublicRun => ({
 export interface TryConfig {
   enabled: boolean;
   dailyMax: number;
+  /** Runs allowed at the same time (running, filling or waiting for approval). */
+  maxConcurrent: number;
   scenarios: { key: 'gpu' | 'idr'; label: string; seriesId: string }[];
   maxOrderMicros: string;
   budgetMicros: string;
@@ -82,6 +84,7 @@ export function resolveTryConfig(env: NodeJS.ProcessEnv): TryConfig {
   return {
     enabled: env.HEDGENT_TRY_ENABLED === '1',
     dailyMax: posInt(env.HEDGENT_TRY_DAILY_MAX, 12),
+    maxConcurrent: posInt(env.HEDGENT_TRY_MAX_CONCURRENT, 3),
     scenarios: [
       { key: 'gpu', label: 'GPU compute costs', seriesId: slug(env.HEDGENT_TRY_GPU_SERIES, 'h100-7d') },
       { key: 'idr', label: 'USD/IDR exchange rate', seriesId: slug(env.HEDGENT_TRY_IDR_SERIES, 'usd-idr-7d') },
@@ -455,11 +458,12 @@ export class TryAgent {
   }
 
   private busy(): boolean {
+    let active = 0;
     for (const r of this.runs.values()) {
       this.refresh(r);
-      if (r.state === 'running' || r.state === 'approved_filling' || r.state === 'awaiting_approval') return true;
+      if (r.state === 'running' || r.state === 'approved_filling' || r.state === 'awaiting_approval') active++;
     }
-    return false;
+    return active >= this.cfg.maxConcurrent;
   }
 
   /** Lazy expiry of a parked order. */
