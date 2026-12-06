@@ -94,5 +94,6 @@ export function marketQuestion(m: Market, now: number): string {
 /** "$37,120 and $50,222": the two prices between which the payout scales. */
 export function fmtRange(m: Market): string {
   const { lower, upper } = fmtBand(m);
-  return `${lower} and ${upper}`;
+  // "26.5% and 66.5% chance" rather than repeating the unit twice
+  return priceOf(m)?.unit === ODDS_UNIT ? `${lower.replace(ODDS_UNIT, '%')} and ${upper}` : `${lower} and ${upper}`;
 }

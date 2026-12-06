@@ -14,29 +14,34 @@
 
 /* cards */
 .mk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--space); }
-.mk-card { position: relative; display: grid; gap: 14px; align-content: start; padding: 16px; }
+.mk-card { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .mk-card:hover { background: var(--s2); }
 .mk-card:focus-within { outline: 1px solid var(--accent-hi); outline-offset: 2px; }
-.mk-card h2 { margin: 0; font: 500 18px/1.25 var(--font-head); }
+/* same title height on every card (3 lines max) so prices, gauges and buttons line up across the row */
+.mk-card h2 { margin: 0; font: 500 18px/1.25 var(--font-head); min-height: 3.75em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .mk-stretch::after { content: ""; position: absolute; inset: 0; }
 .mk-stretch:focus-visible { outline: none; }
 .mk-stretch:focus-visible::after { outline: 1px solid var(--accent-hi); outline-offset: 2px; }
 .mk-card:focus-within { outline: 0; }
 .mk-above { position: relative; z-index: 1; }
 .mk-blurb { margin: 0; font-size: 12px; }
-.mk-idx { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.mk-idx { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-height: 86px; }
 .mk-label { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
 .mk-big { font: 500 28px/1.1 var(--font-num); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .spark { width: 120px; height: 32px; flex: none; }
 .spark.up { color: var(--up); } .spark.down { color: var(--down); }
 .spark-skel { width: 120px; height: 32px; }
 .mk-range { margin: 6px 0 0; font-size: 12px; }
-.mk-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.mk-side { display: grid; gap: 2px; padding: 10px 12px; border: 1px dashed var(--line2); font-size: 11px; color: var(--muted); }
-.mk-side b { font-size: 13px; font-weight: 500; }
+.mk-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; }
+.mk-side { display: grid; align-content: start; gap: 4px; min-height: 92px; padding: 12px; border: 1px solid; font-size: 12px; line-height: 1.35; color: var(--ink); cursor: pointer; transition: background .15s, color .15s, transform .15s; }
+.mk-side b { font-size: 15px; font-weight: 600; }
+.mk-side.up { background: rgba(134, 199, 154, 0.14); border-color: var(--up); }
+.mk-side.down { background: rgba(217, 128, 138, 0.14); border-color: var(--down); }
 .mk-side.up b { color: var(--up); }
 .mk-side.down b { color: var(--down); }
-.mk-side:hover { background: rgba(255, 255, 255, 0.06); color: var(--ink); }
+.mk-side.up:hover, .mk-side.up:focus-visible { background: var(--up); color: #0b1a10; transform: translateY(-1px); }
+.mk-side.down:hover, .mk-side.down:focus-visible { background: var(--down); color: #2a0d12; transform: translateY(-1px); }
+.mk-side:hover b, .mk-side:focus-visible b { color: inherit; }
 @media (max-width: 380px) { .mk-sides { grid-template-columns: 1fr; } }
 
 /* band gauge */
