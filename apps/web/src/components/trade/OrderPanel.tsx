@@ -260,11 +260,11 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
                 <div className="protect-pick" role="group" aria-labelledby="pq-worry">
                   <button type="button" className="l" aria-pressed={side === 'LONG'} onClick={() => setSide('LONG')}>
                     <b>Price rises</b>
-                    <span>Pick Rises if a higher price hurts you (for example you pay for GPU hours).</span>
+                    <span>Pick Rises if a higher price hurts you ({sideExample(market, 'LONG')}).</span>
                   </button>
                   <button type="button" className="s" aria-pressed={side === 'SHORT'} onClick={() => setSide('SHORT')}>
                     <b>Price falls</b>
-                    <span>Pick Falls if a lower price hurts you (for example you hold the asset).</span>
+                    <span>Pick Falls if a lower price hurts you ({sideExample(market, 'SHORT')}).</span>
                   </button>
                 </div>
                 <p className="hint">Also called <Hint term="long">LONG</Hint> and <Hint term="short">SHORT</Hint>.</p>
@@ -356,4 +356,14 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
       </div>
     </aside>
   );
+}
+
+/** One concrete reason to pick a side, matched to what the market tracks. */
+function sideExample(market: Market, side: 'LONG' | 'SHORT'): string {
+  const kind = market.underlying?.kind;
+  if (kind === 'gpu') return side === 'LONG' ? 'for example you rent GPUs' : 'for example you rent GPUs out';
+  if (kind === 'polymarket') return side === 'LONG' ? 'for example you hold NO' : 'for example you hold YES';
+  if (kind === 'usdt-usd') return side === 'LONG' ? 'for example you owe USDT' : 'for example you hold USDT';
+  if (kind === 'ai-cost-blend') return side === 'LONG' ? 'for example you pay for AI compute' : 'for example you sell AI compute';
+  return side === 'LONG' ? 'for example you plan to buy it' : 'for example you hold it';
 }

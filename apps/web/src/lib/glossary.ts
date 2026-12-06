@@ -248,6 +248,10 @@ export function marketBlurb(underlying: { kind: string } | null | undefined): st
     case 'hbar-usd': return 'Pays more if HBAR/USD rises';
     case 'polymarket': return 'Pays more if the Polymarket odds rise';
     case 'ai-cost-blend': return 'Pays more if LLM + GPU costs rise';
-    default: return 'Pays more if the tracked index rises';
+    default: {
+      // Spot kinds look like 'btc-usd', 'eth-usd', 'paxg-usd', 'usdt-usd'.
+      const k = underlying?.kind ?? '';
+      return k.endsWith('-usd') ? `Pays more if ${k.slice(0, -4).toUpperCase()}/USD rises` : 'Pays more if the tracked price rises';
+    }
   }
 }

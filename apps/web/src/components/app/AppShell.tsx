@@ -21,7 +21,12 @@ const NAV = [
 
 /** One cell per listed market: ticker, price (index when a market has none) and its move since open. */
 function Marquee({ markets }: { markets: Market[] | undefined }) {
-  const items = (markets ?? []).filter((m) => indexValue(m) !== null);
+  // One cell per asset, open markets first: settled markets would show stale prices for the same ticker.
+  const seen = new Set<string>();
+  const items = [...(markets ?? [])]
+    .filter((m) => indexValue(m) !== null)
+    .sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || b.expiry - a.expiry)
+    .filter((m) => (seen.has(marketTicker(m)) ? false : (seen.add(marketTicker(m)), true)));
   if (!items.length) return <div className="marquee" aria-hidden="true" />;
   const row = (dup: boolean) => items.map((m) => {
     const ch = priceMove(m) ?? 0;
