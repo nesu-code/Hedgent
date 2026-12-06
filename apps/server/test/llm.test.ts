@@ -341,3 +341,16 @@ test('decision prompt carries market signals only when supplied', async () => {
   assert.match(sent, /62% of the band/);
   assert.match(sent, /Trend over the window: 180 bps/);
 });
+
+test('decision prompt carries the perp line only when supplied, and the schema is unchanged', async () => {
+  const body = { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '{"side":"HOLD","reason":"flat"}' } }] };
+  const plain = fakeFetcher(body);
+  await decideSide(decisionInput, 'm', HEURIST, plain.fetcher);
+  assert.doesNotMatch(JSON.stringify(plain.calls[0].body), /Perp positioning/);
+
+  const withPerp = fakeFetcher(body);
+  const perp = { coin: 'BTC', fundingPerHour: 0.000013, fundingPctPerHour: 0.0013, fundingPctAnnualised: 11.388, openInterestUsd: 2.26e9, markOracleGapPct: 0.01 };
+  const result = await decideSide({ ...decisionInput, perp }, 'm', HEURIST, withPerp.fetcher);
+  assert.match(JSON.stringify(withPerp.calls[0].body), /Perp positioning \(Hyperliquid BTC\): funding \+0\.0013%\/h/);
+  assert.deepEqual(result, { side: 'HOLD', reason: 'flat' });
+});

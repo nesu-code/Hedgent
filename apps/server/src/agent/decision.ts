@@ -12,6 +12,7 @@
 import type { Side } from './policy.js';
 import { requestLlm, type LlmConfig } from '../llm/gateway.js';
 import { isRecord } from '../lib/guards.js';
+import { describePerp, type PerpContext } from './perp-context.js';
 import { describeSignals, type MarketSignals } from './signals.js';
 
 export interface DecisionInput {
@@ -23,6 +24,8 @@ export interface DecisionInput {
   shortQuoteAvailable: boolean;
   /** Optional richer context; when absent the model sees only the index and band. */
   signals?: MarketSignals;
+  /** Optional read-only Hyperliquid perp positioning; one prompt line, advisory only. Absent when unavailable. */
+  perp?: PerpContext;
   /** Exposure-profile guard: the only side the model may answer besides HOLD. */
   allowedSide?: 'LONG' | 'SHORT';
 }
@@ -63,6 +66,7 @@ function promptFor(input: DecisionInput): string {
     `A LONG quote is ${input.longQuoteAvailable ? 'available' : 'unavailable'};`,
     `a SHORT quote is ${input.shortQuoteAvailable ? 'available' : 'unavailable'}.`,
     ...(input.signals ? [describeSignals(input.signals), 'Weigh trend, volatility, time to expiry and quote edge: a quote priced well above fair value is a poor hedge, and HOLD is right when no side is worth its edge.'] : []),
+    ...(input.perp ? [describePerp(input.perp)] : []),
     ...(input.allowedSide ? [
       `This hedge covers a declared exposure: you may answer only ${input.allowedSide} or HOLD. The opposite side is not allowed and will be converted to HOLD.`,
       'You are hedging an exposure that is not fully covered yet, not speculating: do not try to predict price direction and do not refuse because the trend looks favorable.',

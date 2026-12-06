@@ -98,3 +98,79 @@ test('streaming feed reuses a failed source briefly and publishes a rolling medi
   failing = ['api.coinbase.com', 'api.kraken.com']; t += 700; // cached values expired
   await assert.rejects(() => read(), /usable/);
 });
+
+// ---- Hyperliquid (fifth source) ----
+import { LEGACY_SPOT_SOURCES, SPOT_SOURCES, currentSpotSources, parseHyperliquid, spotSourcesFor } from '../src/benchmark/spot-feed.js';
+import { parseManifest } from '../src/benchmark/index.js';
+
+test('hyperliquid parser reads the allMids string for the coin', () => {
+  assert.equal(parseHyperliquid({ BTC: '44015.5', HBAR: '0.048474' }, 'HBAR', B), 0.048474);
+  assert.throws(() => parseHyperliquid({ BTC: '44015.5' }, 'HBAR', B), /no HBAR/);
+  assert.throws(() => parseHyperliquid({ HBAR: 0.05 }, 'HBAR', B), /no HBAR/);
+  assert.throws(() => parseHyperliquid([], 'HBAR', B), /not an object/);
+  assert.throws(() => parseHyperliquid(null, 'HBAR', B), /not an object/);
+  assert.throws(() => parseHyperliquid({ HBAR: 'abc' }, 'HBAR', B), /out of bounds/);
+  assert.throws(() => parseHyperliquid({ HBAR: '49' }, 'HBAR', B), /out of bounds/);
+});
+
+test('only btc, eth, hbar and gold get Hyperliquid; usdt stays on four', () => {
+  for (const k of ['btc-usd', 'eth-usd', 'hbar-usd', 'paxg-usd'] as const) {
+    assert.deepEqual(currentSpotSources(k), SPOT_SOURCES);
+    assert.match(UNDERLYINGS[k].sku, /Hyperliquid/);
+    assert.ok(UNDERLYINGS[k].sku.length <= 128, 'sku fits the manifest limit');
+  }
+  assert.deepEqual(currentSpotSources('usdt-usd'), LEGACY_SPOT_SOURCES);
+  assert.doesNotMatch(UNDERLYINGS['usdt-usd'].sku, /Hyperliquid/);
+  assert.equal(SPOT_SOURCES.length, 5);
+});
+
+/** Fake of all five hosts; the Hyperliquid one is a POST of allMids. */
+function fakeFetch5(failing: string[], hl: unknown = { HBAR: '0.0500' }): typeof fetch {
+  const b = { ...bodies('hbar-usd', HBAR), 'api.hyperliquid.xyz': hl };
+  return (async (url: RequestInfo | URL, init?: RequestInit) => {
+    const host = new URL(String(url)).host;
+    if (host === 'api.hyperliquid.xyz') assert.equal(init?.method, 'POST'), assert.equal(init?.body, '{"type":"allMids"}');
+    if (failing.includes(host)) return new Response('down', { status: 503 });
+    return new Response(JSON.stringify(b[host as keyof typeof b]), { status: 200 });
+  }) as typeof fetch;
+}
+
+test('five sources: 3-of-5 passes, 2-of-5 fails', async () => {
+  const all = await readSpot('hbar-usd', fakeFetch5([]), SPOT_SOURCES);
+  assert.equal(all.quotes.length, 5);
+  assert.equal(all.priceMicros, '49600'); // median of 49200, 49400, 49600, 49800, 50000
+  const three = await readSpot('hbar-usd', fakeFetch5(['api.binance.com', 'api.kraken.com']), SPOT_SOURCES);
+  assert.equal(three.quotes.length, 3);
+  assert.equal(three.priceMicros, '49800'); // 49200, 49800, 50000
+  await assert.rejects(
+    () => readSpot('hbar-usd', fakeFetch5(['api.binance.com', 'api.kraken.com', 'api.hyperliquid.xyz']), SPOT_SOURCES),
+    /only 2 of 5 HBAR\/USD/,
+  );
+  const missing = await readSpot('hbar-usd', fakeFetch5([], { BTC: '1' }), SPOT_SOURCES);
+  assert.equal(missing.quotes.length, 4);
+  assert.match(missing.failures[0], /hyperliquid: no HBAR/);
+});
+
+test('a frozen four-source manifest keeps exactly four sources and never calls Hyperliquid', async () => {
+  const oldSku = 'HBAR/USD spot per HBAR: 5-min rolling median of Coinbase, Kraken, Binance, CoinGecko';
+  assert.deepEqual(spotSourcesFor('hbar-usd', oldSku), LEGACY_SPOT_SOURCES);
+  assert.deepEqual(spotSourcesFor('hbar-usd', UNDERLYINGS['hbar-usd'].sku), SPOT_SOURCES);
+  assert.deepEqual(spotSourcesFor('usdt-usd', `${oldSku}, Hyperliquid`), LEGACY_SPOT_SOURCES);
+  const hosts: string[] = [];
+  const spy = ((url: RequestInfo | URL, init?: RequestInit) => {
+    hosts.push(new URL(String(url)).host);
+    return fakeFetch5([])(url, init);
+  }) as typeof fetch;
+  const r = await readSpot('hbar-usd', spy, spotSourcesFor('hbar-usd', oldSku));
+  assert.equal(r.quotes.length, 4);
+  assert.equal(r.priceMicros, '49500');
+  assert.ok(!hosts.includes('api.hyperliquid.xyz'));
+  // an old manifest still parses and hashes unchanged: no new keys were added to the schema
+  const m = parseManifest({
+    v: 3, underlying: 'hbar-usd', seriesId: 'old-hbar', mode: 'live', modelSku: 'x', llmSource: 'https://x.example', gpuSku: oldSku,
+    gpuSource: 'https://api.coinbase.com/v2/prices/HBAR-USD/spot', inputTokens: 1000, outputTokens: 500,
+    baselineInputRateMicros: '1', baselineOutputRateMicros: '1', baselineGpuHourlyMicros: '49500', expiry: 2_000_000_000,
+    observationWindowSeconds: 3600, maxAgeSeconds: 3600, lowerE6: '75000000', upperE6: '125000000',
+  });
+  assert.deepEqual(spotSourcesFor(m.underlying as 'hbar-usd', m.gpuSku), LEGACY_SPOT_SOURCES);
+});

@@ -14,7 +14,7 @@
  * index 100.
  * - h100: GPU-only index on the live H100 SXM composite (median of four public
  *   provider APIs). The keeper republishes it while the market is open.
- * - btc, eth, hbar, gold: spot USD price, median of four public exchange APIs
+ * - btc, eth, hbar, gold: spot USD price, median of public exchange APIs (Coinbase, Kraken, Binance, CoinGecko, plus Hyperliquid except usdt-peg)
  *   (registry in benchmark/underlyings.ts). hbar is a rough proxy for an agent's
  *   gas exposure; gold is PAXG/USD, tokenized gold, a proxy for the gold price.
  * - polymarket: the live odds (YES price) of one Polymarket market, two sources (Gamma and CLOB) that must
@@ -27,7 +27,7 @@
 import type { Hex } from 'viem';
 import { resolvePublicOrigin } from '../config.js';
 import { readH100 } from '../benchmark/gpu-feed.js';
-import { readSpot } from '../benchmark/spot-feed.js';
+import { currentSpotSources, readSpot } from '../benchmark/spot-feed.js';
 import { lookupPolymarket, readPolymarket } from '../benchmark/polymarket.js';
 import { buildPolymarketSpec, validatePolymarketArgs } from '../market/polymarket-spec.js';
 import { KIND_ALIASES, UNDERLYINGS } from '../benchmark/underlyings.js';
@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     }
   } else if (spotKind) {
     const u = UNDERLYINGS[spotKind];
-    const spot = await readSpot(spotKind);
+    const spot = await readSpot(spotKind, fetch, currentSpotSources(spotKind));
     console.error(`market-create: ${u.label} composite ${spot.priceMicros} ${u.units} from ${spot.quotes.map((q) => q.source).join(', ')}`);
     spec = {
       ...base,

@@ -20,7 +20,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createH100Feed } from '../benchmark/gpu-feed.js';
-import { createSpotFeed } from '../benchmark/spot-feed.js';
+import { createSpotFeed, spotSourcesFor } from '../benchmark/spot-feed.js';
 import { createPolymarketFeed } from '../benchmark/polymarket.js';
 import type { UnderlyingKind } from '../benchmark/underlyings.js';
 import type { BenchmarkManifest, IndexObservation } from '../benchmark/index.js';
@@ -45,7 +45,7 @@ const isLiveFeed = (m: BenchmarkManifest) => isGpuOnly(m) || m.v === 3;
 // One stateful feed per keeper process: failed sources reuse their last good
 // price for 10 minutes and the published value is a 5-minute rolling median.
 const readFeed = createH100Feed();
-const spotFeeds = new Map<UnderlyingKind, ReturnType<typeof createSpotFeed>>();
+const spotFeeds = new Map<string, ReturnType<typeof createSpotFeed>>();
 const polymarketFeeds = new Map<string, ReturnType<typeof createPolymarketFeed>>();
 
 async function liveH100(): Promise<Rates> {
@@ -54,9 +54,12 @@ async function liveH100(): Promise<Rates> {
 }
 
 /** A v3 spot asset rides in the manifest's price leg (gpuHourlyMicros); the LLM leg is unused. */
-async function liveSpot(kind: UnderlyingKind): Promise<Rates> {
-  let read = spotFeeds.get(kind);
-  if (!read) spotFeeds.set(kind, (read = createSpotFeed(kind)));
+async function liveSpot(kind: UnderlyingKind, frozenSku: string): Promise<Rates> {
+  // Sources come from the manifest's frozen label, so an older market keeps exactly its four sources.
+  const sources = spotSourcesFor(kind, frozenSku);
+  const key = `${kind}:${sources.length}`;
+  let read = spotFeeds.get(key);
+  if (!read) spotFeeds.set(key, (read = createSpotFeed(kind, { sources })));
   const spot = await read();
   return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: spot.priceMicros, sourceObservedAt: spot.observedAt, gpuQuotes: spot.quotes };
 }
@@ -73,7 +76,7 @@ async function livePolymarket(m: BenchmarkManifest): Promise<Rates> {
   return { inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: r.priceMicros, sourceObservedAt: r.observedAt, gpuQuotes: r.quotes };
 }
 
-const liveRates = (m: BenchmarkManifest) => (m.v !== 3 ? liveH100() : m.polymarket ? livePolymarket(m) : liveSpot(m.underlying as UnderlyingKind));
+const liveRates = (m: BenchmarkManifest) => (m.v !== 3 ? liveH100() : m.polymarket ? livePolymarket(m) : liveSpot(m.underlying as UnderlyingKind, m.gpuSku));
 
 async function publishRates(db: DatabaseSync, manifest: BenchmarkManifest, rates: Rates, origin: string) {
   const observedAt = nowSeconds();
