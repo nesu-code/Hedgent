@@ -20,9 +20,9 @@ function SideButton({ market, side }: { market: Market; side: ClaimSide }) {
   const times = cost !== null && cost > 0 ? Math.floor((1 / cost) * 10) / 10 : null;
   return (
     <Link className={`mk-side mk-above ${side === 'LONG' ? 'up' : 'down'}`} to={`/app?market=${market.address}&side=${side}`}>
-      <b>{market.underlying?.kind === 'polymarket' ? (side === 'LONG' ? 'Odds go up' : 'Odds go down') : side === 'LONG' ? 'Price goes up' : 'Price goes down'}</b>
-      <span className="num">
-        {cost === null || times === null ? 'Waiting for a price' : `Put in $10, get up to ${usd(Math.floor((10 / cost) * 10) / 10)} (${times}x)`}
+      <b>{side === 'LONG' ? '▲ Up' : '▼ Down'}</b>
+      <span className="num mk-est">
+        {cost === null || times === null ? 'Waiting for a price' : `Est. $10 → up to ${usd(Math.floor((10 / cost) * 10) / 10)} (${times}x)`}
       </span>
     </Link>
   );

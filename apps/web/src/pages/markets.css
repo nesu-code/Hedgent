@@ -33,8 +33,9 @@
 .spark-skel { width: 120px; height: 32px; }
 .mk-range { margin: 6px 0 0; font-size: 12px; }
 .mk-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; }
-.mk-side { display: grid; align-content: start; gap: 4px; min-height: 92px; padding: 12px; border: 1px solid; font-size: 12px; line-height: 1.35; color: var(--ink); cursor: pointer; transition: background .15s, color .15s, transform .15s; }
-.mk-side b { font-size: 15px; font-weight: 600; }
+.mk-side { display: grid; align-content: center; gap: 6px; min-height: 76px; padding: 12px; border: 1px solid; font-size: 12px; line-height: 1.35; color: var(--ink); cursor: pointer; transition: background .15s, color .15s, transform .15s; }
+.mk-side b { font-size: 20px; font-weight: 600; letter-spacing: 0.01em; }
+.mk-est { font-size: 11px; opacity: 0.85; }
 .mk-side.up { background: rgba(134, 199, 154, 0.14); border-color: var(--up); }
 .mk-side.down { background: rgba(217, 128, 138, 0.14); border-color: var(--down); }
 .mk-side.up b { color: var(--up); }
