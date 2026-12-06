@@ -4,6 +4,7 @@ import { Hint } from '../ui/Hint';
 import type { IndexPoint, Market, Trade } from '../../lib/api';
 import { formatMicros, longPayoutUsd } from '../../lib/format';
 import { fmtLevel, priceOf } from '../../lib/price';
+import PriceChart from './PriceChart';
 
 const COLORS = { long: '#86c79a', short: '#d9808a' };
 
@@ -22,7 +23,19 @@ function series(points: Point[]): Point[] {
  * The last fair value is extended to `now` (or settlement) so a sparse index
  * still reads as a line.
  */
-export default function MarketChart({ market, history, trades, now, loading = false }: {
+export default function MarketChart(props: {
+  market: Market;
+  history: IndexPoint[];
+  trades: Trade[];
+  now: number;
+  loading?: boolean;
+}) {
+  const info = priceOf(props.market);
+  // Real price first; claim prices ($0 to $1) only for markets that have no real price (AI cost blend).
+  return info ? <PriceChart {...props} info={info} /> : <ClaimChart {...props} />;
+}
+
+function ClaimChart({ market, history, trades, now, loading = false }: {
   market: Market;
   history: IndexPoint[];
   trades: Trade[];
