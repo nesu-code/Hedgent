@@ -133,7 +133,7 @@ export interface Books {
 
 export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
 
-export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd' | 'sauce-usd' | 'polymarket';
+export type SpotKind = 'hbar-usd' | 'btc-usd' | 'eth-usd' | 'paxg-usd' | 'usdt-usd' | 'usdc-usd' | 'sauce-usd' | 'polymarket';
 
 /** The index translated back to one real price; null/absent for blends and older APIs. */
 export interface PriceInfo {

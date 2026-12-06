@@ -85,6 +85,14 @@ export const UNDERLYINGS = {
     coinbase: 'USDT-USD', kraken: 'USDTUSD', binance: 'USDTUSD', coingecko: 'tether',
     basisRisk: 'Exchange last-trade prices of USDT against USD (Binance via its USDTUSD pair). The index is relative to the price at market open, not to exactly $1: a stablecoin that opens at $0.9987 starts at index 100. It tracks de-pegging, but trades on thin dollar books can print wide spikes; the 5-minute median damps single prints.',
   },
+  'usdc-usd': {
+    label: 'USDC/USD, the Circle stablecoin price in dollars', units: 'micro-usd-per-usdc',
+    paysMoreIf: 'USDC trades higher against the dollar than when the market opened',
+    sku: sku('USDC/USD', 'USDC', false),
+    sourceUrl: 'https://api.kraken.com/0/public/Ticker?pair=USDCUSD', defaultBandPct: 3, minUsd: 0.5, maxUsd: 1.5,
+    coinbase: 'USDC-USD', kraken: 'USDCUSD', binance: 'USDCUSD', coingecko: 'usd-coin',
+    basisRisk: 'Exchange last-trade prices of USDC against USD (Kraken, Binance USDCUSD, CoinGecko). Coinbase quotes USDC at a fixed 1:1 conversion, so it adds no depeg signal: a real depeg must show on the other three for the median to move. The index is relative to the price at market open, not to exactly $1. USDC is about 99% of the stablecoins on Hedera, which is why this market exists.',
+  },
   'paxg-usd': {
     label: 'PAXG/USD, tokenized gold, a proxy for the gold price', units: 'micro-usd-per-paxg',
     paysMoreIf: 'gold (via PAXG/USD) rises',
@@ -113,7 +121,7 @@ export const underlyingSpec = (k: UnderlyingKind): SpotSpec => UNDERLYINGS[k];
 
 /** CLI `--kind` aliases (`--kind btc` selects `btc-usd`). */
 export const KIND_ALIASES: Record<string, UnderlyingKind> = {
-  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd', sauce: 'sauce-usd',
+  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd', 'usdc-peg': 'usdc-usd', sauce: 'sauce-usd',
 };
 
 /**

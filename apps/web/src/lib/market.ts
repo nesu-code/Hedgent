@@ -10,6 +10,7 @@ const SPOT_NAMES: Record<SpotKind, { name: string; ticker: string }> = {
   'eth-usd': { name: 'ETH / USD', ticker: 'ETH' },
   'paxg-usd': { name: 'Gold (PAXG / USD)', ticker: 'GOLD' },
   'usdt-usd': { name: 'USDT / USD', ticker: 'USDT' },
+  'usdc-usd': { name: 'USDC / USD', ticker: 'USDC' },
   'sauce-usd': { name: 'SAUCE / USD', ticker: 'SAUCE' },
   polymarket: { name: 'Polymarket odds', ticker: 'ODDS' },
 };

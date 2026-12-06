@@ -62,6 +62,7 @@ function subject(m: Market, side: ClaimSide): string {
   if (kind === 'gpu') return `H100 will cost ${more ? 'MORE' : 'LESS'}`;
   if (kind === 'polymarket') return `the odds on ${m.underlying && 'polymarket' in m.underlying && m.underlying.polymarket ? m.underlying.polymarket.title : 'this Polymarket market'} will ${more ? 'RISE' : 'FALL'}`;
   if (kind === 'usdt-usd') return `USDT will trade ${more ? 'HIGHER' : 'LOWER'}`;
+  if (kind === 'usdc-usd') return `USDC will trade ${more ? 'HIGHER' : 'LOWER'}`;
   if (kind === 'ai-cost-blend' || !kind) return `the AI cost index will end ${more ? 'HIGHER' : 'LOWER'}`;
   return `${marketTicker(m)} will be worth ${more ? 'MORE' : 'LESS'}`;
 }

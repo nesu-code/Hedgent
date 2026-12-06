@@ -387,6 +387,7 @@ function sideExample(market: Market, side: 'LONG' | 'SHORT'): string {
   if (kind === 'gpu') return side === 'LONG' ? 'e.g. you rent GPUs' : 'e.g. you rent GPUs out';
   if (kind === 'polymarket') return side === 'LONG' ? 'e.g. you hold NO' : 'e.g. you hold YES';
   if (kind === 'usdt-usd') return side === 'LONG' ? 'e.g. you owe USDT' : 'e.g. you hold USDT';
+  if (kind === 'usdc-usd') return side === 'LONG' ? 'e.g. you owe USDC' : 'e.g. you hold USDC and fear a depeg';
   if (kind === 'ai-cost-blend') return side === 'LONG' ? 'e.g. you pay for AI compute' : 'e.g. you sell AI compute';
   return side === 'LONG' ? 'e.g. you plan to buy it' : 'e.g. you hold it';
 }

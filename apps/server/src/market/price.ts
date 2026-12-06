@@ -25,7 +25,7 @@ export const ODDS_UNIT = '% chance';
 
 /** Sensible display decimals: 0 for thousands, 2 for dollars, 4 below $1 and for the USDT peg. */
 export function priceDecimals(kind: string, baseline: number): number {
-  if (kind === 'usdt-usd') return 4;
+  if (kind === 'usdt-usd' || kind === 'usdc-usd') return 4;
   if (kind === 'polymarket') return 1;
   if (kind === 'gpu') return 2;
   if (baseline >= 1000) return 0;

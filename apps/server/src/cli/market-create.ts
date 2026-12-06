@@ -2,7 +2,7 @@
  * Operator CLI: create and list a tradable market.
  *
  *   tsx src/cli/market-create.ts --kind h100 [--duration 300] [--band 25] [--pairs 5] [--series <id>] [--settle-window 1200]
- *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|sauce|usdt-peg [--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
+ *   tsx src/cli/market-create.ts --kind btc|eth|gold|hbar|sauce|usdt-peg|usdc-peg [--duration 300] [--band <pct>] [--pairs 5] [--series <id>] [--settle-window 1200]
  *   Tail (long-shot) band: add --band-lower-pct 98 --band-upper-pct 140 (Rises pays from 98% to 140% of the opening price; replaces --band).
  *   Threshold ("above $X at expiry?"): --kind btc --threshold 44000 [--threshold-width-pct 0.5] [--force]; the strike is the baseline
  *   (index 100) and the band is 100 +/- width. A strike more than 15% from spot is refused without --force.
