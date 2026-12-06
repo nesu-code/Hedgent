@@ -3,21 +3,24 @@ import ArtboardGuides from '../components/layout/ArtboardGuides';
 import SiteFooter from '../components/layout/SiteFooter';
 import SiteHeader from '../components/layout/SiteHeader';
 import InfoPanel from '../components/panels/InfoPanel';
-import ArchitectureSection from '../components/sections/ArchitectureSection';
-import ClosingCtaSection from '../components/sections/ClosingCtaSection';
+import AgentStrip from '../components/landing/AgentStrip';
+import FinalCta from '../components/landing/FinalCta';
+import ProofBar from '../components/landing/ProofBar';
+import Steps from '../components/landing/Steps';
+import { useLandingData } from '../components/landing/useLandingData';
 import HeroSection from '../components/sections/HeroSection';
-import PayoffExplorerSection from '../components/sections/PayoffExplorerSection';
-import ProtocolSpecsSection from '../components/sections/ProtocolSpecsSection';
 import VideoShowcase from '../components/sections/VideoShowcase';
 import { isPanelId, type PanelId } from '../data/landingContent';
 import { useGsapChoreography } from '../hooks/useGsapChoreography';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useMobileMenu } from '../hooks/useMobileMenu';
+import '../styles/landing.css';
 
 const MOBILE_QUERY = '(max-width: 619.98px)';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export default function LandingPage() {
+  const data = useLandingData();
   const [manuallyPaused, setManuallyPaused] = useState(false);
   const [activePanel, setActivePanel] = useState<PanelId | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -92,13 +95,13 @@ export default function LandingPage() {
         </div>
 
         <div className="sections">
-          <ArchitectureSection inert={menuOpen} onOpenPanel={handleOpenPanel} />
-
-          <PayoffExplorerSection inert={menuOpen} onOpenPanel={handleOpenPanel} />
-
-          <ProtocolSpecsSection inert={menuOpen} />
-
-          <ClosingCtaSection inert={menuOpen} onOpenPanel={handleOpenPanel} />
+          {/* Compact live sections: short headlines, real data, no paragraphs. */}
+          <div className="lp lp-embed" inert={menuOpen}>
+            <Steps />
+            <AgentStrip runs={data.runs} status={data.runsStatus} />
+            <ProofBar readings={data.readings} fills={data.fills} />
+            <FinalCta />
+          </div>
         </div>
 
         <SiteFooter
