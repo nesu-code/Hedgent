@@ -45,10 +45,19 @@ export function claimPrice(m: Market, side: ClaimSide): number | null {
   return side === 'LONG' ? long : 1 - long;
 }
 
-/** What one claim costs to buy now: fair value plus the maker's spread, capped at $1. Null before the first reading. */
+/** v3 markets charge the taker a protocol fee on top of the quote, as a fraction of the price. */
+export const feeRate = (m: Market): number => (m.feeBps ?? 0) / 10_000;
+
+/** Plain note for wherever a cost is shown, or null when the market charges no fee. */
+export function feeNote(m: Market): string | undefined {
+  const pct = (m.feeBps ?? 0) / 100;
+  return pct > 0 ? `includes a ${pct}% protocol fee` : undefined;
+}
+
+/** What one claim costs to buy now: fair value plus the maker's spread (capped at $1) plus the v3 protocol fee. Null before the first reading. */
 export function askPrice(m: Market, side: ClaimSide): number | null {
   const fair = claimPrice(m, side);
-  return fair === null ? null : Math.min(1, fair * (1 + SPREAD));
+  return fair === null ? null : Math.min(1, fair * (1 + SPREAD)) * (1 + feeRate(m));
 }
 
 export const band = (m: Market) => ({ lower: Number(m.lowerE6) / 1e6, upper: Number(m.upperE6) / 1e6 });

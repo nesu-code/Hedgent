@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import type { ClaimSide, IndexHistory, Market } from '../../lib/api';
 import { useResource } from '../../hooks/useResource';
 import { formatLeft } from '../../lib/format';
-import { askPrice, usd } from '../../lib/market';
+import { askPrice, feeNote, usd } from '../../lib/market';
 import { fmtCurrent, fmtRange, marketQuestion, priceMove, priceOf } from '../../lib/price';
 import BandGauge from './BandGauge';
 import Sparkline from './Sparkline';
@@ -21,7 +21,7 @@ function SideButton({ market, side }: { market: Market; side: ClaimSide }) {
   return (
     <Link className={`mk-side mk-above ${side === 'LONG' ? 'up' : 'down'}`} to={`/app?market=${market.address}&side=${side}`}>
       <b>{side === 'LONG' ? '▲ Up' : '▼ Down'}</b>
-      <span className="num mk-est">
+      <span className="num mk-est" title={feeNote(market)}>
         {cost === null || times === null ? 'Waiting for a price' : `Est. $10 → up to ${usd(Math.floor((10 / cost) * 10) / 10)} (${times}x)`}
       </span>
     </Link>
