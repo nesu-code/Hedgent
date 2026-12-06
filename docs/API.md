@@ -271,6 +271,28 @@ USDC balance and claims across all markets. Before settlement the value is the m
 
 Building your own agent? Start with [`AGENTS.md`](./AGENTS.md).
 
+### Try the agent: `/v1/try/agent`
+Public, JSON, every response `cache-control: no-store`. Off unless the server sets `HEDGENT_TRY_ENABLED=1`
+(then `503 {"error":"try_disabled"}`). It runs the real agent once on Hedera testnet and the caller approves
+the order. Only one run at a time globally; one run per client per 5 minutes (client = `cf-connecting-ip`, else
+the first `x-forwarded-for` IP); `HEDGENT_TRY_DAILY_MAX` runs per UTC day. The client never sends a series,
+job id, address or env value.
+
+- `GET /v1/try/agent` -> `{ "enabled", "busy", "runsToday", "dailyMax", "scenarios": [{ "key": "gpu"|"idr", "label", "seriesId" }] }`
+- `POST /v1/try/agent` body `{ "scenario": "gpu" | "idr" }` -> `202 { "runId", "scenario", "seriesId", "state": "running" }`.
+  Errors: `400 unknown_scenario`, `409 busy`, `429 rate_limited` (with `retryAfterSeconds`), `429 daily_limit`, `503 try_disabled`.
+- `GET /v1/try/agent/:runId` (UUID) -> `{ runId, scenario, seriesId, state, steps, decision, order, fill, error, startedAt }`
+  - `state`: `running | hold | awaiting_approval | approved_filling | filled | denied | failed | expired`
+  - `steps`: ordered `{ key: "data"|"decision"|"anchor"|"guardrail"|"order", label, status: "pending"|"active"|"done"|"failed", url? }`
+  - `decision`: `{ side: "LONG"|"SHORT"|"HOLD", reason, hcsSequence, hcsTopicUrl }` or `null`
+  - `order` (once parked): `{ side, units, totalMicros, expiresAt }`, `expiresAt` an ISO time (the signed quote's `validUntil`) or `null`
+  - `fill` (once filled): `{ txHash, hashscanUrl }`
+- `POST /v1/try/agent/:runId/approve` -> `202` with the run (state `approved_filling`; poll `GET` until `filled` or `failed`).
+  `409 quote_expired` (state becomes `expired`, nothing is lost) or `409 not_awaiting_approval`.
+- `POST /v1/try/agent/:runId/deny` -> `202` with the run (state `denied`); same 409 errors.
+
+Unknown run ids answer `404 run_not_found`; non-UUID ids `400 invalid_run_id`. The last 20 runs are kept in memory.
+
 ### `GET /v1/runway`
 Read-only, no auth. The reference agent's declared exposure profile joined with its hedge runs
 (see `apps/server/src/agent/README.md`, "Exposure profile"). Without a profile file it returns
