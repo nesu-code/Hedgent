@@ -3,6 +3,9 @@ import type { Chip, TimelineEvent } from '../../lib/timeline';
 import { whenText } from '../../lib/timeline';
 
 const PAGE = 5;
+const REASON_CHARS = 48;
+
+const short = (text: string) => (text.length <= REASON_CHARS ? text : `${text.slice(0, REASON_CHARS).replace(/\s+\S*$/, '')}…`);
 
 function ChipView({ chip }: { chip: Chip }) {
   const inner = (
@@ -32,7 +35,7 @@ function EventCard({ event }: { event: TimelineEvent }) {
           <span className={`cs-label cs-label--${event.tone}`}>{event.label}</span>
           <span className="cs-event-market">{event.market}</span>
           {event.reason && (
-            <button type="button" className={`cs-reason${open ? ' is-open' : ''}`} aria-expanded={open} title={open ? undefined : 'Tap to read the full reason'} onClick={() => setOpen((v) => !v)}>{event.reason}</button>
+            <button type="button" className={`cs-reason${open ? ' is-open' : ''}`} aria-expanded={open} title={open ? undefined : 'Tap to read the full reason'} onClick={() => setOpen((v) => !v)}>{open ? event.reason : short(event.reason)}</button>
           )}
         </div>
         <ul className="cs-chips" aria-label="Proof">{event.chips.map((c) => <ChipView key={c.key} chip={c} />)}</ul>

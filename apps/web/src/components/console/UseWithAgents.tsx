@@ -35,7 +35,7 @@ export default function UseWithAgents({ apiBase, marketAddress }: { apiBase: str
       <div role="tabpanel" id={`${uid}-panel-${tab}`} aria-labelledby={`${uid}-tab-${tab}`} className="cs-panel">
         {tab === 0 && (
           <>
-            <p>Add to <code>claude_desktop_config.json</code> or <code>.mcp.json</code>. <ExtA href={MCP_DOC}>MCP guide</ExtA></p>
+            <p>Paste into <code>.mcp.json</code>. <ExtA href={MCP_DOC}>MCP guide</ExtA></p>
             <CodeBlock code={MCP_CONFIG} label="MCP config" />
           </>
         )}

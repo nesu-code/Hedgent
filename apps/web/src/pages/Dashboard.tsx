@@ -123,7 +123,7 @@ export default function Dashboard() {
             </div>
           )}
         </details>
-        <p className="cs-dim cs-foot"><Hint term="testnet">Test network only</Hint>. Not financial advice.</p>
+        <p className="cs-dim cs-foot"><Hint term="testnet">Test network only</Hint>.</p>
       </main>
     </div>
   );
