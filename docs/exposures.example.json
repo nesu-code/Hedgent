@@ -14,5 +14,14 @@
     "hurtsWhen": "down",
     "hedgeRatioPct": 40,
     "kind": "hbar-usd"
+  },
+  {
+    "id": "polymarket-yes",
+    "label": "YES shares on a Polymarket market (hurts if the odds fall)",
+    "valueUsd": 300,
+    "hurtsWhen": "down",
+    "hedgeRatioPct": 50,
+    "kind": "polymarket",
+    "slug": "will-satoshi-move-any-bitcoin-in-2026"
   }
 ]

@@ -16,7 +16,7 @@ import {
   recordActionConfirmed,
 } from '../src/agent/store.js';
 import { initMarketStore, registerMarket } from '../src/market/store.js';
-import { hedgedUnitsOpen, listKindMarkets, registerRunwayRoutes } from '../src/agent/runway.js';
+import { hedgedUnitsOpen, listKindMarkets, openMarketOfKind, registerRunwayRoutes } from '../src/agent/runway.js';
 
 const now = Math.floor(Date.now() / 1000);
 const MARKET = {
@@ -145,4 +145,31 @@ test('exposure link: first write wins, so an approved rerun keeps its cap', () =
   recordExposureRun(db, 'job-1', { exposureId: 'other', side: 'SHORT', targetUnits: 999 });
   assert.deepEqual(readExposureRun(db, 'job-1'), { exposureId: 'hbar-gas', side: 'LONG', targetUnits: 40 });
   assert.equal(readExposureRun(db, 'job-2'), null);
+});
+
+test('a polymarket exposure matches only the market with its slug, not any open polymarket market', () => {
+  const db = openState(':memory:');
+  initBenchmarkStore(db);
+  initHedgeStore(db);
+  initMarketStore(db);
+  const mk = (n: number, slug: string) => {
+    const rec = { ...MARKET, address: `0xC8c0EFF4B450E906165d4d47B76A1d5c097B41A${n}`, seriesId: `pm-${n}`, expiry: now + 3600 * n, settlementDeadline: now + 3600 * n + 1200, lowerE6: '50000000', upperE6: '150000000' };
+    registerMarket(db, rec);
+    const manifest = parseManifest({
+      v: 3, underlying: 'polymarket', seriesId: rec.seriesId, mode: 'live', modelSku: 'unused', llmSource: 'https://example.com/l',
+      gpuSku: 'Polymarket odds', gpuSource: 'https://gamma-api.polymarket.com/markets', inputTokens: 1000, outputTokens: 500,
+      baselineInputRateMicros: '1', baselineOutputRateMicros: '1', baselineGpuHourlyMicros: '400000', expiry: rec.expiry,
+      observationWindowSeconds: 600, maxAgeSeconds: 1800, lowerE6: rec.lowerE6, upperE6: rec.upperE6,
+      polymarket: { slug, tokenId: String(n), outcome: 'Yes', title: slug, endDate: now + 10 ** 7, sources: ['gamma-outcomePrices', 'clob-midpoint'], tolerancePoints: 3, bandPoints: 20, formula: 'f' },
+    });
+    const snap = createSnapshot(manifest, { observedAt: now, sourceObservedAt: now, inputRateMicros: '1', outputRateMicros: '1', gpuHourlyMicros: '400000' }, now);
+    stageSnapshot(db, manifest, snap);
+    attachSnapshotAnchor(db, snap.evidenceHash, { topicId: '0.0.1', sequence: String(n), transactionId: `0.0.1-1-${n}` });
+  };
+  mk(1, 'first-market');
+  mk(2, 'second-market');
+  const markets = listKindMarkets(db, now);
+  assert.deepEqual(markets.map((m) => m.kind).sort(), ['polymarket:first-market', 'polymarket:second-market']);
+  assert.equal(openMarketOfKind(markets, 'polymarket:second-market')?.record.seriesId, 'pm-2');
+  assert.equal(openMarketOfKind(markets, 'polymarket'), null);
 });

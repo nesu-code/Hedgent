@@ -10,19 +10,23 @@ import { topicLink, txLink } from '../chain/explorer.js';
 import { isRecord } from '../lib/guards.js';
 import { listMarkets, type MarketRecord } from '../market/store.js';
 import { marketView, type MarketStatus } from '../market/routes.js';
-import { bandWidthIndexPoints, exposureSide, loadExposures, scenario, targetUnits, type Exposure } from './exposure.js';
+import { bandWidthIndexPoints, exposureKey, exposureSide, loadExposures, scenario, targetUnits, type Exposure } from './exposure.js';
 import { listActions } from './store.js';
 
 export interface KindMarket {
   record: MarketRecord;
   status: MarketStatus;
+  /** The market's `underlying.kind`; `polymarket:<slug>` for Polymarket odds. */
   kind: string | null;
 }
 
 export function listKindMarkets(db: DatabaseSync, now = Math.floor(Date.now() / 1000)): KindMarket[] {
   return listMarkets(db).map((record) => {
     const view = marketView(db, record, now);
-    return { record, status: view.status, kind: view.underlying?.kind ?? null };
+    const u = view.underlying;
+    // A Polymarket market is matched by its slug as well, so an exposure hedges only the market it is on.
+    const kind = u && 'polymarket' in u && u.polymarket ? `${u.kind}:${u.polymarket.slug}` : u?.kind ?? null;
+    return { record, status: view.status, kind };
   });
 }
 
@@ -97,11 +101,12 @@ function lastDecisionOf(runs: RunRow[]) {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function exposureView(db: DatabaseSync, e: Exposure, markets: KindMarket[]) {
-  const open = openMarketOfKind(markets, e.kind);
-  const kindSeries = markets.filter((m) => m.kind === e.kind).map((m) => m.record.seriesId);
+  const key = exposureKey(e);
+  const open = openMarketOfKind(markets, key);
+  const kindSeries = markets.filter((m) => m.kind === key).map((m) => m.record.seriesId);
   const runs = runsOf(db, kindSeries);
   const filled = runs.filter((r) => r.state === 'FILLED' || r.state === 'SUBMITTED');
-  const hedgedUnits = hedgedUnitsOpen(db, e.kind, markets);
+  const hedgedUnits = hedgedUnitsOpen(db, key, markets);
   const spentMicros = filled.reduce((sum, r) => sum + BigInt(r.total_micros ?? 0), 0n);
 
   const confirmed = listActions(db, runs.map((r) => `redeem:${r.job_id}`)).filter((a) => a.kind === 'redeem' && a.state === 'CONFIRMED');
@@ -124,6 +129,7 @@ function exposureView(db: DatabaseSync, e: Exposure, markets: KindMarket[]) {
     hurtsWhen: e.hurtsWhen,
     hedgeRatioPct: e.hedgeRatioPct,
     kind: e.kind,
+    ...(e.slug ? { slug: e.slug } : {}),
     side: exposureSide(e),
     market: open && { address: open.record.address, seriesId: open.record.seriesId, status: open.status },
     targetUnits: target,

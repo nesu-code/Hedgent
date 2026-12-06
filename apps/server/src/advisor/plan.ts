@@ -10,7 +10,7 @@ import { latestAnchoredSnapshot } from '../benchmark/store.js';
 import { isRecord } from '../lib/guards.js';
 import { marketView } from '../market/routes.js';
 import { askMicros, fairMicros, MICROS_PER_UNIT } from '../market/pricing.js';
-import { bandWidthIndexPoints, exposureSide, parseExposures, scenario, targetUnits, type Exposure, type Scenario } from '../agent/exposure.js';
+import { bandWidthIndexPoints, exposureKey, exposureSide, parseExposures, scenario, targetUnits, type Exposure, type Scenario } from '../agent/exposure.js';
 import { listKindMarkets, openMarketOfKind } from '../agent/runway.js';
 
 export const ADVISOR_MAX_EXPOSURES = 5;
@@ -50,7 +50,7 @@ export function parseAdviceRequest(raw: unknown): Exposure[] {
 
 /** Stable identity of a validated request: field order is fixed, so equal inputs hash equally. */
 export function requestHash(exposures: Exposure[]): string {
-  const canonical = exposures.map((e) => [e.id, e.label, e.valueUsd, e.hurtsWhen, e.hedgeRatioPct, e.kind]);
+  const canonical = exposures.map((e) => [e.id, e.label, e.valueUsd, e.hurtsWhen, e.hedgeRatioPct, e.kind, ...(e.slug ? [e.slug] : [])]);
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
@@ -78,7 +78,7 @@ export function buildPlan(db: DatabaseSync, exposures: Exposure[], spreadBps: bi
   const markets = listKindMarkets(db, now);
   return exposures.map((e) => {
     const side = exposureSide(e);
-    const open = openMarketOfKind(markets, e.kind);
+    const open = openMarketOfKind(markets, exposureKey(e));
     const index = open ? latestAnchoredSnapshot(db, open.record.seriesId) : null;
     const base = { exposureId: e.id, side, scenario: null as Scenario | null };
     const none = (coverage: string): AdviceItem => {

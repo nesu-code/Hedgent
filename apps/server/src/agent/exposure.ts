@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { resolveExposuresPath } from '../config.js';
 import { isRecord } from '../lib/guards.js';
+import { isPolymarketSlug } from '../benchmark/polymarket.js';
 import { longPayoutMicros, MICROS_PER_UNIT } from '../market/pricing.js';
 
 export interface Exposure {
@@ -25,11 +26,16 @@ export interface Exposure {
   hedgeRatioPct: number;
   /** A market's `underlying.kind` as served by /v1/markets. */
   kind: string;
+  /**
+   * Only for kind `polymarket`: the Polymarket market slug the exposure is on. Many Polymarket markets can
+   * be open at once, so the slug (not the kind alone) says which one hedges this position.
+   */
+  slug?: string;
 }
 
 export type ExposureSide = 'LONG' | 'SHORT';
 
-const KEYS = ['id', 'label', 'valueUsd', 'hurtsWhen', 'hedgeRatioPct', 'kind'];
+const KEYS = ['id', 'label', 'valueUsd', 'hurtsWhen', 'hedgeRatioPct', 'kind', 'slug'];
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const KIND_RE = /^[a-z0-9-]{1,32}$/;
 
@@ -57,12 +63,20 @@ export function parseExposures(raw: unknown): Exposure[] {
       if (typeof valueUsd !== 'number' || !Number.isFinite(valueUsd) || valueUsd <= 0) throw new Error('valueUsd must be a finite number > 0');
       if (typeof hedgeRatioPct !== 'number' || !Number.isFinite(hedgeRatioPct) || hedgeRatioPct < 1 || hedgeRatioPct > 100) throw new Error('hedgeRatioPct must be 1..100');
       if (hurtsWhen !== 'up' && hurtsWhen !== 'down') throw new Error('hurtsWhen must be "up" or "down"');
-      return { id, label: text(item.label, 'label', 120), valueUsd, hurtsWhen, hedgeRatioPct, kind };
+      if (kind === 'polymarket') {
+        if (!isPolymarketSlug(item.slug)) throw new Error('kind polymarket needs "slug", the Polymarket market slug');
+      } else if ('slug' in item) {
+        throw new Error('slug is only for kind polymarket');
+      }
+      return { id, label: text(item.label, 'label', 120), valueUsd, hurtsWhen, hedgeRatioPct, kind, ...(kind === 'polymarket' ? { slug: item.slug as string } : {}) };
     } catch (err) {
       throw new Error(`exposures[${i}]: ${err instanceof Error ? err.message : 'invalid'}`);
     }
   });
 }
+
+/** What a market of this exposure is matched on: its kind, plus the slug for Polymarket odds. */
+export const exposureKey = (e: Pick<Exposure, 'kind' | 'slug'>): string => (e.slug ? `${e.kind}:${e.slug}` : e.kind);
 
 /** null = not configured (no file). An unreadable or invalid file throws. */
 export function loadExposures(env: NodeJS.ProcessEnv = process.env): Exposure[] | null {

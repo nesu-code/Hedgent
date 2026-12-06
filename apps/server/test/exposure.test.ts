@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bandWidthIndexPoints, exposureSide, loadExposures, parseExposures, remainingUnits, scenario, targetUnits } from '../src/agent/exposure.js';
+import { bandWidthIndexPoints, exposureKey, exposureSide, loadExposures, parseExposures, remainingUnits, scenario, targetUnits } from '../src/agent/exposure.js';
 
 const good = { id: 'gpu-bill', label: 'GPU bill', valueUsd: 1000, hurtsWhen: 'up', hedgeRatioPct: 50, kind: 'gpu' };
 
@@ -75,4 +75,16 @@ test('scenario: payout is clamped at the band edge, null without hedged units', 
   const s = scenario({ valueUsd: 1000, hurtsWhen: 'up' }, nearTop, 100);
   assert.equal(s?.hedgePayoutUsd, 10);
   assert.equal(scenario({ valueUsd: 1000, hurtsWhen: 'up' }, band, 0), null);
+});
+
+test('polymarket exposures need a slug; other kinds refuse one; the match key includes the slug', () => {
+  const pm = { id: 'pm-yes', label: 'YES on a Polymarket market', valueUsd: 300, hurtsWhen: 'down', hedgeRatioPct: 50, kind: 'polymarket', slug: 'will-satoshi-move-any-bitcoin-in-2026' };
+  assert.deepEqual(parseExposures([pm]), [pm]);
+  assert.equal(exposureSide(pm as never), 'SHORT');
+  assert.equal(exposureKey(pm as never), 'polymarket:will-satoshi-move-any-bitcoin-in-2026');
+  assert.equal(exposureKey(good as never), 'gpu');
+  const { slug: _slug, ...noSlug } = pm;
+  assert.throws(() => parseExposures([noSlug]), /needs "slug"/);
+  assert.throws(() => parseExposures([{ ...pm, slug: 'Bad Slug' }]), /needs "slug"/);
+  assert.throws(() => parseExposures([{ ...good, slug: 'x' }]), /slug is only for kind polymarket/);
 });
