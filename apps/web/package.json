@@ -9,7 +9,8 @@
     "sync-skill": "node scripts/sync-skill.mjs",
     "prebuild": "node scripts/sync-skill.mjs",
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "snapshot": "node scripts/snapshot-demo.mjs"
   },
   "dependencies": {
     "@fontsource/geist": "^5.2.0",
