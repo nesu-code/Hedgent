@@ -8,7 +8,8 @@ import type { Market } from './api';
  * answers with something that is not JSON, serve the recorded file from /demo/ and turn on `demoMode`.
  * Only reads are ever served from a snapshot; anything that sends data rejects with code `demo_mode`.
  */
-export const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
+// Read through a cast so the server's typecheck (which imports some web helpers) does not need Vite's types.
+export const API_BASE = (((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE) ?? '').replace(/\/$/, '');
 export const apiUrl = (path: string): string => `${API_BASE}${path}`;
 
 const LIVE_TIMEOUT_MS = 4000;
