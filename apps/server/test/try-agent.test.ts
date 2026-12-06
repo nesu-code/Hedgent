@@ -119,7 +119,7 @@ test('child env is an allowlist with run caps, no maker or publisher keys', () =
   assert.equal(env.MAKER_PRIVATE_KEY, undefined);
   assert.equal(env.RELAYER_PRIVATE_KEY, undefined);
   assert.equal(env.HEDGE_SERIES, 'h100-7d');
-  assert.equal(env.HEDGE_APPROVAL_ABOVE_MICROS, '100000');
+  assert.equal(env.HEDGE_APPROVAL_ABOVE_MICROS, '2000000');
   assert.equal(env.HEDGE_MAX_ORDER_MICROS, '1500000');
   assert.equal(env.HEDGE_BUDGET_MICROS, '5000000');
   assert.equal(clientKey((n) => ({ 'x-forwarded-for': '1.1.1.1, 2.2.2.2' } as Record<string, string>)[n]), '1.1.1.1');

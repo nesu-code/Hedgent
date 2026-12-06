@@ -198,6 +198,7 @@ Set `QUOTE_TTL_SECONDS` high enough (for example 300) for a person to approve in
 | `HEDGENT_TRY_GPU_SERIES` / `HEDGENT_TRY_IDR_SERIES` | series ids for the `gpu` and `idr` scenarios (defaults `h100-7d`, `usd-idr-7d`) |
 | `HEDGENT_TRY_DAILY_MAX` | runs per UTC day, default 12 |
 | `HEDGENT_TRY_MAX_CONCURRENT` | runs at the same time, default 3 |
+| `HEDGENT_TRY_APPROVAL_ABOVE_MICROS` | orders above this wait for a human (default 2000000, above the order cap, so the agent acts on its own; set 100000 to make every visitor the approver) |
 | `HEDGENT_TRY_MAX_ORDER_MICROS` / `HEDGENT_TRY_BUDGET_MICROS` | per-run order and budget caps (defaults 1500000 / 5000000) |
 | `HEDGENT_TRY_EXPOSURES_FILE` | exposure profile for runs (default `data/exposures.json`) |
 

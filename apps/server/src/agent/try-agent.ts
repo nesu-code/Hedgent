@@ -68,6 +68,8 @@ export interface TryConfig {
   maxConcurrent: number;
   scenarios: { key: 'gpu' | 'idr'; label: string; seriesId: string }[];
   maxOrderMicros: string;
+  /** Orders above this wait for a human; the default sits above the order cap, so the demo agent acts on its own. */
+  approvalAboveMicros: string;
   budgetMicros: string;
   exposuresFile: string;
   runTimeoutMs: number;
@@ -89,6 +91,7 @@ export function resolveTryConfig(env: NodeJS.ProcessEnv): TryConfig {
       { key: 'gpu', label: 'GPU compute costs', seriesId: slug(env.HEDGENT_TRY_GPU_SERIES, 'h100-7d') },
       { key: 'idr', label: 'USD/IDR exchange rate', seriesId: slug(env.HEDGENT_TRY_IDR_SERIES, 'usd-idr-7d') },
     ],
+    approvalAboveMicros: posIntString(env.HEDGENT_TRY_APPROVAL_ABOVE_MICROS, '2000000'),
     maxOrderMicros: posIntString(env.HEDGENT_TRY_MAX_ORDER_MICROS, '1500000'),
     budgetMicros: posIntString(env.HEDGENT_TRY_BUDGET_MICROS, '5000000'),
     exposuresFile: resolveExposuresPath({ HEDGENT_EXPOSURES_FILE: env.HEDGENT_TRY_EXPOSURES_FILE } as NodeJS.ProcessEnv),
@@ -117,7 +120,7 @@ export function buildChildEnv(env: NodeJS.ProcessEnv, cfg: TryConfig, seriesId: 
   return {
     ...out,
     HEDGE_SERIES: seriesId,
-    HEDGE_APPROVAL_ABOVE_MICROS: '100000',
+    HEDGE_APPROVAL_ABOVE_MICROS: cfg.approvalAboveMicros,
     HEDGE_MAX_ORDER_MICROS: cfg.maxOrderMicros,
     HEDGE_BUDGET_MICROS: cfg.budgetMicros,
     HEDGENT_EXPOSURES_FILE: cfg.exposuresFile,
