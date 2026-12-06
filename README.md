@@ -75,7 +75,7 @@ Agent interface for MCP clients (Claude Desktop, Claude Code, Cursor): [`docs/MC
 | Decision audit trail on HCS | Yes, live: HOLD and fill decisions are anchored before any order |
 | Multiple agents | Hedger, house maker and a separate maker agent (live on v2); the speculator is implemented, not run live |
 | Pays for its own data via x402 | Yes, live: the hedger buys the index snapshot ($0.01) and pays inference. The buyer is our own account |
-| On-chain agent identity | HCS-14-style registration (`agent:register`, `GET /v1/agents`), implemented and not run on testnet; format not verified against the standard, see [`docs/AGENT_IDENTITY.md`](docs/AGENT_IDENTITY.md). No ERC-8004 |
+| On-chain agent identity | HCS-14-style registration, live: the hedger and the maker are anchored on the decision topic ([#467](https://hashscan.io/testnet/topic/0.0.11748945) and #468, `GET /v1/agents`). The format is not verified against the standard, see [`docs/AGENT_IDENTITY.md`](docs/AGENT_IDENTITY.md). No ERC-8004 |
 
 **Most Profitable Agent.** The data route and the Advisor are live and the ledger at `GET /v1/books` records every
 sale, but so far the only payer was our own hedger account (a self-test, listed under `builderOwned`). Revenue
@@ -142,7 +142,7 @@ do not: Chainlink CRE settlement, Kuru order books for secondary trading, and pa
   providers, so a hedge has basis risk. HBAR/USD only roughly proxies gas exposure, and PAXG/USD is a token
   that proxies the gold price.
 - **Coverage stops at the band.** A claim pays between the lower and upper price of its market and not beyond.
-- **Not yet run on testnet:** human approval, the speculator loop, `agent:register`, and settlement of the
+- **Not yet run on testnet:** human approval, the speculator loop, and settlement of the
   Polymarket, HBAR and H100 markets (they expire days from now; BTC v2 settlement is proven).
 - **Simulation markets use synthetic rates** and are labeled so.
 - **Databases created before the approval guardrail** need to be recreated to use it (the run-state `CHECK`

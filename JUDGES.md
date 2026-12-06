@@ -14,6 +14,7 @@ before anything is sent. Everything below ran on **Hedera testnet with test toke
 | The agent paid $0.01 over x402 for the price data | [`0.0.7162784-1796512792-945889797`](https://hashscan.io/testnet/transaction/0.0.7162784-1796512792-945889797) |
 | A different wallet bought from a second, independent maker (contract v2) | [`0x24ca…0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05) |
 | The keeper settled a v2 market after expiry | [`0x07c8…8d38`](https://hashscan.io/testnet/transaction/0x07c84eea88cdf4d9f1155c28dfde36716d182e0cc5172fca9e9470099ea38d78) |
+| The hedger and the maker are registered as agents (HCS-14-style, format unverified) | topic messages #467 and #468: `curl -s https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11748945/messages/467` |
 | A full lifecycle (deploy, quote, mint, fill, settle, redeem, vault ends at 0) | [README, Evidence](README.md#evidence-on-hedera-testnet) |
 
 Read the last three anchored decisions yourself (public mirror node, no key):
@@ -56,7 +57,7 @@ Tests: `pnpm --filter @hedgent/server test` (262 pass) and `forge test` in `cont
   (`GET /v1/books` separates our own purchases from outside ones).
 - **Weak points we know:** one publisher settles markets (a quorum is the next step); contract v2 is unaudited;
   our first v2 market was never settled because of a keeper bug (fixed), so its collateral is locked.
-- **Not run on testnet yet:** human approval above the cap, the speculator loop, agent registration.
+- **Not run on testnet yet:** human approval above the cap and the speculator loop.
 - **Related work:** PIRY and Agate (Monad Metropolis) use the same capped-claim design on the H100 price; see
   [Related work](README.md#related-work).
 
