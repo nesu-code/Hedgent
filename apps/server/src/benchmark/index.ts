@@ -55,6 +55,12 @@ export interface BenchmarkManifest {
   underlying?: ManifestUnderlying;
   /** Present exactly when `underlying` is 'polymarket': the one market this series is frozen to. */
   polymarket?: PolymarketBlock;
+  /**
+   * Present only on a binary-style "price above the strike at expiry" market (v3 spot kinds). The strike is the
+   * baseline, so index 100 is the strike and the band is a narrow window around it. Omitted (not false) on every
+   * other market so existing manifest hashes do not change.
+   */
+  threshold?: { strikeMicros: string };
 }
 
 /** Spot underlyings supported by v3 manifests (registry in underlyings.ts), each priced in micro USD per unit. */
@@ -175,8 +181,10 @@ export function parseManifest(value: unknown): BenchmarkManifest {
   if (!isRecord(value)) throw new TypeError('manifest must be an object');
   if (value.v !== 1 && value.v !== 2 && value.v !== 3) throw new TypeError('manifest v must be 1, 2 or 3');
   const polymarket = value.v === 3 && value.underlying === POLYMARKET_KIND;
+  const hasThreshold = 'threshold' in value;
+  if (hasThreshold && (value.v !== 3 || polymarket)) throw new TypeError('threshold is only valid on a v3 spot-asset manifest');
   expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent']
-    : value.v === 3 ? [...MANIFEST_KEYS, 'underlying', ...(polymarket ? ['polymarket'] : [])] : MANIFEST_KEYS);
+    : value.v === 3 ? [...MANIFEST_KEYS, 'underlying', ...(polymarket ? ['polymarket'] : []), ...(hasThreshold ? ['threshold'] : [])] : MANIFEST_KEYS);
   if (value.v === 3 && !polymarket && !isUnderlyingKind(value.underlying)) {
     throw new TypeError(`underlying must be one of ${[...UNDERLYING_KINDS, POLYMARKET_KIND].join(', ')}`);
   }
@@ -195,6 +203,8 @@ export function parseManifest(value: unknown): BenchmarkManifest {
   const lowerE6 = intString(value.lowerE6, 'lowerE6', false);
   const upperE6 = intString(value.upperE6, 'upperE6', true);
   if (!(BigInt(upperE6) > BigInt(lowerE6))) throw new TypeError('upperE6 must exceed lowerE6');
+  const baselineGpuHourlyMicros = intString(value.baselineGpuHourlyMicros, 'baselineGpuHourlyMicros', true);
+  const threshold = hasThreshold ? parseThreshold(value.threshold, baselineGpuHourlyMicros, lowerE6, upperE6) : undefined;
   return {
     v: value.v,
     seriesId: value.seriesId,
@@ -207,7 +217,7 @@ export function parseManifest(value: unknown): BenchmarkManifest {
     outputTokens: 500,
     baselineInputRateMicros: intString(value.baselineInputRateMicros, 'baselineInputRateMicros', true),
     baselineOutputRateMicros: intString(value.baselineOutputRateMicros, 'baselineOutputRateMicros', true),
-    baselineGpuHourlyMicros: intString(value.baselineGpuHourlyMicros, 'baselineGpuHourlyMicros', true),
+    baselineGpuHourlyMicros,
     expiry,
     observationWindowSeconds: windowSeconds(value.observationWindowSeconds, 'observationWindowSeconds'),
     maxAgeSeconds: windowSeconds(value.maxAgeSeconds, 'maxAgeSeconds'),
@@ -216,7 +226,18 @@ export function parseManifest(value: unknown): BenchmarkManifest {
     ...(value.v === 2 ? { llmPercent: value.llmPercent as number } : {}),
     ...(value.v === 3 ? { underlying: value.underlying as ManifestUnderlying } : {}),
     ...(polymarket ? { polymarket: parsePolymarketBlock(value.polymarket) } : {}),
+    ...(threshold ? { threshold } : {}),
   };
+}
+
+/** The strike must be the baseline (index 100) and sit strictly inside the band, or the market is not a threshold market. */
+function parseThreshold(value: unknown, baseline: string, lowerE6: string, upperE6: string): { strikeMicros: string } {
+  if (!isRecord(value)) throw new TypeError('threshold must be an object');
+  expectKeys(value, ['strikeMicros']);
+  const strikeMicros = intString(value.strikeMicros, 'threshold.strikeMicros', true);
+  if (strikeMicros !== baseline) throw new TypeError('threshold.strikeMicros must equal baselineGpuHourlyMicros (index 100 is the strike)');
+  if (!(BigInt(lowerE6) < 100_000_000n && 100_000_000n < BigInt(upperE6))) throw new TypeError('a threshold band must straddle index 100');
+  return { strikeMicros };
 }
 
 const POLYMARKET_KEYS = ['slug', 'tokenId', 'outcome', 'title', 'endDate', 'sources', 'tolerancePoints', 'bandPoints', 'formula'] as const;

@@ -65,6 +65,8 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
         paysMoreIf: manifest.polymarket ? POLYMARKET_SPEC.paysMoreIf : UNDERLYINGS[manifest.underlying as UnderlyingKind].paysMoreIf,
         basisRisk: manifest.polymarket ? POLYMARKET_SPEC.basisRisk : UNDERLYINGS[manifest.underlying as UnderlyingKind].basisRisk,
         ...(manifest.polymarket ? { polymarket: manifest.polymarket } : {}),
+        // Binary-style market: index 100 is the strike, so the UI asks "above $X?" and says Yes/No.
+        ...(manifest.threshold ? { threshold: { strikeMicros: manifest.threshold.strikeMicros } } : {}),
         price: priceInfo(manifest.underlying!, underlyingLabel(manifest), manifest.baselineGpuHourlyMicros, latest?.indexE6 ?? null, m.lowerE6, m.upperE6),
       }
       : {

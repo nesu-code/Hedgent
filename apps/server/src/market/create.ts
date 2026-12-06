@@ -51,6 +51,8 @@ export interface CreateMarketInput {
   underlying?: ManifestUnderlying;
   /** Required when `underlying` is 'polymarket': the market the series is frozen to. */
   polymarket?: PolymarketBlock;
+  /** Binary-style market: the strike (micro-USD) becomes the manifest baseline instead of the opening reading. */
+  threshold?: { strikeMicros: string };
   settleWindowSeconds?: number;
   /** HTS creation is priced in HBAR; unused value is refunded to the publisher. */
   provisionHbar?: string;
@@ -109,7 +111,7 @@ export async function createMarket(
   ]);
 
   const manifest = parseManifest({
-    ...(input.underlying ? { v: 3, underlying: input.underlying, ...(input.polymarket ? { polymarket: input.polymarket } : {}) }
+    ...(input.underlying ? { v: 3, underlying: input.underlying, ...(input.polymarket ? { polymarket: input.polymarket } : {}), ...(input.threshold ? { threshold: input.threshold } : {}) }
       : input.llmPercent === undefined ? { v: 1 } : { v: 2, llmPercent: input.llmPercent }),
     seriesId: input.seriesId,
     ...input.labels,
@@ -117,7 +119,8 @@ export async function createMarket(
     outputTokens: 500,
     baselineInputRateMicros: input.reading.inputRateMicros,
     baselineOutputRateMicros: input.reading.outputRateMicros,
-    baselineGpuHourlyMicros: input.reading.gpuHourlyMicros,
+    // A threshold market is priced against its strike; every other market against the opening reading.
+    baselineGpuHourlyMicros: input.threshold?.strikeMicros ?? input.reading.gpuHourlyMicros,
     expiry,
     // Long markets get up to an hour to observe after expiry; the manifest caps both windows at a day.
     observationWindowSeconds: Math.min(settleWindow >= 7200 ? 3600 : 600, settleWindow),
