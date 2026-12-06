@@ -17,8 +17,10 @@ import { listMarkets, readMarket, type MarketRecord } from './store.js';
 export type MarketStatus = 'open' | 'settling' | 'settled' | 'unsettled';
 
 function settledPayouts(db: DatabaseSync, seriesId: string): { longMicros: string; shortMicros: string } | null {
-  const action = readAction(db, `settle:${seriesId}`);
-  if (action?.state !== 'CONFIRMED' || !action.resultJson) return null;
+  // A v3 market voided after a missed deadline pays the even split; its action lives under `void:`.
+  const action = [readAction(db, `settle:${seriesId}`), readAction(db, `void:${seriesId}`)]
+    .find((a) => a?.state === 'CONFIRMED' && a.resultJson);
+  if (!action?.resultJson) return null;
   const result: unknown = JSON.parse(action.resultJson);
   if (!isRecord(result) || typeof result.longMicros !== 'string' || typeof result.shortMicros !== 'string') return null;
   return { longMicros: result.longMicros, shortMicros: result.shortMicros };
@@ -51,6 +53,7 @@ export function marketView(db: DatabaseSync, m: MarketRecord, now = Math.floor(D
       short: fairMicros('SHORT', BigInt(latest.indexE6), lower, upper).toString(),
     },
     payouts,
+    voided: readAction(db, `void:${m.seriesId}`)?.state === 'CONFIRMED',
     // What the index measures, so traders know what they are pricing.
     underlying: manifest && (manifest.v === 3
       ? {

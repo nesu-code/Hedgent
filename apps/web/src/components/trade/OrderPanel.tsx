@@ -6,7 +6,7 @@ import { useNow } from '../../hooks/useClock';
 import { requestQuote, type ClaimSide, type Market, type Positions, type QuoteResponse } from '../../lib/api';
 import { ERC20_ABI, FAUCETS, MARKET_ABI, MARKET_ABI_V2, accountUrl, txUrl, USDC } from '../../lib/chain';
 import { shortId } from '../../lib/format';
-import { band, claimPrice, fmtMultiple, isLongShot, isThreshold, SPREAD, usd } from '../../lib/market';
+import { askPrice, band, claimPrice, feeNote, fmtMultiple, isLongShot, isThreshold, SPREAD, usd } from '../../lib/market';
 import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
 import { bandWidth, DEFAULT_EXPOSURE, MAX_QUOTE_UNITS, MIN_EXPOSURE, protectSize, payoutRows, winSize } from '../../lib/protect';
 import { chipFor, sideLabels, sideSubject } from '../../lib/sides';
@@ -22,11 +22,14 @@ const PRESETS = [1, 5, 10];
 const EXPOSURE_PRESETS = [10, 50, 100];
 const WIN_PRESETS = [10, 50, 100, 500];
 
-function Row({ label, value, tone }: { label: ReactNode; value: string; tone?: string }) {
+/** Total a quote costs the taker: the price plus the v3 protocol fee when the server reports one. */
+const allIn = (res: { totalMicros: string; totalWithFeeMicros?: string }) => BigInt(res.totalWithFeeMicros ?? res.totalMicros);
+
+function Row({ label, value, tone, title }: { label: ReactNode; value: string; tone?: string; title?: string }) {
   return (
     <div>
       <span>{label}</span>
-      <span className={tone}>{value}</span>
+      <span className={tone} title={title}>{value}</span>
     </div>
   );
 }
@@ -70,8 +73,9 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
 
   const client = wallet.walletClient;
   const ready = !!client && !wallet.wrongChain;
-  const fair = claimPrice(market, side) ?? 0;
-  const estPrice = Math.min(1, fair * (1 + SPREAD));
+  // The all-in price per claim: spread plus, on v3 markets, the taker protocol fee.
+  const estPrice = askPrice(market, side) ?? 0;
+  const feeTip = feeNote(market);
   const cost = estPrice * units;
   const balance = usdcMicros ? Number(usdcMicros) / 1e6 : 0;
   const { lower, upper } = band(market);
@@ -88,7 +92,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
   const quoteKey = `${market.address}:${side}:${claims}:${wallet.account ?? ''}`;
   const live = quote && quote.key === quoteKey && Number(quote.res.quote.validUntil) > now ? quote : null;
   const quoteExpired = !!quote && quote.key === quoteKey && !live;
-  const protectCost = live ? Number(live.res.totalMicros) / 1e6 : estPrice * claims;
+  const protectCost = live ? Number(allIn(live.res)) / 1e6 : estPrice * claims;
   const step: 'quote' | 'approve' | 'fill' = !live ? 'quote' : !live.allowed ? 'approve' : 'fill';
   const rows = payoutRows(market, side, claims);
 
@@ -111,7 +115,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
       await tx.run('Get quote', () => Promise.reject(err));
       return;
     }
-    if (!(await ensureAllowance(USDC, BigInt(quote.totalMicros), 'Approve USDC'))) return;
+    if (!(await ensureAllowance(USDC, allIn(quote), 'Approve USDC'))) return;
     await fillQuote(quote, units);
   }
 
@@ -119,7 +123,8 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
   async function fillQuote(res: QuoteResponse, n: number) {
     if (!client) return;
     const q = res.quote;
-    const total = BigInt(res.totalMicros);
+    // v3 adds the taker fee on top of the quote; the fill cap and the approval cover price plus fee.
+    const total = allIn(res);
     // The tuple is exactly what the maker signed. A book quote can be larger than the order, so fill the
     // size asked for, never the quote's maxUnits (the total was priced for n claims).
     const terms = {
@@ -127,8 +132,8 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
       validUntil: BigInt(q.validUntil), nonce: BigInt(q.nonce), taker: q.taker,
     };
     const label = `Buy ${n} ${chipFor(market, side)} @ ${usd(Number(q.unitPriceMicros) / 1e6, 3)}`;
-    if (market.version === 2) {
-      // v2: the fill pays and takes claims from the quote's own maker, so it must be named.
+    if ((market.version ?? 1) >= 2) {
+      // v2/v3: the fill pays and takes claims from the quote's own maker, so it must be named.
       if (!q.maker) { await tx.run('Get quote', () => Promise.reject(new Error('quote has no maker'))); return; }
       const maker = q.maker;
       await finish(label, () => client.writeContract({
@@ -149,7 +154,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
     try {
       const res = await requestQuote({ market: market.address, side, units: claims, taker: wallet.account });
       const allowance = await publicClient.readContract({ address: USDC, abi: ERC20_ABI, functionName: 'allowance', args: [wallet.account, market.address] });
-      setQuote({ key: quoteKey, res, allowed: allowance >= BigInt(res.totalMicros) });
+      setQuote({ key: quoteKey, res, allowed: allowance >= allIn(res) });
     } catch (err) {
       await tx.run('Get quote', () => Promise.reject(err));
     } finally {
@@ -159,7 +164,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
 
   async function approveUsdc() {
     if (!live) return;
-    if (await ensureAllowance(USDC, BigInt(live.res.totalMicros), 'Approve USDC')) setQuote({ ...live, allowed: true });
+    if (await ensureAllowance(USDC, allIn(live.res), 'Approve USDC')) setQuote({ ...live, allowed: true });
   }
 
   async function confirmPurchase() {
@@ -244,15 +249,15 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
               <p className="hint">{payoutSentence(market, side)}<InfoTip term={side === 'LONG' ? 'long' : 'short'} /></p>
               {unitsInput}
               <div className="levels">
-                <div className="lvl floor"><span><Hint term="maxLoss">Max loss</Hint></span><b className="num">{usd(cost)}</b><em>paid up front</em></div>
+                <div className="lvl floor"><span><Hint term="maxLoss">Max loss</Hint></span><b className="num" title={feeTip}>{usd(cost)}</b><em>paid up front</em></div>
                 <div className="lvl cap"><span><Hint term="maxPayout">Max payout</Hint></span><b className="num">{usd(units)}</b><em>{what} {side === 'LONG' ? `≥ ${fmtLevel(market, upper)}` : `≤ ${fmtLevel(market, lower)}`}</em></div>
               </div>
               <div className="t-payoff"><BandPayoff market={market} side={side} price={estPrice} /></div>
               <p className="hint">Payout per claim at <Hint term="expiry">expiry</Hint>, by final <Hint term={price ? 'price' : 'index'}>{what}</Hint>. Orange dashed line: the latest reading. Dot: <Hint term="breakEven">break-even</Hint>.</p>
               <div className="rows">
                 <Row label={<Hint term="quote">Est. price / claim</Hint>} value={usd(estPrice, 3)} />
-                <Row label={<Hint term="spread">Fee included</Hint>} value={`~${SPREAD * 100}% of the price`} />
-                <Row label="You pay" value={usd(cost)} />
+                <Row label={<Hint term="spread">Fee included</Hint>} value={`~${SPREAD * 100}% of the price${market.feeBps ? ` + ${market.feeBps / 100}% protocol fee` : ''}`} title={feeTip} />
+                <Row label="You pay" value={usd(cost)} title={feeTip} />
                 <Row label={<Hint term="maxProfit">Max profit</Hint>} value={usd(units - cost)} tone={side === 'LONG' ? 'up' : 'down'} />
                 <Row label={<Hint term="breakEven">Break-even {what}</Hint>} value={breakEvenLevel(market, side, estPrice)} />
                 <Row label={<Hint term="leverage">Leverage · Liquidation</Hint>} value="None · Never" />
@@ -297,7 +302,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                     You pay {usd(protectCost)}. If {sideSubject(market)} ends {side === 'LONG' ? 'above' : 'below'} {fmtLevel(market, side === 'LONG' ? upper : lower)} you get {usd(claims)}.
                   </p>
                   <div className="protect-stats">
-                    <div><span><Hint term="spread">You pay</Hint></span><b className="num">{usd(protectCost)}</b></div>
+                    <div><span><Hint term="spread">You pay</Hint></span><b className="num" title={feeTip}>{usd(protectCost)}</b></div>
                     <div><span>Best case you get</span><b className="num up">{usd(claims)}</b><em className="num">{fmtMultiple(claims / protectCost)}</em>{isLongShot(protectCost / claims) && <span className="chip mk-longshot">Long shot</span>}</div>
                     <div><span>Worst case you lose</span><b className="num down">{usd(protectCost)}</b></div>
                   </div>
@@ -314,7 +319,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                       ))}
                     </tbody>
                   </table>
-                  {market.version === 2 && live?.res.quote.maker && (
+                  {(market.version ?? 1) >= 2 && live?.res.quote.maker && (
                     <p className="hint">Quoted by <a className="link num" href={accountUrl(live.res.quote.maker)} target="_blank" rel="noreferrer">{shortId(live.res.quote.maker)}</a> (market maker).</p>
                   )}
                 </details>

@@ -49,8 +49,10 @@ const res = await fetch(`${API}/v1/quotes`, {
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ market: market.address, side, units, taker: account.address }),
 });
-const { quote, totalMicros } = (await res.json()) as { quote: { maxUnits: string; unitPriceMicros: string; validUntil: number; nonce: string; taker?: Address; maker?: Address; signature: Hex }; totalMicros: string };
+const { quote, totalMicros: quotedMicros, totalWithFeeMicros } = (await res.json()) as { quote: { maxUnits: string; unitPriceMicros: string; validUntil: number; nonce: string; taker?: Address; maker?: Address; signature: Hex }; totalMicros: string; totalWithFeeMicros?: string };
 if (!res.ok) throw new Error(`quote rejected: ${JSON.stringify(quote)}`);
+// v3 markets charge the taker a fee on top of the quote: approve and cap the all-in total.
+const totalMicros = totalWithFeeMicros ?? quotedMicros;
 console.log(`quote ${units} ${side} @ ${quote.unitPriceMicros} micro-USDC, total ${totalMicros}`);
 
 await send('approve USDC', { address: USDC, abi: ABI, functionName: 'approve', args: [market.address, BigInt(totalMicros)], account, chain: hederaTestnet });

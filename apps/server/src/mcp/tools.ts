@@ -203,7 +203,8 @@ export async function quote(ctx: ToolContext, input: { market?: unknown; side?: 
   const raw = await request(ctx, '/v1/quotes', { method: 'POST', body: { market, side: input.side, units, taker } });
   if (!isRaw(raw)) return raw;
   if (raw.status !== 200 || !isRecord(raw.body)) return upstreamError(raw);
-  const total = micros(raw.body.totalMicros);
+  // v3 markets add a taker fee on top of the quoted price: the cost shown is the all-in total.
+  const total = micros(raw.body.totalWithFeeMicros ?? raw.body.totalMicros);
   return {
     ok: true,
     data: {

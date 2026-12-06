@@ -149,8 +149,15 @@ export interface PriceInfo {
 
 export interface Market {
   address: `0x${string}`;
-  /** HedgentMarket contract version; 2 = any account may quote. Absent on older servers means 1. */
-  version?: 1 | 2;
+  /** HedgentMarket contract version; 2 = any account may quote, 3 adds a publisher quorum, void and a taker fee. Absent on older servers means 1. */
+  version?: 1 | 2 | 3;
+  /** v3 only: taker fee in basis points, paid on top of the quoted price. */
+  feeBps?: number;
+  /** v3 only: settlement needs `threshold` of these publisher signatures; anyone may relay them. */
+  threshold?: number;
+  publishers?: string[];
+  /** v3 only: settled by voidMarket() after a missed deadline (every claim pays $0.50). */
+  voided?: boolean;
   seriesId: string;
   longToken: `0x${string}`;
   shortToken: `0x${string}`;
@@ -256,7 +263,11 @@ export interface QuoteResponse {
   maker?: string;
   fairMicros: string | null;
   spreadBps: string | null;
+  /** Price paid to the maker. On v3 markets the taker also pays `feeMicros`, so the all-in cost is `totalWithFeeMicros`. */
   totalMicros: string;
+  feeBps?: number;
+  feeMicros?: string;
+  totalWithFeeMicros?: string;
   indexE6: string | null;
 }
 

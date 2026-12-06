@@ -59,7 +59,7 @@ async function requestQuote(market: Address, side: 'LONG' | 'SHORT', units: numb
     body: JSON.stringify({ market, side, units, taker: account.address }),
   });
   if (!res.ok) return null;
-  return (await res.json()) as { quote: Quote; totalMicros: string };
+  return (await res.json()) as { quote: Quote; totalMicros: string; totalWithFeeMicros?: string };
 }
 async function send(req: Parameters<typeof wallet.writeContract>[0]) {
   const receipt = await chain.waitForTransactionReceipt({ hash: await wallet.writeContract(req) });
@@ -86,7 +86,8 @@ async function step(m: Market) {
 
   const q = await requestQuote(m.address, d.side, d.units);
   if (!q) return log({ market: m.seriesId, error: 'quote_rejected' });
-  const total = BigInt(q.totalMicros);
+  // v3 markets charge the taker a fee on top of the quote; cap, approve and spend the all-in total.
+  const total = BigInt(q.totalWithFeeMicros ?? q.totalMicros);
   if (Number(total) > Math.min(cfg.maxOrderMicros, cfg.budgetMicros - spentMicros)) return log({ market: m.seriesId, error: 'quote_over_cap', totalMicros: q.totalMicros });
   await send({ address: USDC, abi: ABI, functionName: 'approve', args: [m.address, total], account, chain: hederaTestnet });
   // The tuple is exactly what the maker signed: taker may be 0x0 (open book quote) and v2 adds the maker.

@@ -15,6 +15,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import {
   HEDGENT_MARKET_ABI,
   HEDGENT_MARKET_V2_ABI,
+  hasOrderBook,
   parseMarketAddress,
   parseQuotes,
   publicClient,
@@ -75,14 +76,14 @@ async function main(): Promise<void> {
   if (validUntil <= chainTime) fail('validUntil must be in the future');
   if (validUntil >= Number(config.expiry)) fail('validUntil must precede market expiry');
 
-  const nonceUsed = version === 2
+  const nonceUsed = hasOrderBook(version)
     ? await client.readContract({ address: market, abi: HEDGENT_MARKET_V2_ABI, functionName: 'makerNonces', args: [account.address, nonce] })
     : await client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'makerNonces', args: [nonce] });
   if (nonceUsed) fail('nonce already consumed or cancelled on-chain');
 
   // Round-trip through the shared strict parser before printing.
   const candidate = [
-    await signQuote(keyRaw as Hex, market, { side: sideRaw, maxUnits, unitPriceMicros, validUntil, nonce, taker: takerRaw as Address, ...(version === 2 ? { maker: account.address } : {}) }, version),
+    await signQuote(keyRaw as Hex, market, { side: sideRaw, maxUnits, unitPriceMicros, validUntil, nonce, taker: takerRaw as Address, ...(hasOrderBook(version) ? { maker: account.address } : {}) }, version),
   ];
   parseQuotes(candidate, version);
   console.log(JSON.stringify(candidate, null, 2));

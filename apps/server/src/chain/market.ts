@@ -75,7 +75,51 @@ export const HEDGENT_MARKET_V2_ABI = parseAbi([
   'event Redeemed(address indexed account, uint8 side, uint256 units, uint256 payoutMicros)',
 ]);
 
-export type MarketVersion = 1 | 2;
+/** HedgentMarketV3: V2's order book plus an M-of-N publisher quorum with permissionless relaying,
+ * `voidMarket()` after a missed deadline, and a taker fee on fills. There is no `publisher()`;
+ * the quote and observation EIP-712 domain version is "3". */
+export const HEDGENT_MARKET_V3_ABI = parseAbi([
+  'function collateral() view returns (address)',
+  'function expiry() view returns (uint64)',
+  'function settlementDeadline() view returns (uint64)',
+  'function lowerE6() view returns (uint256)',
+  'function upperE6() view returns (uint256)',
+  'function claimsInitialized() view returns (bool)',
+  'function longToken() view returns (address)',
+  'function shortToken() view returns (address)',
+  'function makerNonces(address maker, uint256 nonce) view returns (bool)',
+  'function settled() view returns (bool)',
+  'function voided() view returns (bool)',
+  'function threshold() view returns (uint8)',
+  'function feeBps() view returns (uint16)',
+  'function feeRecipient() view returns (address)',
+  'function publishers() view returns (address[])',
+  'function isPublisher(address) view returns (bool)',
+  'function mintPair(uint256 units)',
+  'function cancelQuote(uint256 nonce)',
+  'function hashQuote((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker) q) view returns (bytes32)',
+  'function hashObservation(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash) view returns (bytes32)',
+  'function fill((uint8 side,uint256 maxUnits,uint256 unitPriceMicros,uint64 validUntil,uint256 nonce,address taker,address maker) q, bytes makerSig, uint256 units, uint256 maxTotalMicros)',
+  'function settle(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash, bytes[] signatures)',
+  'function voidMarket()',
+  'function redeem(uint8 side, uint256 units)',
+  'function payouts() view returns (uint256 longPayoutMicros, uint256 shortPayoutMicros)',
+  'event TradeFilled(address indexed taker, address indexed maker, uint256 indexed nonce, uint8 side, uint256 units, uint256 totalMicros, uint256 feeMicros)',
+  'event Settled(uint256 indexE6, uint64 observedAt, bytes32 evidenceHash, uint256 longMicros, uint256 shortMicros)',
+  'event Voided(uint256 longMicros, uint256 shortMicros)',
+  'event Redeemed(address indexed account, uint8 side, uint256 units, uint256 payoutMicros)',
+]);
+
+export type MarketVersion = 1 | 2 | 3;
+/** v2 and v3 share the permissionless order book (quotes name their maker). */
+export const hasOrderBook = (version: MarketVersion | undefined): boolean => version === 2 || version === 3;
+
+export const FEE_BPS_DENOMINATOR = 10_000n;
+/** Fee on a fill, exactly as the contract computes it: ceil(totalMicros * feeBps / 10000). */
+export function feeMicrosFor(totalMicros: bigint, feeBps: number | bigint): bigint {
+  const bps = BigInt(feeBps);
+  return (totalMicros * bps + FEE_BPS_DENOMINATOR - 1n) / FEE_BPS_DENOMINATOR;
+}
 export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 
 export const ERC20_ABI = parseAbi([
@@ -116,6 +160,13 @@ export interface OnchainMarketConfig {
   longToken: Address;
   shortToken: Address;
   settled: boolean;
+  /** v3 only: the quorum, fee and fee recipient frozen in the constructor. */
+  publishers?: Address[];
+  threshold?: number;
+  feeBps?: number;
+  feeRecipient?: Address;
+  /** v3 only: whether `voidMarket()` ran. */
+  voided?: boolean;
   /** Contract version. v2 has no single maker: `maker` is the zero address and each quote names its own. */
   version: MarketVersion;
 }
@@ -129,10 +180,12 @@ export async function readMarketConfig(
   const [collateral, maker, publisher, expiry, settlementDeadline, lowerE6, upperE6, claimsInitialized, settled] =
     await Promise.all([
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'collateral' }),
-      version === 2
+      hasOrderBook(version)
         ? Promise.resolve(ZERO_ADDRESS)
         : client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'maker' }),
-      client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'publisher' }),
+      version === 3
+        ? Promise.resolve(ZERO_ADDRESS)
+        : client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'publisher' }),
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'expiry' }),
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'settlementDeadline' }),
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'lowerE6' }),
@@ -148,7 +201,17 @@ export async function readMarketConfig(
       client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'shortToken' }),
     ]);
   }
+  let quorum: Pick<OnchainMarketConfig, 'publishers' | 'threshold' | 'feeBps' | 'feeRecipient' | 'voided'> = {};
+  if (version === 3) {
+    const read = <N extends 'publishers' | 'threshold' | 'feeBps' | 'feeRecipient' | 'voided'>(functionName: N) =>
+      client.readContract({ address: market, abi: HEDGENT_MARKET_V3_ABI, functionName });
+    const [publishers, threshold, feeBps, feeRecipient, voided] = await Promise.all([
+      read('publishers'), read('threshold'), read('feeBps'), read('feeRecipient'), read('voided'),
+    ]);
+    quorum = { publishers: [...publishers], threshold: Number(threshold), feeBps: Number(feeBps), feeRecipient, voided };
+  }
   return {
+    ...quorum,
     collateral,
     maker,
     publisher,
@@ -184,12 +247,17 @@ export function assertMarketMatchesManifest(
 
 const PRIVATE_KEY_RE = /^0x[0-9a-f]{64}$/;
 
-export function parsePrivateKey(env: NodeJS.ProcessEnv, key: 'HEDGER_PRIVATE_KEY' | 'PUBLISHER_PRIVATE_KEY'): Hex {
+export function parsePrivateKey(env: NodeJS.ProcessEnv, key: 'HEDGER_PRIVATE_KEY' | 'PUBLISHER_PRIVATE_KEY' | 'RELAYER_PRIVATE_KEY'): Hex {
   const value = env[key] ?? '';
   if (!PRIVATE_KEY_RE.test(value.toLowerCase()) || value !== value.toLowerCase()) {
     throw new Error(`${key} must be a raw lowercase 0x-prefixed 32-byte hex key`);
   }
   return value as Hex;
+}
+
+/** Gas-only account for v3 relaying: RELAYER_PRIVATE_KEY when set, otherwise PUBLISHER_PRIVATE_KEY. It carries no authority. */
+export function parseRelayerKey(env: NodeJS.ProcessEnv): Hex {
+  return parsePrivateKey(env, env.RELAYER_PRIVATE_KEY?.trim() ? 'RELAYER_PRIVATE_KEY' : 'PUBLISHER_PRIVATE_KEY');
 }
 
 /** Verify the mirror-node account detail evm_address matches the signer's
@@ -240,7 +308,8 @@ const QUOTE_KEYS = ['side', 'maxUnits', 'unitPriceMicros', 'validUntil', 'nonce'
 const QUOTE_KEYS_V2 = ['side', 'maxUnits', 'unitPriceMicros', 'validUntil', 'nonce', 'taker', 'maker', 'signature'] as const;
 
 export function parseQuotes(value: unknown, version: MarketVersion = 1): SignedQuote[] {
-  const allowed: readonly string[] = version === 2 ? QUOTE_KEYS_V2 : QUOTE_KEYS;
+  const book = hasOrderBook(version);
+  const allowed: readonly string[] = book ? QUOTE_KEYS_V2 : QUOTE_KEYS;
   if (!Array.isArray(value)) throw new TypeError('quotes file must be a JSON array');
   if (value.length < 1 || value.length > 2) throw new TypeError('exactly 1 or 2 quotes required');
   const quotes = value.map((entry, index): SignedQuote => {
@@ -265,7 +334,7 @@ export function parseQuotes(value: unknown, version: MarketVersion = 1): SignedQ
     if (typeof entry.taker !== 'string' || !EVM_ADDRESS_RE.test(entry.taker)) {
       throw new TypeError(`quote ${index} taker must be an EVM address`);
     }
-    if (version === 2 && (typeof entry.maker !== 'string' || !EVM_ADDRESS_RE.test(entry.maker))) {
+    if (book && (typeof entry.maker !== 'string' || !EVM_ADDRESS_RE.test(entry.maker))) {
       throw new TypeError(`quote ${index} maker must be an EVM address`);
     }
     if (typeof entry.signature !== 'string' || !SIGNATURE_RE.test(entry.signature)) {
@@ -278,13 +347,13 @@ export function parseQuotes(value: unknown, version: MarketVersion = 1): SignedQ
       validUntil: entry.validUntil,
       nonce,
       taker: entry.taker as Address,
-      ...(version === 2 ? { maker: entry.maker as Address } : {}),
+      ...(book ? { maker: entry.maker as Address } : {}),
       signature: entry.signature as Hex,
     };
   });
   const sides = new Set(quotes.map((q) => q.side));
   // v2 nonces are per maker: two makers may legitimately use the same number.
-  const nonces = new Set(quotes.map((q) => (version === 2 ? `${q.maker!.toLowerCase()}:${q.nonce}` : q.nonce.toString())));
+  const nonces = new Set(quotes.map((q) => (book ? `${q.maker!.toLowerCase()}:${q.nonce}` : q.nonce.toString())));
   if (sides.size !== quotes.length) throw new TypeError('quote sides must be distinct');
   if (nonces.size !== quotes.length) throw new TypeError('quote nonces must be distinct');
   return quotes;
@@ -309,12 +378,19 @@ export function quoteTuple(quote: SignedQuote, version: MarketVersion) {
     taker: quote.taker,
   };
   if (version === 1) return base;
-  if (!quote.maker) throw new Error('v2 quote requires a maker');
+  if (!quote.maker) throw new Error('v2/v3 quote requires a maker');
   return { ...base, maker: quote.maker };
 }
 
 /** Calldata for `fill` on the right contract version. */
 export function encodeFill(version: MarketVersion, quote: SignedQuote, units: bigint, maxTotalMicros: bigint): Hex {
+  if (version === 3) {
+    return encodeFunctionData({
+      abi: HEDGENT_MARKET_V3_ABI,
+      functionName: 'fill',
+      args: [quoteTuple(quote, 3) as QuoteTupleV2, quote.signature, units, maxTotalMicros],
+    });
+  }
   if (version === 2) {
     return encodeFunctionData({
       abi: HEDGENT_MARKET_V2_ABI,
@@ -343,7 +419,7 @@ export async function verifyQuote(
 ): Promise<VerifiedQuote> {
   if (config.settled) throw new Error('market already settled');
   if (now >= Number(config.expiry)) throw new Error('market expired');
-  const v2 = config.version === 2;
+  const v2 = hasOrderBook(config.version);
   const wildcard = v2 && quote.taker.toLowerCase() === ZERO_ADDRESS;
   if (!wildcard && quote.taker.toLowerCase() !== hedger.toLowerCase()) {
     throw new Error(`quote taker is not the configured hedger`);
@@ -354,7 +430,14 @@ export async function verifyQuote(
   if (!maker || maker.toLowerCase() === ZERO_ADDRESS) throw new Error('quote maker missing');
   if (maker.toLowerCase() === hedger.toLowerCase()) throw new Error('quote maker is the taker');
 
-  const digest = v2
+  const digest = config.version === 3
+    ? await client.readContract({
+        address: market,
+        abi: HEDGENT_MARKET_V3_ABI,
+        functionName: 'hashQuote',
+        args: [quoteTuple(quote, 3) as QuoteTupleV2],
+      })
+    : v2
     ? await client.readContract({
         address: market,
         abi: HEDGENT_MARKET_V2_ABI,
@@ -373,7 +456,7 @@ export async function verifyQuote(
   }
 
   const nonceUsed = v2
-    ? await client.readContract({ address: market, abi: HEDGENT_MARKET_V2_ABI, functionName: 'makerNonces', args: [maker, quote.nonce] })
+    ? await client.readContract({ address: market, abi: config.version === 3 ? HEDGENT_MARKET_V3_ABI : HEDGENT_MARKET_V2_ABI, functionName: 'makerNonces', args: [maker, quote.nonce] })
     : await client.readContract({ address: market, abi: HEDGENT_MARKET_ABI, functionName: 'makerNonces', args: [quote.nonce] });
   if (nonceUsed) throw new Error('quote nonce already consumed or cancelled');
 

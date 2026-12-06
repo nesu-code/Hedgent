@@ -3,7 +3,7 @@
  * caller's own address. The caller fills it from their wallet; the server
  * never holds a participant key and never submits the fill.
  *
- * On a v2 market the best price wins across the house quote and the order book
+ * On a v2/v3 market the best price wins across the house quote and the order book
  * (market/book.ts); the response names the quote's own `maker`, and the fill
  * pays that maker. v1 markets only ever have the house quote.
  *
@@ -20,6 +20,7 @@ import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
 import { askMicros, fairMicros, type ClaimSide } from './pricing.js';
 import { signQuote, type SignedQuoteJson } from './quote.js';
 import { bestBookQuote, toSignedQuoteJson, type NonceReader } from './book.js';
+import { feeMicrosFor, hasOrderBook } from '../chain/market.js';
 import { readMarket } from './store.js';
 
 export interface QuoteConfig {
@@ -117,7 +118,7 @@ export function registerQuoteRoutes(
     if (!config || !makerAddress) {
       // The house is off. A v2 market can still be served from the book; anything else is disabled.
       const known = typeof req === 'string' ? null : readMarket(db, req.market);
-      if (!known || known.version !== 2 || !readNonceUsed) return c.json({ error: 'quotes_disabled' }, 503);
+      if (!known || !hasOrderBook(known.version) || !readNonceUsed) return c.json({ error: 'quotes_disabled' }, 503);
     }
     if (typeof req === 'string') return c.json({ error: 'invalid_request', detail: req }, 400);
 
@@ -126,7 +127,12 @@ export function registerQuoteRoutes(
 
     const market = readMarket(db, req.market);
     if (!market) return c.json({ error: 'market_not_found' }, 404);
-    const v2 = market.version === 2;
+    const v2 = hasOrderBook(market.version);
+    // v3 only: the taker pays this on top of the quoted price (ceil(total * feeBps / 10000)); zero elsewhere.
+    const feeFor = (total: bigint) => (market.feeBps ? feeMicrosFor(total, market.feeBps) : 0n);
+    const feeFields = (total: bigint) => market.version === 3
+      ? { feeBps: market.feeBps ?? 0, feeMicros: feeFor(total).toString(), totalWithFeeMicros: (total + feeFor(total)).toString() }
+      : {};
 
     // The house quote (v1: the only quote). On a v2 market a house failure only matters if the book has nothing.
     const house = async (): Promise<HouseQuote | QuoteOutcome> => {
@@ -149,7 +155,7 @@ export function registerQuoteRoutes(
       const quote = await signQuote(config.makerKey, market.address as Address, {
         side: req.side, maxUnits: req.units, unitPriceMicros, validUntil, nonce, taker: req.taker,
         ...(v2 ? { maker: makerAddress as Address } : {}),
-      }, v2 ? 2 : 1);
+      }, market.version ?? 1);
 
       db.prepare(
         `INSERT INTO quotes (nonce, market, side, units, unit_price_micros, fair_micros, taker, valid_until, created_at)
@@ -166,6 +172,7 @@ export function registerQuoteRoutes(
       fairMicros: h.fair.toString(),
       spreadBps: config!.spreadBps.toString(),
       totalMicros: (req.units * h.unitPriceMicros).toString(),
+      ...feeFields(req.units * h.unitPriceMicros),
       indexE6: h.index.indexE6,
       evidenceHash: h.index.evidenceHash,
     });
@@ -201,6 +208,7 @@ export function registerQuoteRoutes(
       fairMicros: fair === null ? null : fair.toString(),
       spreadBps: null,
       totalMicros: (req.units * best.unitPriceMicros).toString(),
+      ...feeFields(req.units * best.unitPriceMicros),
       indexE6: index?.indexE6 ?? null,
       evidenceHash: index?.evidenceHash ?? null,
       ...(houseOk ? { houseUnitPriceMicros: houseOk.unitPriceMicros.toString() } : {}),

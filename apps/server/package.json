@@ -18,6 +18,7 @@
     "sim:e2e": "tsx src/sim/e2e.ts",
     "market:create": "tsx src/cli/market-create.ts",
     "keeper": "tsx src/cli/keeper.ts",
+    "relay": "tsx src/cli/relay.ts",
     "agent": "tsx src/cli/agent.ts",
     "agent:speculator": "tsx src/examples/agent-speculator.ts",
     "agent:maker": "tsx src/examples/agent-maker.ts",

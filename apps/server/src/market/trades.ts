@@ -6,7 +6,7 @@
 import type { Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { decodeEventLog, type Hex } from 'viem';
-import { HEDGENT_MARKET_ABI } from '../chain/market.js';
+import { HEDGENT_MARKET_ABI, HEDGENT_MARKET_V3_ABI } from '../chain/market.js';
 import { MIRROR_API, txLink } from '../chain/explorer.js';
 import { EVM_ADDRESS_RE, isRecord } from '../lib/guards.js';
 import { readMarket } from './store.js';
@@ -18,7 +18,10 @@ export interface Trade {
   side: 'LONG' | 'SHORT';
   units: string;
   unitPriceMicros: string;
+  /** Price paid to the maker (excludes the v3 taker fee). */
   totalMicros: string;
+  /** v3 only: fee the taker paid on top, to the fee recipient. */
+  feeMicros?: string;
   taker: string;
   maker: string;
   txHash: string;
@@ -36,8 +39,20 @@ export async function readTrades(market: string, fetcher: typeof fetch = fetch):
     for (const log of body.logs) {
       if (!isRecord(log) || !Array.isArray(log.topics) || typeof log.data !== 'string') continue;
       try {
-        const event = decodeEventLog({ abi: HEDGENT_MARKET_ABI, topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex });
-        if (event.eventName !== 'TradeFilled') continue;
+        const topics = log.topics as [Hex, ...Hex[]];
+        const data = log.data as Hex;
+        // v3's TradeFilled has an extra feeMicros field (its own topic); v1/v2 share the original.
+        let feeMicros: bigint | undefined;
+        let event;
+        try {
+          const v3 = decodeEventLog({ abi: HEDGENT_MARKET_V3_ABI, topics, data });
+          if (v3.eventName !== 'TradeFilled') continue;
+          feeMicros = v3.args.feeMicros;
+          event = v3;
+        } catch {
+          event = decodeEventLog({ abi: HEDGENT_MARKET_ABI, topics, data });
+          if (event.eventName !== 'TradeFilled') continue;
+        }
         const { side, units, totalMicros, taker, maker } = event.args;
         trades.push({
           timestamp: Math.floor(Number(log.timestamp)),
@@ -45,6 +60,7 @@ export async function readTrades(market: string, fetcher: typeof fetch = fetch):
           units: units.toString(),
           unitPriceMicros: (totalMicros / units).toString(),
           totalMicros: totalMicros.toString(),
+          ...(feeMicros !== undefined ? { feeMicros: feeMicros.toString() } : {}),
           taker,
           maker,
           txHash: String(log.transaction_hash),

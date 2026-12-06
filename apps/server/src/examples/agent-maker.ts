@@ -133,7 +133,7 @@ async function postQuote(m: Market, side: Side, units: bigint, price: bigint, fa
   const validUntil = Math.min(now + cfg.ttlSeconds, m.expiry - 60);
   const message = { side: side === 'LONG' ? 0 : 1, maxUnits: units, unitPriceMicros: price, validUntil: BigInt(validUntil), nonce, taker: ZERO, maker: account.address };
   const signature = await account.signTypedData({
-    domain: { name: 'HedgentMarket', version: '2', chainId: 296, verifyingContract: m.address },
+    domain: { name: 'HedgentMarket', version: String(m.version), chainId: 296, verifyingContract: m.address },
     types: QUOTE_TYPES,
     primaryType: 'Quote',
     message,
@@ -164,7 +164,7 @@ async function redeemSettled(m: Market) {
 async function step(m: Market) {
   const now = Math.floor(Date.now() / 1000);
   if (m.status === 'settled') return redeemSettled(m);
-  if (m.status !== 'open' || m.version !== 2 || !m.fairMicros || m.expiry - now < cfg.minSecondsLeft) return;
+  if (m.status !== 'open' || (m.version !== 2 && m.version !== 3) || !m.fairMicros || m.expiry - now < cfg.minSecondsLeft) return;
 
   await Promise.all([ensureAssociated(USDC), ensureAssociated(m.longToken), ensureAssociated(m.shortToken)]);
   let [long, short] = await Promise.all([balanceOf(m.longToken), balanceOf(m.shortToken)]);
@@ -223,7 +223,7 @@ log({ started: true, address: account.address, api: API, config: { ...cfg, sprea
 for (;;) {
   try {
     const { markets } = await get<{ markets: Market[] }>('/v1/markets');
-    for (const m of markets.filter((x) => x.version === 2 && (x.status === 'open' || x.status === 'settled'))) {
+    for (const m of markets.filter((x) => (x.version === 2 || x.version === 3) && (x.status === 'open' || x.status === 'settled'))) {
       try { await step(m); } catch (e) { log({ market: m.seriesId, error: String(e).slice(0, 200) }); }
     }
   } catch (e) {

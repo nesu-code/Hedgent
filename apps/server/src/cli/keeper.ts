@@ -4,6 +4,9 @@
  *
  *   tsx src/cli/keeper.ts [--once] [--interval 30] [--feed 60]
  *
+ * HedgentMarketV3 markets: after expiry the quorum signs the anchored observation (every publisher key in the env that is in the
+ * market's quorum), the keeper relays `settle` from the relayer account, and after the settlement deadline it calls `voidMarket()`.
+ *
  * Live-feed series (H100 GPU-only, every v3 spot kind: HBAR, BTC, ETH, gold/PAXG, and Polymarket odds): while open, the live composite
  * is re-anchored whenever it changes (checked every --feed seconds, heartbeat every 5 min),
  * and settlement uses a fresh live reading.
@@ -141,17 +144,38 @@ function runMarketCli(args: string[], market: MarketRecord): { ok: boolean; out:
   return { ok: r.status === 0, out: (r.status === 0 ? r.stdout : r.stderr).trim().split('\n').pop() ?? '' };
 }
 
+/** Void an unsettled v3 market after its deadline, reserving and reconciling like every other market action. */
+function voidIfDue(db: DatabaseSync, market: MarketRecord, pendingSettleKey: string | null): void {
+  if (pendingSettleKey) {
+    // A settle that was broadcast may still have landed: resolve it before deciding to void.
+    log(`reconcile ${market.seriesId}`, runMarketCli(['reconcile-action', pendingSettleKey], market).out);
+    return;
+  }
+  const voidKey = `void:${market.seriesId}`;
+  const voided = readAction(db, voidKey);
+  if (voided?.state === 'CONFIRMED') return;
+  if (voided?.state === 'SUBMITTED') {
+    log(`reconcile void ${market.seriesId}`, runMarketCli(['reconcile-action', voidKey], market).out);
+    return;
+  }
+  if (voided) return; // RESERVED or REVERTED: needs an operator.
+  log(`void ${market.seriesId}`, runMarketCli(['void', market.seriesId], market).out);
+}
+
 async function settleIfDue(db: DatabaseSync, market: MarketRecord, origin: string): Promise<void> {
   const now = nowSeconds();
   const actionKey = `settle:${market.seriesId}`;
   const action = readAction(db, actionKey);
   if (action?.state === 'CONFIRMED' || now < market.expiry + EXPIRY_GRACE_SECONDS) return;
+  // v3: a missed deadline is not a lock. Anyone may void, so the keeper does: every claim then redeems at $0.50.
+  if (market.version === 3 && now > market.settlementDeadline) return voidIfDue(db, market, action?.state === 'SUBMITTED' ? actionKey : null);
   if (now > market.settlementDeadline) {
     if (!action) log('MISSED settlement deadline; collateral is locked by design', { market: market.address });
     return;
   }
 
   if (action?.state === 'SUBMITTED') {
+    // v3: the quorum's signatures are collected inside `market settle`; the relayer account pays gas.
     const r = runMarketCli(['reconcile-action', actionKey], market);
     log(`reconcile ${market.seriesId}`, r.out);
     return;
