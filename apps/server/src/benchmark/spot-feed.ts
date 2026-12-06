@@ -17,6 +17,11 @@
  * label names them (see spotSourcesFor). A manifest whose label does not name
  * Hyperliquid keeps exactly its original four sources.
  *
+ * SAUCE (SaucerSwap's token) is the thinner case: it is on neither Coinbase,
+ * Binance nor Hyperliquid, so it uses Kraken, MEXC, CoinGecko and the
+ * SaucerSwap API (a DEX price), 3-of-4, with a 10% outlier cut against the
+ * median (see maxDeviationPct in underlyings.ts).
+ *
  * Cadence: Coinbase, Kraken and Binance are last-trade tickers that move every
  * few seconds; CoinGecko's aggregate refreshes roughly every 1-2 minutes.
  * The Hedera mirror node /network/exchangerate is deliberately NOT a source for
@@ -25,7 +30,7 @@
  */
 import { median } from './gpu-feed.js';
 import type { GpuQuote } from './index.js';
-import { UNDERLYINGS, underlyingSpec, type UnderlyingKind } from './underlyings.js';
+import { underlyingSpec, type UnderlyingKind } from './underlyings.js';
 import { isRecord } from '../lib/guards.js';
 
 export const MIN_SOURCES = 3;
@@ -34,10 +39,13 @@ const TIMEOUT_MS = 12_000;
 /** The four sources every market created before Hyperliquid was added is frozen to. */
 export const LEGACY_SPOT_SOURCES = ['coinbase', 'kraken', 'binance', 'coingecko'] as const;
 export const SPOT_SOURCES = [...LEGACY_SPOT_SOURCES, 'hyperliquid'] as const;
-export type SpotSource = (typeof SPOT_SOURCES)[number];
+/** SAUCE-only sources: MEXC (CEX) and the SaucerSwap API (DEX pools). Not part of any BTC/ETH/HBAR/gold market. */
+export type SpotSource = (typeof SPOT_SOURCES)[number] | 'mexc' | 'saucerswap';
 
 /** Sources for a market created now: the four legacy ones plus Hyperliquid where it lists the asset. */
 export function currentSpotSources(kind: UnderlyingKind): readonly SpotSource[] {
+  const fixed: readonly SpotSource[] | undefined = underlyingSpec(kind).sources;
+  if (fixed) return fixed;
   return underlyingSpec(kind).hyperliquid ? SPOT_SOURCES : LEGACY_SPOT_SOURCES;
 }
 
@@ -47,6 +55,8 @@ export function currentSpotSources(kind: UnderlyingKind): readonly SpotSource[] 
  * older manifest therefore keeps its original four sources, with no manifest schema change.
  */
 export function spotSourcesFor(kind: UnderlyingKind, frozenSku: string): readonly SpotSource[] {
+  const fixed: readonly SpotSource[] | undefined = underlyingSpec(kind).sources;
+  if (fixed) return fixed;
   return /hyperliquid/i.test(frozenSku) && underlyingSpec(kind).hyperliquid ? SPOT_SOURCES : LEGACY_SPOT_SOURCES;
 }
 
@@ -92,14 +102,28 @@ export function parseHyperliquid(body: unknown, coin: string, b: Bounds): number
   return inBounds(Number(mid), b);
 }
 
-export function sourceUrls(kind: UnderlyingKind): Record<SpotSource, string> {
-  const s = UNDERLYINGS[kind];
+/** MEXC spot ticker: {"symbol":"SAUCEUSDT","price":"0.00751"}, quoted in USDT and treated as USD. */
+export function parseMexc(body: unknown, b: Bounds): number {
+  if (!isRecord(body)) throw new Error('mexc: not an object');
+  return inBounds(Number(body.price), b);
+}
+
+/** SaucerSwap GET /tokens/<id>: `priceUsd` is derived from its on-chain pools (a DEX price), also checked against the token id. */
+export function parseSaucerswap(body: unknown, tokenId: string, b: Bounds): number {
+  if (!isRecord(body) || body.id !== tokenId) throw new Error(`saucerswap: no token ${tokenId}`);
+  return inBounds(Number(body.priceUsd), b);
+}
+
+export function sourceUrls(kind: UnderlyingKind): Partial<Record<SpotSource, string>> {
+  const s = underlyingSpec(kind);
   return {
-    coinbase: `https://api.coinbase.com/v2/prices/${s.coinbase}/spot`,
+    ...(s.coinbase ? { coinbase: `https://api.coinbase.com/v2/prices/${s.coinbase}/spot` } : {}),
     kraken: `https://api.kraken.com/0/public/Ticker?pair=${s.kraken}`,
-    binance: `https://api.binance.com/api/v3/ticker/price?symbol=${s.binance}`,
+    ...(s.binance ? { binance: `https://api.binance.com/api/v3/ticker/price?symbol=${s.binance}` } : {}),
     coingecko: `https://api.coingecko.com/api/v3/simple/price?ids=${s.coingecko}&vs_currencies=usd`,
     hyperliquid: 'https://api.hyperliquid.xyz/info',
+    ...(s.mexc ? { mexc: `https://api.mexc.com/api/v3/ticker/price?symbol=${s.mexc}` } : {}),
+    ...(s.saucerswap ? { saucerswap: `https://api.saucerswap.finance/tokens/${s.saucerswap}` } : {}),
   };
 }
 
@@ -112,7 +136,9 @@ async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typ
     init.headers = { 'content-type': 'application/json' };
     init.body = JSON.stringify({ type: 'allMids' });
   }
-  const res = await fetcher(sourceUrls(kind)[source], init);
+  const url = sourceUrls(kind)[source];
+  if (!url) throw new Error(`${source}: not a source for ${spec.label}`);
+  const res = await fetcher(url, init);
   if (!res.ok) throw new Error(`${source}: HTTP ${res.status}`);
   const body: unknown = await res.json();
   switch (source) {
@@ -121,6 +147,8 @@ async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typ
     case 'binance': return parseBinance(body, b);
     case 'coingecko': return parseCoingecko(body, spec.coingecko, b);
     case 'hyperliquid': return parseHyperliquid(body, spec.hyperliquid ?? '', b);
+    case 'mexc': return parseMexc(body, b);
+    case 'saucerswap': return parseSaucerswap(body, spec.saucerswap ?? '', b);
   }
 }
 
@@ -175,6 +203,18 @@ export function createSpotFeed(kind: UnderlyingKind, opts: SpotFeedOptions = {})
       const cached = lastGood.get(source);
       if (cached && now - cached.at <= ttl) quotes.push({ source: `${source}:cached`, micros: cached.micros });
     });
+    // Thin assets only: drop any source far from the median before counting the quorum, so one pushed DEX pool or a
+    // broken ticker cannot move the composite. The median of the survivors is what is published.
+    const maxDev = underlyingSpec(kind).maxDeviationPct;
+    if (maxDev !== undefined && quotes.length >= MIN_SOURCES) {
+      const mid = median(quotes.map((q) => Number(q.micros)));
+      for (let i = quotes.length - 1; i >= 0; i--) {
+        if (Math.abs(Number(quotes[i].micros) - mid) / mid * 100 > maxDev) {
+          failures.push(`${quotes[i].source}: outlier, more than ${maxDev}% from the median`);
+          quotes.splice(i, 1);
+        }
+      }
+    }
     if (quotes.length < MIN_SOURCES) {
       throw new Error(`only ${quotes.length} of ${sources.length} ${label} sources usable: ${failures.join('; ')}`);
     }

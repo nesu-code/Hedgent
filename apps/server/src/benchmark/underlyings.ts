@@ -27,12 +27,27 @@ export interface SpotSpec {
   minUsd: number;
   maxUsd: number;
   /** Per-source symbols. */
-  coinbase: string;
   kraken: string;
-  binance: string;
   coingecko: string;
-  /** Hyperliquid coin name in allMids; absent when Hyperliquid does not list the asset (USDT). */
+  /** Absent when the exchange does not list the asset (SAUCE is on neither). */
+  coinbase?: string;
+  binance?: string;
+  /** Hyperliquid coin name in allMids; absent when Hyperliquid does not list the asset (USDT, SAUCE). */
   hyperliquid?: string;
+  /** MEXC spot symbol, e.g. SAUCEUSDT (USDT-quoted). */
+  mexc?: string;
+  /** SaucerSwap token id (0.0.x); its API price is derived from on-chain pools, so it is a DEX source. */
+  saucerswap?: string;
+  /**
+   * Explicit source list, frozen by the label like any other. Absent means the Coinbase/Kraken/Binance/CoinGecko
+   * family (plus Hyperliquid), see spot-feed.ts.
+   */
+  sources?: readonly ('coinbase' | 'kraken' | 'binance' | 'coingecko' | 'hyperliquid' | 'mexc' | 'saucerswap')[];
+  /**
+   * Sanity bound: a source further than this many percent from the median of all answers is dropped before the
+   * quorum is counted. Only set for thin assets where one source (a DEX pool) could be pushed around.
+   */
+  maxDeviationPct?: number;
 }
 
 const SPOT_BASIS = 'Exchange last-trade prices; Binance quotes USDT, treated as USD, so USDT depeg risk is part of the basis.';
@@ -78,6 +93,14 @@ export const UNDERLYINGS = {
     coinbase: 'PAXG-USD', kraken: 'PAXGUSD', binance: 'PAXGUSDT', coingecko: 'pax-gold', hyperliquid: 'PAXG',
     basisRisk: `${SPOT_BASIS} PAXG is a token backed by one fine troy ounce of gold, not the gold spot or futures price: it can trade at a premium or discount to it, and it keeps trading when gold markets are shut.`,
   },
+  'sauce-usd': {
+    label: 'SAUCE/USD, the SaucerSwap token on Hedera', units: 'micro-usd-per-sauce', paysMoreIf: 'SAUCE/USD rises',
+    sku: 'SAUCE/USD per SAUCE: 5-min median of Kraken, MEXC, CoinGecko, SaucerSwap; 3 of 4, 10% outlier cut',
+    sourceUrl: 'https://api.kraken.com/0/public/Ticker?pair=SAUCEUSD', defaultBandPct: 25, minUsd: 0.0005, maxUsd: 1,
+    kraken: 'SAUCEUSD', coingecko: 'saucerswap', mexc: 'SAUCEUSDT', saucerswap: '0.0.731861',
+    sources: ['kraken', 'mexc', 'coingecko', 'saucerswap'], maxDeviationPct: 10,
+    basisRisk: 'A thin oracle next to BTC: SAUCE trades about $0.2M a day. Four sources (Kraken, MEXC, CoinGecko and the SaucerSwap API) must give three usable prices after any source more than 10% from the median is dropped. SaucerSwap is derived from on-chain DEX pools, which can be pushed around with enough capital (the oracle-manipulation lesson), and CoinGecko aggregates venues that include it, so the sources are not fully independent. MEXC quotes USDT, treated as USD. Wide moves are normal for a small-cap token.',
+  },
 } as const satisfies Record<string, SpotSpec>;
 
 export type UnderlyingKind = keyof typeof UNDERLYINGS;
@@ -90,7 +113,7 @@ export const underlyingSpec = (k: UnderlyingKind): SpotSpec => UNDERLYINGS[k];
 
 /** CLI `--kind` aliases (`--kind btc` selects `btc-usd`). */
 export const KIND_ALIASES: Record<string, UnderlyingKind> = {
-  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd',
+  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd', sauce: 'sauce-usd',
 };
 
 /**
