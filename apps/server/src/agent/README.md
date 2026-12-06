@@ -131,7 +131,9 @@ means "not configured", never an error) holds a JSON array, see
 ```
 
 `kind` is a market's `underlying.kind` from `/v1/markets` (`gpu`,
-`ai-cost-blend`, `hbar-usd`, `btc-usd`, `eth-usd`, `usdt-usd`, `paxg-usd`, `sauce-usd`, `polymarket`).
+`ai-cost-blend`, `hbar-usd`, `btc-usd`, `eth-usd`, `usdt-usd`, `paxg-usd`, `sauce-usd`, `usd-idr`, `polymarket`).
+For `usd-idr`, `valueUsd` is the USD amount at risk (a bill paid in dollars by a rupiah budget), `hurtsWhen: up`
+(rupiah weaker) buys Rises, and the band only covers rupiah moves between its edges.
 A `polymarket` exposure also needs `"slug"`, the Polymarket market it is on, because several
 Polymarket markets can be open at once; it hedges only the open market with that slug. Example:
 YES shares that lose value when the odds fall are `hurtsWhen: down`, which buys Falls.

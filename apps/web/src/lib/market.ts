@@ -12,6 +12,7 @@ const SPOT_NAMES: Record<SpotKind, { name: string; ticker: string }> = {
   'usdt-usd': { name: 'USDT / USD', ticker: 'USDT' },
   'usdc-usd': { name: 'USDC / USD', ticker: 'USDC' },
   'sauce-usd': { name: 'SAUCE / USD', ticker: 'SAUCE' },
+  'usd-idr': { name: 'USD / IDR (rupiah)', ticker: 'USD/IDR' },
   polymarket: { name: 'Polymarket odds', ticker: 'ODDS' },
 };
 

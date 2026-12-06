@@ -11,11 +11,15 @@ import { band, breakEvenIndex, indexMove, indexValue, isThreshold, marketTicker 
 /** Polymarket odds are served as percent values with this unit, e.g. "63.5% chance". */
 export const ODDS_UNIT = '% chance';
 
+/** USD/IDR is served in rupiah per dollar: shown as "Rp 18,413", never with a dollar sign. */
+export const IDR_UNIT = 'IDR per USD';
+
 export const priceOf = (m: Market): PriceInfo | null => m.underlying?.price ?? null;
 
 export function formatPrice(info: PriceInfo, value: number): string {
   const body = value.toLocaleString('en-US', { minimumFractionDigits: info.decimals, maximumFractionDigits: info.decimals });
   if (info.unit === ODDS_UNIT) return `${body}${ODDS_UNIT}`;
+  if (info.unit === IDR_UNIT) return `Rp ${body}`;
   return `$${body}${info.unit === '$/GPU-hour' ? '/hr' : ''}`;
 }
 
@@ -62,6 +66,7 @@ function subject(m: Market, side: ClaimSide): string {
   if (kind === 'gpu') return `H100 will cost ${more ? 'MORE' : 'LESS'}`;
   if (kind === 'polymarket') return `the odds on ${m.underlying && 'polymarket' in m.underlying && m.underlying.polymarket ? m.underlying.polymarket.title : 'this Polymarket market'} will ${more ? 'RISE' : 'FALL'}`;
   if (kind === 'usdt-usd') return `USDT will trade ${more ? 'HIGHER' : 'LOWER'}`;
+  if (kind === 'usd-idr') return `the rupiah will be ${more ? 'WEAKER' : 'STRONGER'}`;
   if (kind === 'usdc-usd') return `USDC will trade ${more ? 'HIGHER' : 'LOWER'}`;
   if (kind === 'ai-cost-blend' || !kind) return `the AI cost index will end ${more ? 'HIGHER' : 'LOWER'}`;
   return `${marketTicker(m)} will be worth ${more ? 'MORE' : 'LESS'}`;
@@ -95,6 +100,10 @@ export function marketQuestion(m: Market, now: number): string {
   if (u?.kind === 'polymarket') {
     const title = 'polymarket' in u && u.polymarket ? u.polymarket.title : 'this Polymarket market';
     return open ? `Will the odds of "${title}" be higher in ${formatLeft(left)}?` : `Did the odds of "${title}" end higher than they started?`;
+  }
+  if (u?.kind === 'usd-idr' && !isThreshold(m)) {
+    const from = fmtLevel(m, 100);
+    return open ? `Will the rupiah be weaker in ${formatLeft(left)}? (USD/IDR above ${from})` : `Did the rupiah end weaker than it opened? (USD/IDR above ${from})`;
   }
   if (isThreshold(m)) return open ? `Will ${marketTicker(m)} end above ${fmtStrike(m)}?` : `Did ${marketTicker(m)} end above ${fmtStrike(m)}?`;
   const [thing, verb] = u?.kind === 'gpu' ? ['the H100 rental price', 'be'] : u?.kind === 'ai-cost-blend' || !u ? ['AI costs', 'be'] : [marketTicker(m), 'be'];

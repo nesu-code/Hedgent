@@ -3,7 +3,7 @@ import type { ClaimSide, IndexHistory, Market } from '../../lib/api';
 import { useResource } from '../../hooks/useResource';
 import { formatLeft } from '../../lib/format';
 import { askPrice, bestMultiple, feeNote, fmtMultiple, fmtPayout, isLongShot } from '../../lib/market';
-import { buttonFor } from '../../lib/sides';
+import { buttonFor, sideSubtitle } from '../../lib/sides';
 import { fmtCurrent, marketQuestion, priceMove, priceOf, rangeLine } from '../../lib/price';
 import BandGauge from './BandGauge';
 import Sparkline from './Sparkline';
@@ -21,7 +21,7 @@ function SideButton({ market, side }: { market: Market; side: ClaimSide }) {
   const times = cost !== null && cost > 0 ? bestMultiple(cost) : null;
   return (
     <Link className={`mk-side mk-above ${side === 'LONG' ? 'up' : 'down'}`} to={`/app?market=${market.address}&side=${side}`}>
-      <b>{buttonFor(market, side)}{isLongShot(cost) && <span className="chip mk-longshot">Long shot</span>}</b>
+      <b>{buttonFor(market, side)}{sideSubtitle(market, side) && <small className="mk-sub">{sideSubtitle(market, side)}</small>}{isLongShot(cost) && <span className="chip mk-longshot">Long shot</span>}</b>
       <span className="num mk-est" title={feeNote(market)}>
         {cost === null || times === null ? 'Waiting for a price' : `Est. $10 → up to ${fmtPayout(Math.floor((10 / cost) * 10) / 10)} (${fmtMultiple(times)})`}
       </span>

@@ -88,3 +88,31 @@ test('polymarket exposures need a slug; other kinds refuse one; the match key in
   assert.throws(() => parseExposures([{ ...pm, slug: 'Bad Slug' }]), /needs "slug"/);
   assert.throws(() => parseExposures([{ ...good, slug: 'x' }]), /slug is only for kind polymarket/);
 });
+
+// Claude seats: 40 seats x $30 x 12 months = $14,400 a year, paid in USD by a rupiah budget.
+// Band 95..111 around Rp 18,400 is about Rp 17,480 to 20,424: 16 index points wide.
+const claudeSeats = { id: 'claude-seats-idr', label: 'Claude seats', valueUsd: 40 * 30 * 12, hurtsWhen: 'up', hedgeRatioPct: 100, kind: 'usd-idr' } as const;
+
+test('usd-idr exposure: Claude seats parse, buy Rises (LONG), and size to 2,304 claims on a 16-point band', () => {
+  assert.equal(claudeSeats.valueUsd, 14_400);
+  assert.deepEqual(parseExposures([claudeSeats]), [claudeSeats]);
+  assert.equal(exposureSide(claudeSeats), 'LONG');
+  assert.equal(exposureKey(claudeSeats), 'usd-idr');
+  const width = bandWidthIndexPoints(95_000_000n, 111_000_000n);
+  assert.equal(width, 16);
+  assert.equal(targetUnits(claudeSeats, width), 2304); // 14,400 x 100% x 16 / 100
+  assert.equal(targetUnits({ ...claudeSeats, hedgeRatioPct: 50 }, width), 1152);
+});
+
+test('usd-idr exposure: a 10% rupiah move inside the band is offset, beyond the edge the hedge stops paying', () => {
+  const band = { lowerE6: 95_000_000n, upperE6: 111_000_000n, indexE6: 100_000_000n };
+  // Rupiah 10% weaker (Rp 20,240): the bill costs $1,440 more at the old rate; 2,304 claims pay 0.625 each, also $1,440.
+  const inside = scenario(claudeSeats, band, 2304);
+  assert.equal(inside?.exposureChangeUsd, -1440);
+  assert.equal(inside?.hedgePayoutUsd, 1440);
+  assert.equal(inside?.netUsd, 0);
+  // Already at the upper edge: no further payout, so a further 10% weaker rupiah is uncovered.
+  const atEdge = scenario(claudeSeats, { ...band, indexE6: 111_000_000n }, 2304);
+  assert.equal(atEdge?.hedgePayoutUsd, 0);
+  assert.equal(atEdge?.netUsd, -1440);
+});

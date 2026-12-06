@@ -23,12 +23,12 @@ export interface SpotSpec {
   basisRisk: string;
   /** Default +/- band around index 100, in percent. */
   defaultBandPct: number;
-  /** Plausible bounds in USD per unit; anything outside is a parse error. */
+  /** Plausible bounds in price units (USD per unit; IDR per USD for usd-idr); anything outside is a parse error. */
   minUsd: number;
   maxUsd: number;
-  /** Per-source symbols. */
-  kraken: string;
-  coingecko: string;
+  /** Per-source symbols. Absent for FX kinds (usd-idr), which read currency-rate APIs instead. */
+  kraken?: string;
+  coingecko?: string;
   /** Absent when the exchange does not list the asset (SAUCE is on neither). */
   coinbase?: string;
   binance?: string;
@@ -42,7 +42,12 @@ export interface SpotSpec {
    * Explicit source list, frozen by the label like any other. Absent means the Coinbase/Kraken/Binance/CoinGecko
    * family (plus Hyperliquid), see spot-feed.ts.
    */
-  sources?: readonly ('coinbase' | 'kraken' | 'binance' | 'coingecko' | 'hyperliquid' | 'mexc' | 'saucerswap')[];
+  sources?: readonly ('coinbase' | 'kraken' | 'binance' | 'coingecko' | 'hyperliquid' | 'mexc' | 'saucerswap' | 'openerapi' | 'frankfurter' | 'coinbasefx' | 'indodax')[];
+  /**
+   * Oldest a source's own reported timestamp may be before its answer is refused. Only set for kinds with
+   * daily sources (usd-idr): a rate published once a day is routinely 20+ hours old and still current.
+   */
+  maxSourceAgeSeconds?: number;
   /**
    * Sanity bound: a source further than this many percent from the median of all answers is dropped before the
    * quorum is counted. Only set for thin assets where one source (a DEX pool) could be pushed around.
@@ -109,6 +114,14 @@ export const UNDERLYINGS = {
     sources: ['kraken', 'mexc', 'coingecko', 'saucerswap'], maxDeviationPct: 10,
     basisRisk: 'A thin oracle next to BTC: SAUCE trades about $0.2M a day. Four sources (Kraken, MEXC, CoinGecko and the SaucerSwap API) must give three usable prices after any source more than 10% from the median is dropped. SaucerSwap is derived from on-chain DEX pools, which can be pushed around with enough capital (the oracle-manipulation lesson), and CoinGecko aggregates venues that include it, so the sources are not fully independent. MEXC quotes USDT, treated as USD. Wide moves are normal for a small-cap token.',
   },
+  'usd-idr': {
+    label: 'USD/IDR, the Indonesian rupiah per US dollar', units: 'micro-idr-per-usd',
+    paysMoreIf: 'USD/IDR rises, so the rupiah is weaker',
+    sku: 'USD/IDR per 1 USD: 5-min median of open.er-api, Frankfurter, Coinbase FX, Indodax; 3 of 4, 2% cut',
+    sourceUrl: 'https://open.er-api.com/v6/latest/USD', defaultBandPct: 10, minUsd: 5_000, maxUsd: 60_000,
+    sources: ['openerapi', 'frankfurter', 'coinbasefx', 'indodax'], maxDeviationPct: 2, maxSourceAgeSeconds: 4 * 86_400,
+    basisRisk: 'Four sources of different freshness: open.er-api.com and Frankfurter (ECB reference rates) publish about once a day, Coinbase exchange-rates and Indodax (USDT/IDR, a crypto venue, USDT treated as USD so a USDT depeg is part of the basis and it can sit slightly above the official rate) move continuously. Three of four must remain after any source more than 2% from the median is dropped. The index is smooth and hard to push, but slow: an intraday move may not show until the daily sources update. Daily sources may be up to 4 days old (ECB weekends and holidays) and still count. This is a spot index of the rupiah against the dollar, not a bank forward or the rate your bank gives you.',
+  },
 } as const satisfies Record<string, SpotSpec>;
 
 export type UnderlyingKind = keyof typeof UNDERLYINGS;
@@ -121,7 +134,7 @@ export const underlyingSpec = (k: UnderlyingKind): SpotSpec => UNDERLYINGS[k];
 
 /** CLI `--kind` aliases (`--kind btc` selects `btc-usd`). */
 export const KIND_ALIASES: Record<string, UnderlyingKind> = {
-  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd', 'usdc-peg': 'usdc-usd', sauce: 'sauce-usd',
+  hbar: 'hbar-usd', btc: 'btc-usd', eth: 'eth-usd', gold: 'paxg-usd', 'usdt-peg': 'usdt-usd', 'usdc-peg': 'usdc-usd', sauce: 'sauce-usd', 'usd-idr': 'usd-idr',
 };
 
 /**

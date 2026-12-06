@@ -48,6 +48,14 @@ All amounts are integer strings in micro-units (1 USDC = `1000000`).
       pools). Quorum is 3 of 4, after any source more than 10% from the median is dropped (it appears in
       `failures`, not in `quotes`). Thinner than BTC: the DEX price can be pushed with capital and CoinGecko
       partly aggregates the same venues, so the sources are not fully independent.
+    - `usd-idr`: the rupiah per one US dollar. The price is in IDR (`baselinePriceMicros` is micro-IDR, so
+      `18413000000` is Rp 18,413), not USD. Four sources, no keys: open.er-api.com (`rates.IDR`) and
+      Frankfurter/ECB (`rates.IDR`) update about once a day; Coinbase exchange-rates (`data.rates.IDR`) and
+      Indodax USDT/IDR (`ticker.last`, a string; USDT treated as USD, usually a little above the official
+      rate) are live. Quorum 3 of 4 after any source more than 2% from the median is dropped; bounds Rp 5,000
+      to 60,000. A source that reports its own timestamp may be up to 4 days old (daily rates, ECB weekends)
+      and still count. Smooth and hard to push, but slow. Rises = rupiah weaker (a USD bill costs more
+      rupiah); a USD bill payer buys Rises. See `docs/AI_BILL_IDR.md`.
     - `usdt-usd`: index 100 is the price at market open, not exactly $1, so it tracks de-pegging
       relative to where the market opened. Dollar books can print wide spikes; the median damps them.
   - **Tail markets** are ordinary spot markets with an asymmetric band, for example `lowerE6` 98000000 and
@@ -102,8 +110,8 @@ baselinePriceMicros, label, paysMoreIf, basisRisk }`. `paysMoreIf` is plain lang
 gold, a proxy for the gold price".
 
 `underlying.price` is the index translated back to a real price, for every kind where the index is linear in
-one price (`gpu` with 0% LLM weight, `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`, `usdt-usd`, `sauce-usd`, `polymarket`):
-`{ unit, label, baseline, current, lower, upper, decimals }`. `unit` is `$/GPU-hour`, `USD` or `% chance` (Polymarket odds, values in percent); `baseline` is
+one price (`gpu` with 0% LLM weight, `hbar-usd`, `btc-usd`, `eth-usd`, `paxg-usd`, `usdt-usd`, `sauce-usd`, `usd-idr`, `polymarket`):
+`{ unit, label, baseline, current, lower, upper, decimals }`. `unit` is `$/GPU-hour`, `USD`, `IDR per USD` (`usd-idr`, whole rupiah, no dollar sign) or `% chance` (Polymarket odds, values in percent); `baseline` is
 the price at open (index 100); `current` is `baseline * indexE6 / 1e8` from the latest anchored index (`null`
 before the first one); `lower`/`upper` are the band bounds as prices (`baseline * bound / 100`); `decimals`
 is the suggested display precision. Values keep two digits beyond `decimals`; round once for display. For

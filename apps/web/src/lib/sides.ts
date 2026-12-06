@@ -18,6 +18,12 @@ export const chipFor = (m: Market, side: ClaimSide): string => (isThreshold(m) ?
 /** Card button headline: Yes/No on a threshold market, else the arrows. */
 export const buttonFor = (m: Market, side: ClaimSide): string => (isThreshold(m) ? chipFor(m, side) : side === 'LONG' ? '▲ Up' : '▼ Down');
 
+/** Plain subtitle under Up/Down where the arrows alone need translating: for USD/IDR, up is a weaker rupiah. */
+export function sideSubtitle(m: Market, side: ClaimSide): string | null {
+  if (m.underlying?.kind !== 'usd-idr') return null;
+  return side === 'LONG' ? 'Rupiah weaker' : 'Rupiah stronger';
+}
+
 /** What the Protect panel calls the thing being tracked: "BTC", "the odds", "costs". */
 export function sideSubject(m: Market): string {
   const kind = m.underlying?.kind;
@@ -31,6 +37,7 @@ export function sideLabels(m: Market): Record<ClaimSide, string> {
   const kind = m.underlying?.kind;
   if (kind === 'polymarket') return { LONG: 'Odds rise', SHORT: 'Odds fall' };
   if (kind === 'ai-cost-blend' || !kind) return { LONG: 'Costs rise', SHORT: 'Costs fall' };
+  if (kind === 'usd-idr') return { LONG: 'Up', SHORT: 'Down' };
   const t = marketTicker(m);
   if (isThreshold(m)) return { LONG: `Yes, ${t} ends above ${fmtStrike(m)}`, SHORT: `No, ${t} ends at or below ${fmtStrike(m)}` };
   return { LONG: `${t} goes up`, SHORT: `${t} goes down` };

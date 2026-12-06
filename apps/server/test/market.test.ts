@@ -123,6 +123,11 @@ test('priceInfo maps index values back to price: rounding, gpu case, spot case, 
   assert.equal(priceInfo('usdt-usd', 'USDT/USD', '998700', null, '97000000', '103000000')?.current, null);
   assert.equal(priceInfo('usdt-usd', 'USDT/USD', '998700', null, '97000000', '103000000')?.decimals, 4);
   assert.equal(priceInfo('gpu', 'x', '0', null, '1', '2'), null);
+  // USD/IDR: Rp 18,400 per dollar, whole rupiah, own unit (not USD), band 95..111.
+  assert.deepEqual(priceInfo('usd-idr', 'USD/IDR', '18400000000', '104347826', '95000000', '111000000'), {
+    unit: 'IDR per USD', label: 'USD/IDR', baseline: 18400, current: 19200, lower: 17480, upper: 20424, decimals: 0,
+  });
+  assert.equal(priceDecimals('usd-idr', 18400), 0);
   assert.equal(priceDecimals('eth-usd', 2300), 0);
   assert.equal(priceDecimals('paxg-usd', 4000), 0);
   assert.equal(priceDecimals('hbar-usd', 0.08), 4);

@@ -106,3 +106,14 @@ test('API price view of a threshold market shows prices around the strike', () =
   assert.equal(p.upper, 44220);
   assert.equal(Math.round(p.current ?? 0), 43900);
 });
+
+test('usd-idr tail band 95-111: Rises opens at about 0.31 (a 3.2x best case), band about Rp 17,500 to 20,400', () => {
+  const t = tailBand(95, 111);
+  assert.equal(t.cheapSide, 'Rises');
+  assert.ok(Math.abs(t.risesFair - 0.3125) < 1e-9);
+  assert.ok(Math.abs(t.cheapMultiple - 3.2) < 1e-9);
+  assert.equal(risesFairAt(100_000_000n, t.lowerE6, t.upperE6), 0.3125);
+  const rp = (e6: bigint) => Math.round((18_400 * Number(e6)) / 1e8);
+  assert.equal(rp(t.lowerE6), 17_480);
+  assert.equal(rp(t.upperE6), 20_424);
+});

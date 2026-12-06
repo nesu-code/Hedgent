@@ -23,11 +23,12 @@ test('registry: every kind has an https source and at least four source symbols;
   for (const kind of UNDERLYING_KINDS) {
     const u = UNDERLYINGS[kind];
     assert.ok(Object.keys(sourceUrls(kind)).length >= 4);
-    assert.ok(u.kraken && u.coingecko);
+    assert.ok(u.sku.length <= 128);
+    if (kind !== 'usd-idr') assert.ok(sourceUrls(kind).kraken && sourceUrls(kind).coingecko);
     assert.ok(u.sourceUrl.startsWith('https://'));
     assert.ok(u.minUsd < u.maxUsd);
   }
-  assert.deepEqual(Object.keys(KIND_ALIASES).sort(), ['btc', 'eth', 'gold', 'hbar', 'sauce', 'usdc-peg', 'usdt-peg']);
+  assert.deepEqual(Object.keys(KIND_ALIASES).sort(), ['btc', 'eth', 'gold', 'hbar', 'sauce', 'usd-idr', 'usdc-peg', 'usdt-peg']);
   assert.match(UNDERLYINGS['paxg-usd'].label, /tokenized gold, a proxy for the gold price/);
   assert.match(UNDERLYINGS['paxg-usd'].sku, /tokenized gold, a proxy for the gold price/);
   assert.equal(sourceUrls('btc-usd').kraken, 'https://api.kraken.com/0/public/Ticker?pair=XBTUSD');
@@ -240,4 +241,101 @@ test('sauce: a price inside the 10% cut is kept but cannot move the median past 
   const r = await readSpot('sauce-usd', sauceFetch({ dex: 0.0081 }), SAUCE_SOURCES);
   assert.equal(r.quotes.length, 4);
   assert.equal(r.priceMicros, '7515'); // median of 7480, 7510, 7520, 8100 (8% above the median, inside the cut)
+});
+
+
+// ---- USD/IDR: open.er-api, Frankfurter, Coinbase FX, Indodax; 3-of-4, 2% cut, two daily and two live sources ----
+import { parseCoinbaseFx, parseFrankfurter, parseIndodax, parseOpenErApi } from '../src/benchmark/spot-feed.js';
+
+const IB = { min: 5_000, max: 60_000 };
+const NOW = 1_796_600_000;
+const HOUR = 3600;
+const IDR_SOURCES = currentSpotSources('usd-idr');
+const isoDate = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 10);
+
+test('usd-idr source parsers read each public API shape', () => {
+  assert.equal(parseOpenErApi({ result: 'success', time_last_update_unix: NOW - 3 * HOUR, rates: { IDR: 18413.2 } }, IB), 18413.2);
+  assert.equal(parseFrankfurter({ base: 'USD', date: '2026-12-04', rates: { IDR: 18407 } }, IB), 18407);
+  assert.equal(parseCoinbaseFx({ data: { currency: 'USD', rates: { IDR: '18392.5' } } }, IB), 18392.5);
+  assert.equal(parseIndodax({ ticker: { last: '18504', server_time: NOW } }, IB), 18504);
+  assert.throws(() => parseOpenErApi({ result: 'error', rates: { IDR: 18413 } }, IB), /not success/);
+  assert.throws(() => parseOpenErApi({ rates: { IDR: 18 } }, IB), /out of bounds/);
+  assert.throws(() => parseFrankfurter({ rates: {} }, IB), /out of bounds/);
+  assert.throws(() => parseCoinbaseFx({ data: {} }, IB), /no rates/);
+  assert.throws(() => parseIndodax({ ticker: { last: 'abc' } }, IB), /out of bounds/);
+  assert.throws(() => parseIndodax({}, IB), /no ticker/);
+});
+
+test('usd-idr: a daily source 20 hours old is fresh, a 5-day-old one is refused', () => {
+  const f = { now: NOW, maxAgeSeconds: UNDERLYINGS['usd-idr'].maxSourceAgeSeconds };
+  assert.equal(parseOpenErApi({ time_last_update_unix: NOW - 20 * HOUR, rates: { IDR: 18413 } }, IB, f), 18413);
+  assert.equal(parseFrankfurter({ date: isoDate(NOW - 20 * HOUR), rates: { IDR: 18407 } }, IB, f), 18407);
+  assert.equal(parseFrankfurter({ date: isoDate(NOW - 3 * 86_400), rates: { IDR: 18407 } }, IB, f), 18407); // ECB Friday fix on a Monday
+  assert.throws(() => parseOpenErApi({ time_last_update_unix: NOW - 5 * 86_400, rates: { IDR: 18413 } }, IB, f), /openerapi: data is 120h old/);
+  assert.throws(() => parseFrankfurter({ date: isoDate(NOW - 6 * 86_400), rates: { IDR: 18407 } }, IB, f), /frankfurter: data is/);
+});
+
+test('usd-idr registry: four sources, frozen, urls, Rp bounds, no dollar sources', () => {
+  assert.deepEqual(currentSpotSources('usd-idr'), ['openerapi', 'frankfurter', 'coinbasefx', 'indodax']);
+  assert.deepEqual(spotSourcesFor('usd-idr', 'anything'), IDR_SOURCES);
+  const u = sourceUrls('usd-idr');
+  assert.equal(u.openerapi, 'https://open.er-api.com/v6/latest/USD');
+  assert.equal(u.frankfurter, 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR');
+  assert.equal(u.coinbasefx, 'https://api.coinbase.com/v2/exchange-rates?currency=USD');
+  assert.equal(u.indodax, 'https://indodax.com/api/ticker/usdtidr');
+  assert.equal(u.binance, undefined);
+  assert.equal(UNDERLYINGS['usd-idr'].maxDeviationPct, 2);
+  assert.match(UNDERLYINGS['usd-idr'].basisRisk, /daily/);
+  assert.match(UNDERLYINGS['usd-idr'].basisRisk, /USDT treated as USD/);
+});
+
+function idrFetch(over: { er?: number; fr?: number; cb?: string; ix?: string; erAgeH?: number; down?: string[] } = {}): typeof fetch {
+  const b: Record<string, unknown> = {
+    'open.er-api.com': { result: 'success', time_last_update_unix: NOW - (over.erAgeH ?? 20) * HOUR, rates: { IDR: over.er ?? 18413 } },
+    'api.frankfurter.dev': { base: 'USD', date: isoDate(NOW - 20 * HOUR), rates: { IDR: over.fr ?? 18407 } },
+    'api.coinbase.com': { data: { currency: 'USD', rates: { IDR: over.cb ?? '18392' } } },
+    'indodax.com': { ticker: { last: over.ix ?? '18504', server_time: NOW } },
+  };
+  return (async (url: RequestInfo | URL) => {
+    const host = new URL(String(url)).host;
+    if (over.down?.includes(host)) return new Response('down', { status: 503 });
+    return new Response(JSON.stringify(b[host]), { status: 200 });
+  }) as typeof fetch;
+}
+const idrRead = (f: typeof fetch) => createSpotFeed('usd-idr', { fetcher: f, sources: IDR_SOURCES, windowSeconds: 0, sourceTtlSeconds: 0, clock: () => NOW })();
+
+test('usd-idr composite: median of four, one down passes (3-of-4), two down fails', async () => {
+  const all = await idrRead(idrFetch());
+  assert.equal(all.quotes.length, 4);
+  assert.equal(all.priceMicros, '18410000000'); // median of 18392, 18407, 18413, 18504 = (18407+18413)/2 = 18410, in micro-IDR
+  const three = await idrRead(idrFetch({ down: ['indodax.com'] }));
+  assert.equal(three.quotes.length, 3);
+  assert.equal(three.priceMicros, '18407000000');
+  await assert.rejects(() => idrRead(idrFetch({ down: ['indodax.com', 'api.coinbase.com'] })), /only 2 of 4 USD\/IDR/);
+});
+
+test('usd-idr: a source more than 2% from the median is cut, not averaged in', async () => {
+  const r = await idrRead(idrFetch({ ix: '19200' })); // Indodax 4.3% above the rest
+  assert.equal(r.quotes.length, 3);
+  assert.ok(!r.quotes.some((q) => q.source === 'indodax'));
+  assert.match(r.failures.join(';'), /indodax: outlier, more than 2%/);
+  assert.equal(r.priceMicros, '18407000000');
+  // inside the cut: Indodax at 1.5% above the median is kept
+  assert.equal((await idrRead(idrFetch({ ix: '18690' }))).quotes.length, 4);
+  // an outlier plus a down source leaves two usable sources: refused
+  await assert.rejects(() => idrRead(idrFetch({ ix: '19200', down: ['api.coinbase.com'] })), /only 2 of 4/);
+});
+
+test('usd-idr: a daily source 20 hours old still counts; one 5 days old does not', async () => {
+  const ok = await idrRead(idrFetch({ erAgeH: 20 }));
+  assert.ok(ok.quotes.some((q) => q.source === 'openerapi'));
+  const stale = await idrRead(idrFetch({ erAgeH: 120 }));
+  assert.ok(!stale.quotes.some((q) => q.source === 'openerapi'));
+  assert.match(stale.failures.join(';'), /openerapi: data is 120h old/);
+  assert.equal(stale.quotes.length, 3);
+});
+
+test('usd-idr: Indodax string price is parsed and converted to micro-IDR', async () => {
+  const r = await idrRead(idrFetch());
+  assert.equal(r.quotes.find((q) => q.source === 'indodax')?.micros, '18504000000');
 });
