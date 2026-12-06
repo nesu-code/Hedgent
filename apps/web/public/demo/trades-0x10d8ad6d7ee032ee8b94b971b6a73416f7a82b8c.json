@@ -1,1 +1,1 @@
-{"market":"0x10d8ad6d7ee032ee8b94b971b6a73416f7a82b8c","trades":[]}
+{"market":"0x10d8ad6d7ee032ee8b94b971b6a73416f7a82b8c","trades":[{"timestamp":1796557580,"side":"LONG","units":"1","unitPriceMicros":"318750","totalMicros":"318750","taker":"0x7801f700C76D5E35fb9971EC4480F04a35107c2a","maker":"0xCE39C28277c58e0C4c47Ac77e56797545e1F7A77","txHash":"0xe7a36fcdb55da912fb2ad406e6cdb2916ff45501c3de635fa2f8e3e8a3c21c9f","hashscanUrl":"https://hashscan.io/testnet/transaction/0xe7a36fcdb55da912fb2ad406e6cdb2916ff45501c3de635fa2f8e3e8a3c21c9f"}]}

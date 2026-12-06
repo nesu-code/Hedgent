@@ -32,7 +32,7 @@ capped, fully USDC-backed claims on a price. Test tokens only, no real money.
 ## Try it now (2 minutes, no setup)
 
 1. **Open [usehedgent.pages.dev/try](https://usehedgent.pages.dev/try).** Pick a price you worry about, choose Up or Down, see exactly what you pay and what you get. No wallet needed.
-2. **Watch an AI agent do it** (step 5 on that page, or the [Agent console](https://usehedgent.pages.dev/console)): every decision has its reason and a Hedera proof link.
+2. **Run our AI agent yourself** (step 5 on that page): it pays for price data over x402, a model decides, the decision is written to Hedera, and if it wants to buy, **you** approve or deny the order. Every step has its Hedera proof link. The [Agent console](https://usehedgent.pages.dev/console) keeps the history.
 3. **Have a wallet?** Click Up or Down on [Markets](https://usehedgent.pages.dev/markets) and buy with test tokens (faucet links are on the page).
 4. **Check it on Hedera:** the [judges guide](JUDGES.md) lists every transaction as a HashScan link.
 5. **Give it to your own agent:** press **Copy prompt** on the site, or `npx skills add nesu-code/Hedgent --skill hedgent`.
@@ -176,6 +176,7 @@ Hashes are shortened; each links to HashScan.
 | **Autonomous loop fill:** HOLD, HOLD, then SHORT, order filled | [`0x7b1f...6691`](https://hashscan.io/testnet/transaction/0x7b1f0f65c49cf4bee6d98327bdd00f0de9359043dcd503b75abbabc0dbd26691) | decisions on [HCS topic](https://hashscan.io/testnet/topic/0.0.11748945) |
 | **x402 data purchase:** $0.01 for the index | [`0.0.7162784-...-945889797`](https://hashscan.io/testnet/transaction/0.0.7162784-1796512792-945889797) | payer is our own account |
 | **x402 Advisor plan:** $0.02 | [`0.0.7162784-...-934861226`](https://hashscan.io/testnet/transaction/0.0.7162784-1796513192-934861226) | payer is our own account |
+| **Run from the public demo page (/try):** the agent paid for data, decided Up, parked the order, a person approved, it filled | [`0xe7a3...21c9`](https://hashscan.io/testnet/transaction/0xe7a36fcdb55da912fb2ad406e6cdb2916ff45501c3de635fa2f8e3e8a3c21c9f) | decision on HCS, sequence 1121 |
 | **Human approval fill:** order above the cap parked, a person approved | [`0xe994...dfa7`](https://hashscan.io/testnet/transaction/0xe994ada2f91d83be4043a51f39634999277e9663dcb0129d9af62d0609a0dfa7) | parked decision on HCS, sequence 745 |
 | **Second maker (v2):** a different wallet bought from an order book | [`0x24ca...0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05) | market [`0xa2E1...4046`](https://hashscan.io/testnet/contract/0xa2e134614fff00c64259d131beb5e14bdd994046) |
 | **Keeper settlement (v2)** | [`0x07c8...8d38`](https://hashscan.io/testnet/transaction/0x07c84eea88cdf4d9f1155c28dfde36716d182e0cc5172fca9e9470099ea38d78) | market [`0x9d4A...eD73`](https://hashscan.io/testnet/contract/0x9d4aee6c020e011678f1a905f24ea38646c7ed73) |
