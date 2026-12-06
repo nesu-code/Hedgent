@@ -32,7 +32,7 @@ export default function Docs() {
             <li><b>Get paid if the price goes against you; collect after expiry.</b> The final number is published and anchored on Hedera, then you redeem your claims for USDC.</li>
           </ol>
           <p className="muted">A claim only covers moves inside the payout range. Outside it the payout stops at $0 or $1.</p>
-          <p><Link to="/markets">Browse markets</Link> · <Link to="/app">Open the trade view</Link> · <a href={API_DOCS} target="_blank" rel="noreferrer">API for agents ↗</a></p>
+          <p><Link to="/markets">Browse markets</Link> · <Link to="/app">Open the trade view</Link> · <a href={API_DOCS} target="_blank" rel="noreferrer">API for agents ↗</a> · <Link to="/console#use-with-agents">Use Hedgent with your agent</Link></p>
         </section>
 
         <section className="t-frame docs-box" aria-labelledby="polymarket">
