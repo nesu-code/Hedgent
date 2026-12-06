@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { createChart, LineSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts';
-import { Hint } from '../ui/Hint';
 import type { IndexPoint, Market, Trade } from '../../lib/api';
 import { formatMicros, longPayoutUsd } from '../../lib/format';
-import { fmtLevel, priceOf } from '../../lib/price';
+import { priceOf } from '../../lib/price';
 import PriceChart from './PriceChart';
 
 const COLORS = { long: '#86c79a', short: '#d9808a' };
@@ -66,10 +65,10 @@ function ClaimChart({ market, history, trades, now, loading = false }: {
     refs.current = {
       chart,
       lines: [
-        line(COLORS.long, 'Rises fair'),
-        line(COLORS.short, 'Falls fair'),
-        line(COLORS.long, 'Rises fills', true),
-        line(COLORS.short, 'Falls fills', true),
+        line(COLORS.long, 'Up'),
+        line(COLORS.short, 'Down'),
+        line(COLORS.long, 'Up trades', true),
+        line(COLORS.short, 'Down trades', true),
       ],
     };
     return () => {
@@ -106,20 +105,21 @@ function ClaimChart({ market, history, trades, now, loading = false }: {
   return (
     <section className="t-frame" aria-label="Price chart">
       <div className="fh">
-        <h2><Hint term="fairValue">Fair value</Hint> &amp; fills</h2>
+        <h2>What each side is worth</h2>
         <div className="chart-legend num">
-          <span className="up"><i /><Hint term="long">Price rises</Hint></span>
-          <span className="down"><i /><Hint term="short">Price falls</Hint></span>
-          <span className="dim">lines fair value · dots fills</span>
+          <span className="up"><i />Price goes up</span>
+          <span className="down"><i />Price goes down</span>
+          <span className="dim">lines: worth now · dots: trades</span>
         </div>
       </div>
+      <p className="chart-cap muted">Each line is what one claim is worth if the market ended now, between $0 and $1.</p>
       <div className="chart-box">
         {loading && !history.length && <span className="skel block" aria-label="Loading chart" />}
-        <div ref={hostRef} className="chart-host" role="img" aria-label={`Price rises and price falls claim prices over time, ${trades.length} fills`} />
-        {!loading && !history.length && <p className="chart-empty">No anchored {priceOf(market) ? 'price' : 'index'} readings yet for this market.</p>}
+        <div ref={hostRef} className="chart-host" role="img" aria-label={`Price rises and price falls worth over time, ${trades.length} trades`} />
+        {!loading && !history.length && <p className="chart-empty">No readings yet for this market.</p>}
       </div>
       <div className="chart-foot num muted">
-        {latest ? `${priceOf(market) ? 'Price' : 'Index'} ${priceOf(market) ? fmtLevel(market, Number(latest.indexE6) / 1e6) : formatMicros(latest.indexE6)} · ${history.length} anchored readings · ${trades.length} fills` : 'Waiting for the first anchored reading'}
+        {latest ? `Latest reading ${formatMicros(latest.indexE6)} · ${trades.length} trades` : 'Waiting for the first reading'}
       </div>
     </section>
   );

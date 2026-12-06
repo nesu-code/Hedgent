@@ -134,3 +134,4 @@
 .protect-sum p { margin: 0; }
 .protect-tbl { width: 100%; }
 .protect-tbl td:last-child, .protect-tbl th:last-child { text-align: right; }
+.chart-cap { margin: 0; padding: 10px 20px 0; font-size: 13px; }
