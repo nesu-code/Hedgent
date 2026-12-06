@@ -8,7 +8,7 @@ import type { UnderlyingKind } from '../benchmark/underlyings.js';
 export interface PriceInfo {
   unit: string;
   label: string;
-  /** Price at open, display units (USD). */
+  /** Price at open, display units (USD, or percent for Polymarket odds). */
   baseline: number;
   /** Price implied by the latest anchored index, null before the first one. */
   current: number | null;
@@ -20,10 +20,13 @@ export interface PriceInfo {
 export const GPU_PRICE_LABEL = { unit: '$/GPU-hour', label: 'H100 rental price' } as const;
 
 const SPOT_UNIT = 'USD';
+/** Polymarket odds are shown as a percent: 0.635 is "63.5% chance". */
+export const ODDS_UNIT = '% chance';
 
 /** Sensible display decimals: 0 for thousands, 2 for dollars, 4 below $1 and for the USDT peg. */
 export function priceDecimals(kind: string, baseline: number): number {
   if (kind === 'usdt-usd') return 4;
+  if (kind === 'polymarket') return 1;
   if (kind === 'gpu') return 2;
   if (baseline >= 1000) return 0;
   return baseline >= 1 ? 2 : 4;
@@ -40,7 +43,7 @@ const round = (v: number, d: number): number => {
  * two guard digits beyond `decimals` so the UI rounds once, consistently.
  */
 export function priceInfo(
-  kind: UnderlyingKind | 'gpu',
+  kind: UnderlyingKind | 'gpu' | 'polymarket',
   label: string,
   baselineMicros: string,
   indexE6: string | null,
@@ -50,11 +53,13 @@ export function priceInfo(
   const base = Number(baselineMicros) / 1e6;
   if (!Number.isFinite(base) || base <= 0) return null;
   const decimals = priceDecimals(kind, base);
-  const at = (e6: string) => round((base * Number(e6)) / 1e8, decimals + 2);
+  // Odds: the baseline is a probability (0..1), displayed as a percent (0..100).
+  const scale = kind === 'polymarket' ? 100 : 1;
+  const at = (e6: string) => round((base * scale * Number(e6)) / 1e8, decimals + 2);
   return {
-    unit: kind === 'gpu' ? GPU_PRICE_LABEL.unit : SPOT_UNIT,
+    unit: kind === 'gpu' ? GPU_PRICE_LABEL.unit : kind === 'polymarket' ? ODDS_UNIT : SPOT_UNIT,
     label,
-    baseline: round(base, decimals + 2),
+    baseline: round(base * scale, decimals + 2),
     current: indexE6 === null ? null : at(indexE6),
     lower: at(lowerE6),
     upper: at(upperE6),

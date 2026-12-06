@@ -22,7 +22,8 @@
  */
 import { keccak256, stringToHex } from 'viem';
 import { SLUG_RE, isRecord } from '../lib/guards.js';
-import { UNDERLYINGS, UNDERLYING_KINDS, isUnderlyingKind, type UnderlyingKind } from './underlyings.js';
+import { UNDERLYINGS, UNDERLYING_KINDS, POLYMARKET_KIND, POLYMARKET_SPEC, isUnderlyingKind, type UnderlyingKind } from './underlyings.js';
+import { POLYMARKET_SOURCES, isPolymarketSlug } from './polymarket.js';
 
 export type BenchmarkMode = 'live' | 'replay';
 
@@ -51,11 +52,37 @@ export interface BenchmarkManifest {
   lowerE6: string;
   upperE6: string;
   llmPercent?: number;
-  underlying?: SpotUnderlying;
+  underlying?: ManifestUnderlying;
+  /** Present exactly when `underlying` is 'polymarket': the one market this series is frozen to. */
+  polymarket?: PolymarketBlock;
 }
 
 /** Spot underlyings supported by v3 manifests (registry in underlyings.ts), each priced in micro USD per unit. */
 export type SpotUnderlying = UnderlyingKind;
+
+/** Everything a v3 manifest can name: a spot asset or one Polymarket market's odds. */
+export type ManifestUnderlying = SpotUnderlying | typeof POLYMARKET_KIND;
+
+/**
+ * The Polymarket market a series is frozen to. It is part of the manifest hash, so the slug, token id,
+ * sources, tolerance and formula cannot change after the market is created.
+ */
+export interface PolymarketBlock {
+  slug: string;
+  /** CLOB token id of the priced outcome (the YES token for outcome "Yes"). */
+  tokenId: string;
+  outcome: string;
+  /** Short market title, for display. */
+  title: string;
+  /** Polymarket's own end date, unix seconds. */
+  endDate: number;
+  sources: string[];
+  /** Max gap between the two sources, in probability points. */
+  tolerancePoints: number;
+  /** Band half-width requested, in probability points (the band may be clipped, see polymarketBand). */
+  bandPoints: number;
+  formula: string;
+}
 
 /** One provider's price behind a composite GPU reading. */
 export interface GpuQuote {
@@ -147,9 +174,11 @@ const MANIFEST_KEYS = [
 export function parseManifest(value: unknown): BenchmarkManifest {
   if (!isRecord(value)) throw new TypeError('manifest must be an object');
   if (value.v !== 1 && value.v !== 2 && value.v !== 3) throw new TypeError('manifest v must be 1, 2 or 3');
-  expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent'] : value.v === 3 ? [...MANIFEST_KEYS, 'underlying'] : MANIFEST_KEYS);
-  if (value.v === 3 && !isUnderlyingKind(value.underlying)) {
-    throw new TypeError(`underlying must be one of ${UNDERLYING_KINDS.join(', ')}`);
+  const polymarket = value.v === 3 && value.underlying === POLYMARKET_KIND;
+  expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent']
+    : value.v === 3 ? [...MANIFEST_KEYS, 'underlying', ...(polymarket ? ['polymarket'] : [])] : MANIFEST_KEYS);
+  if (value.v === 3 && !polymarket && !isUnderlyingKind(value.underlying)) {
+    throw new TypeError(`underlying must be one of ${[...UNDERLYING_KINDS, POLYMARKET_KIND].join(', ')}`);
   }
   if (value.v === 2 && !(Number.isInteger(value.llmPercent) && (value.llmPercent as number) >= 0 && (value.llmPercent as number) <= 100)) {
     throw new TypeError('llmPercent must be an integer 0..100');
@@ -185,7 +214,39 @@ export function parseManifest(value: unknown): BenchmarkManifest {
     lowerE6,
     upperE6,
     ...(value.v === 2 ? { llmPercent: value.llmPercent as number } : {}),
-    ...(value.v === 3 ? { underlying: value.underlying as SpotUnderlying } : {}),
+    ...(value.v === 3 ? { underlying: value.underlying as ManifestUnderlying } : {}),
+    ...(polymarket ? { polymarket: parsePolymarketBlock(value.polymarket) } : {}),
+  };
+}
+
+const POLYMARKET_KEYS = ['slug', 'tokenId', 'outcome', 'title', 'endDate', 'sources', 'tolerancePoints', 'bandPoints', 'formula'] as const;
+
+function parsePolymarketBlock(value: unknown): PolymarketBlock {
+  if (!isRecord(value)) throw new TypeError('polymarket must be an object');
+  expectKeys(value, POLYMARKET_KEYS);
+  if (!isPolymarketSlug(value.slug)) throw new TypeError('polymarket.slug must be a Polymarket market slug');
+  if (typeof value.tokenId !== 'string' || !/^\d{1,100}$/.test(value.tokenId)) throw new TypeError('polymarket.tokenId must be a numeric token id');
+  const text = (v: unknown, name: string, max: number) => {
+    if (typeof v !== 'string' || v.length === 0 || v.length > max) throw new TypeError(`polymarket.${name} must be a non-empty string of at most ${max} characters`);
+    return v;
+  };
+  const points = (v: unknown, name: string, max: number) => {
+    if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > max) throw new TypeError(`polymarket.${name} must be an integer 1..${max}`);
+    return v as number;
+  };
+  if (!Array.isArray(value.sources) || value.sources.join('|') !== POLYMARKET_SOURCES.join('|')) {
+    throw new TypeError(`polymarket.sources must be exactly ${POLYMARKET_SOURCES.join(', ')}`);
+  }
+  return {
+    slug: value.slug,
+    tokenId: value.tokenId,
+    outcome: text(value.outcome, 'outcome', 32),
+    title: text(value.title, 'title', 80),
+    endDate: unixSeconds(value.endDate, 'polymarket.endDate'),
+    sources: [...POLYMARKET_SOURCES],
+    tolerancePoints: points(value.tolerancePoints, 'tolerancePoints', 20),
+    bandPoints: points(value.bandPoints, 'bandPoints', 49),
+    formula: text(value.formula, 'formula', 600),
   };
 }
 
@@ -282,23 +343,34 @@ export function llmWeightedNumerator(manifest: BenchmarkManifest, obs: IndexObse
   return (l * llm * gpuBase + (100n - l) * gpu * llmBase).toString();
 }
 
+/** Plain-language name of what a v3 manifest prices. */
+export function underlyingLabel(manifest: BenchmarkManifest): string {
+  if (manifest.underlying === POLYMARKET_KIND) return `Polymarket: ${manifest.polymarket!.title} ${manifest.polymarket!.outcome.toUpperCase()}`;
+  return UNDERLYINGS[manifest.underlying as SpotUnderlying].label;
+}
+
+export function underlyingUnits(manifest: BenchmarkManifest): string {
+  return manifest.underlying === POLYMARKET_KIND ? POLYMARKET_SPEC.units : UNDERLYINGS[manifest.underlying as SpotUnderlying].units;
+}
+
 /** v3 evidence: the price leg is named for what it is, never as a GPU or LLM field. */
 function spotEvidence(manifest: BenchmarkManifest, obs: IndexObservation, indexE6: string) {
-  const underlying = manifest.underlying as SpotUnderlying;
+  const underlying = manifest.underlying as ManifestUnderlying;
   return {
     v: 1,
     seriesId: manifest.seriesId,
     mode: manifest.mode,
     underlying,
     // Plain-language name of what is priced, e.g. "PAXG/USD, tokenized gold, a proxy for the gold price".
-    underlyingLabel: UNDERLYINGS[underlying].label,
+    underlyingLabel: underlyingLabel(manifest),
+    ...(manifest.polymarket ? { polymarket: { slug: manifest.polymarket.slug, tokenId: manifest.polymarket.tokenId, outcome: manifest.polymarket.outcome } } : {}),
     observation: {
       observedAt: obs.observedAt,
       sourceObservedAt: obs.sourceObservedAt,
       priceMicros: obs.gpuHourlyMicros,
       ...(obs.gpuQuotes ? { quotes: obs.gpuQuotes } : {}),
     },
-    sources: { price: { url: manifest.gpuSource, sku: manifest.gpuSku, units: UNDERLYINGS[underlying].units } },
+    sources: { price: { url: manifest.gpuSource, sku: manifest.gpuSku, units: underlyingUnits(manifest) } },
     baselinePriceMicros: manifest.baselineGpuHourlyMicros,
     indexE6,
     retrieval: obs.gpuQuotes ? 'public-api-median' : 'operator-recorded',
