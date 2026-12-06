@@ -160,6 +160,155 @@ The model only picks a side or HOLD. Code sizes the order and enforces the caps.
 | **Agent Accounts** | **Not integrated.** Early access only; caps are enforced in server code | [docs/AGENT_ACCOUNTS.md](docs/AGENT_ACCOUNTS.md) | none |
 
 Track-by-track status: [docs/HEDERA_TRACKS.md](docs/HEDERA_TRACKS.md).
+## Evidence on Hedera testnet
+
+All of it ran on Hedera testnet with test tokens. Full list and a mirror-node check: [JUDGES.md](JUDGES.md).
+Hashes are shortened; each links to HashScan.
+
+| What happened | Transaction | Context |
+|---|---|---|
+| **Autonomous loop fill:** HOLD, HOLD, then SHORT, order filled | [`0x7b1f...6691`](https://hashscan.io/testnet/transaction/0x7b1f0f65c49cf4bee6d98327bdd00f0de9359043dcd503b75abbabc0dbd26691) | decisions on [HCS topic](https://hashscan.io/testnet/topic/0.0.11748945) |
+| **x402 data purchase:** $0.01 for the index | [`0.0.7162784-...-945889797`](https://hashscan.io/testnet/transaction/0.0.7162784-1796512792-945889797) | payer is our own account |
+| **x402 Advisor plan:** $0.02 | [`0.0.7162784-...-934861226`](https://hashscan.io/testnet/transaction/0.0.7162784-1796513192-934861226) | payer is our own account |
+| **Human approval fill:** order above the cap parked, a person approved | [`0xe994...dfa7`](https://hashscan.io/testnet/transaction/0xe994ada2f91d83be4043a51f39634999277e9663dcb0129d9af62d0609a0dfa7) | parked decision on HCS, sequence 745 |
+| **Second maker (v2):** a different wallet bought from an order book | [`0x24ca...0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05) | market [`0xa2E1...4046`](https://hashscan.io/testnet/contract/0xa2e134614fff00c64259d131beb5e14bdd994046) |
+| **Keeper settlement (v2)** | [`0x07c8...8d38`](https://hashscan.io/testnet/transaction/0x07c84eea88cdf4d9f1155c28dfde36716d182e0cc5172fca9e9470099ea38d78) | market [`0x9d4A...eD73`](https://hashscan.io/testnet/contract/0x9d4aee6c020e011678f1a905f24ea38646c7ed73) |
+| **v3 quorum settle:** 2 of 3 publisher signatures | [`0x5e46...fc62`](https://hashscan.io/testnet/transaction/0x5e46ab36040ab95ee75dc4c1745cb0df626533d873ee06f48b4e7f089984fc62) | market [`0x24db...3a7a`](https://hashscan.io/testnet/contract/0x24db59824ee8175c05cf7e0c9acd1b80ca6e3a7a) |
+| **v3 permissionless relay:** sent by third-party account `0.0.11761105` | [`0xc483...7f7c`](https://hashscan.io/testnet/transaction/0xc4830aa8dafede31bfa3c6efde76869de220144eb2a5efc3bfe93f332d137f7c) | market [`0x916C...D13e`](https://hashscan.io/testnet/contract/0x916C18Ae1F19511ff71e2A6Ba188D7756243D13e) |
+| **v3 void:** nobody settled, every claim paid $0.50, vault ended at 0 | [`0x252a...2c6f`](https://hashscan.io/testnet/transaction/0x252a0fa7f0404cc9bd8a356248c43e7e4b747dc414b65e9b768f1ce76b0b2c6f) | market [`0xe50c...3f4d`](https://hashscan.io/testnet/contract/0xe50ced98a83490bbd616179a076c8f3943113f4d) |
+| **v3 fee fill:** 2,500 fee on a 500,000 quote | [`0x1a54...80b6`](https://hashscan.io/testnet/transaction/0x1a547c8c65d9d0b102213bfd3ef8c1dbe4e3cd0aae59111f11b79b6d0cdb80b6) | 0.5% on test markets |
+| **Keeper settle, Polymarket odds market** (5 min) | [`0x8ac2...99b6`](https://hashscan.io/testnet/transaction/0x8ac2543395cc35ac4d7bfec5045c5c9c26b4b69444fc95cad04fa1edd03b99b6) | market [`0xdbef...ca11`](https://hashscan.io/testnet/contract/0xdbefbe02738afdce5ee32f3f0e7847a0a7b5ca11) |
+| **Keeper settle, threshold BTC market** (5 min) | [`0x5ff8...f7ca`](https://hashscan.io/testnet/transaction/0x5ff84fa9b321552273199e63df19f38180b8b714b0ec0d49d1c099a992ccf7ca) | market [`0xef67...f887`](https://hashscan.io/testnet/contract/0xef67d1b37b5e70e50a724b033d8037f428eaf887) |
+| **Full lifecycle sim** (deploy, quote, mint, fill, settle, redeem, vault 0): fill, settle | [`0xd3ad...8d1a`](https://hashscan.io/testnet/transaction/0xd3ad579d205d28858832f49d40fd056dd34c1ad864c197c9dfef6b656c2a8d1a), [`0x7f57...7407`](https://hashscan.io/testnet/transaction/0x7f57b6d4df8970297bfb28c2a775fc15c9e6756662e6a58953f1147c8e716407) | run `sim-1796509017` |
+| **HCS agent registration** (HCS-14 UAIDs) | topic messages #590 hedger, #591 maker | `curl -s https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11748945/messages/590` |
+
+### Deployed contracts
+
+Each market is its own contract. Source for the three versions is in `contracts/src/`. Every address below is an
+exact match on Sourcify (check: `curl -s https://sourcify.dev/server/v2/contract/296/<address>`). Test USDC is HTS
+token `0.0.429274`.
+
+<details>
+<summary>Contracts table (address, version, role, verified source)</summary>
+
+| Address | Version | Role | Source |
+|---|---|---|---|
+| [`0x888e...7406`](https://hashscan.io/testnet/contract/0x888e2b68b22c9f6fab8102bc73fa7fbd0ab27406) | v2 | BTC 5h, open | [verified](https://repo.sourcify.dev/296/0x888e2b68b22C9f6FAB8102Bc73FA7FBD0ab27406) |
+| [`0xB1E7...a6e0`](https://hashscan.io/testnet/contract/0xb1e7b8f1946276effb70dbcd47f5cc0ecd91a6e0) | v2 | Polymarket odds, open | [verified](https://repo.sourcify.dev/296/0xB1E7b8f1946276EFFB70DbCd47F5Cc0eCD91a6e0) |
+| [`0xA63A...70A8`](https://hashscan.io/testnet/contract/0xa63a95ec05cbdf2efad07bb1ad55ca99ebe570a8) | v2 | HBAR 7d, open | [verified](https://repo.sourcify.dev/296/0xA63A95ec05CBdF2efAD07BB1AD55cA99eBE570A8) |
+| [`0x10d8...2b8c`](https://hashscan.io/testnet/contract/0x10d8ad6d7ee032ee8b94b971b6a73416f7a82b8c) | v2 | USD/IDR 7d, open | [verified](https://repo.sourcify.dev/296/0x10d8aD6D7Ee032Ee8b94b971b6A73416f7A82b8c) |
+| [`0x7fa9...9914`](https://hashscan.io/testnet/contract/0x7fa92e64b8951dec7fa127f4c44fe9aacd1d9914) | v1 | H100 7d, open | [verified](https://repo.sourcify.dev/296/0x7fa92e64b8951DeC7Fa127f4c44FE9aACd1d9914) |
+| [`0x9d4A...eD73`](https://hashscan.io/testnet/contract/0x9d4aee6c020e011678f1a905f24ea38646c7ed73) | v2 | BTC, settled by keeper | [verified](https://repo.sourcify.dev/296/0x9d4Aee6c020E011678f1a905F24EA38646C7eD73) |
+| [`0xa2E1...4046`](https://hashscan.io/testnet/contract/0xa2e134614fff00c64259d131beb5e14bdd994046) | v2 | BTC, never settled (keeper bug, fixed) | [verified](https://repo.sourcify.dev/296/0xa2E134614fff00C64259d131bEB5E14bdD994046) |
+| [`0xdbef...ca11`](https://hashscan.io/testnet/contract/0xdbefbe02738afdce5ee32f3f0e7847a0a7b5ca11) | v2 | Polymarket, settled | [verified](https://repo.sourcify.dev/296/0xdbeFBE02738afDce5eE32f3F0e7847A0A7b5ca11) |
+| [`0xef67...f887`](https://hashscan.io/testnet/contract/0xef67d1b37b5e70e50a724b033d8037f428eaf887) | v2 | Threshold BTC, settled | [verified](https://repo.sourcify.dev/296/0xEF67d1B37b5e70E50a724b033d8037F428eAF887) |
+| [`0x24db...3a7a`](https://hashscan.io/testnet/contract/0x24db59824ee8175c05cf7e0c9acd1b80ca6e3a7a) | v3 | Quorum settle proof | [verified](https://repo.sourcify.dev/296/0x24Db59824eE8175C05cf7e0C9acD1B80Ca6e3a7A) |
+| [`0xe50c...3f4d`](https://hashscan.io/testnet/contract/0xe50ced98a83490bbd616179a076c8f3943113f4d) | v3 | Void proof | [verified](https://repo.sourcify.dev/296/0xe50Ced98A83490bBd616179a076C8f3943113F4D) |
+| [`0x2164...8FD4`](https://hashscan.io/testnet/contract/0x2164d008d3802335b89c398f5eeedab95e3f8fd4) | v1 | Full-lifecycle sim market | [verified](https://repo.sourcify.dev/296/0x2164d008d3802335b89c398f5EeeDaB95e3f8FD4) |
+| `0xc70c...8546`, `0x2167...5d17`, `0x70e0...782e`, `0x7c8a...d03c` | v2 | Tail BTC, threshold BTC, SAUCE, USDC depeg (open; links in the open-markets table above) | exact matches on Sourcify, look up by address |
+
+The v3 relay market `0x916C...D13e` is also v3 and shows as `unsettled` in `GET /v1/markets`.
+
+</details>
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Clients
+    W[Web app: /markets /app /console]
+    MC[MCP clients and the Hedgent skill]
+    EA[External agents: speculator, maker]
+  end
+  subgraph Server[Hedgent server - Hono API]
+    API[REST API /v1]
+    K[Keeper: stream prices, settle]
+    H[Hedger agent and Advisor]
+  end
+  subgraph Feeds[Price feeds]
+    S1[Coinbase, Kraken, Binance, CoinGecko, Hyperliquid]
+    S2[Vast.ai, RunPod, Verda, Shadeform]
+    S3[Polymarket, FX sources, SaucerSwap]
+  end
+  W --> API
+  MC --> API
+  EA --> API
+  Feeds --> K
+  H --> API
+  K --> API
+  X[x402 facilitator: Blocky402] <--> API
+  subgraph Hedera
+    C[Market contracts v1 v2 v3 via Hashio]
+    T[HTS claim tokens and test USDC]
+    HCS[HCS topic 0.0.11748945]
+    MN[Mirror Node]
+  end
+  API --> C
+  C --> T
+  K --> HCS
+  H --> HCS
+  API --> MN
+```
+
+## Quickstart (run locally)
+
+Prerequisites: Node.js >= 24, pnpm 10.33.2, Foundry (`forge`).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @hedgent/server dev        # API on :3001
+pnpm --filter @hedgent/web dev           # app on :5173
+```
+
+Read endpoints work without keys. To trade or create markets, copy `.env.example` to `.env`, fill the operator
+keys, and export it (commands do not auto-load it): `set -a && . ./.env && set +a`. Never commit `.env`, `data/`
+or `signatures/`.
+
+Live setup order: create a market (`market:create --kind btc --duration 300`), run the keeper (`keeper`), run the
+hedger (`agent`). `sim:e2e` does the full lifecycle in about 6 minutes. Configuration, LLM providers, run order,
+sizing and the E2E checklist: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Use Hedgent with your agent
+
+- **Copy prompt:** the button on `/markets` and `/console` copies a prompt that teaches your agent the API.
+- **Skill:** `npx skills add nesu-code/Hedgent --skill hedgent` ([SKILL.md](skills/hedgent/SKILL.md)).
+- **MCP** (Claude Desktop or `.mcp.json`; `cwd` must be the repo root):
+  ```json
+  { "mcpServers": { "hedgent": {
+      "command": "pnpm", "args": ["--filter", "@hedgent/server", "mcp"],
+      "cwd": "/path/to/hedgent", "env": { "HEDGENT_API_URL": "http://localhost:3001" } } } }
+  ```
+- Read: [docs/MCP.md](docs/MCP.md), [docs/AGENTS.md](docs/AGENTS.md), [docs/API.md](docs/API.md).
+
+## Tests and checks
+
+| Check | Command | Result (2026-12-06) |
+|---|---|---|
+| Server tests | `pnpm --filter @hedgent/server test` | 306 pass, 0 fail |
+| Contract tests | `forge test` (in `contracts/`) | 98 pass, 0 fail (3 suites: v1, v2, v3) |
+| Typecheck | `pnpm -r typecheck` | not re-run for this README |
+| Full lifecycle on testnet | `pnpm --filter @hedgent/server sim:e2e` | about 6 min, asserts exact payouts and an empty vault |
+
+## Security, trust and honest limits
+
+| Limit | Status |
+|---|---|
+| Testnet only; the maker, hedger, Advisor and x402 seller are ours; outside revenue is **$0** | Open. Activity is not evidence of demand |
+| v2 settles with one publisher key; a missed deadline locks collateral | Known. The open markets are v2 |
+| v3 adds an M-of-N publisher quorum anyone can relay, `voidMarket()` after a missed deadline (all claims pay $0.50) and a taker fee | Proven on throwaway markets. The 3 keys are ours, so it is a mechanism, not independent trust. The fee goes to an account we control |
+| Contracts v2 and v3 are unaudited | Open. Audit is on the roadmap |
+| First v2 market `btc-v2-1h` was never settled (keeper read it as v1); its collateral is locked | Keeper fixed, covered by the next market |
+| Index quality: public-source composites, so a hedge has basis risk; HBAR only roughly proxies gas; PAXG is a gold proxy | Known |
+| SAUCE oracle is thin (about $0.2M a day); SaucerSwap and CoinGecko are not fully independent; a coordinated move beats the 10% cut | Known |
+| H100 feed noise: the GPU composite can jump between its four sources | Known |
+| Coverage stops at the band: a claim pays $0 or $1 beyond it | By design |
+| Tail and threshold kinds are new; the 7-day markets (tail, SAUCE, USDC, USD/IDR, HBAR, Polymarket, H100) have not expired yet | Pending. 5-minute Polymarket and threshold markets settled |
+| Speculator loop not run on testnet; the hedger has no on-chain HCS-11 profile | Not done |
+| Simulation markets use synthetic rates and are labeled so | By design |
+| Databases created before the approval guardrail need recreating (a `CHECK` constraint changed) | Known |
+
+Publisher, maker and hedger keys are ours and sit on one operator machine. Never commit keys. Not financial advice.
+
 ## Related work
 
 Capped, fully backed claims on a GPU rental price are not unique to us. At the Monad Metropolis hackathon,
