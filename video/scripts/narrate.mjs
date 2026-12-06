@@ -5,8 +5,8 @@
 //   npm run narrate                 skips files that already exist
 //   npm run narrate -- --force      regenerate everything
 //
-// ELEVENLABS_VOICE_ID overrides the default voice (George, JBFqnCBsd6RMkjVDRZzb).
-// ELEVENLABS_MODEL_ID is passed through as --model-id when set.
+// ELEVENLABS_VOICE_ID is required (no default voice).
+// ELEVENLABS_MODEL_ID is passed as --model-id (default eleven_v4).
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "public", "narration");
-const voiceId = process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
-const modelId = process.env.ELEVENLABS_MODEL_ID;
+const voiceId = process.env.ELEVENLABS_VOICE_ID;
+const modelId = process.env.ELEVENLABS_MODEL_ID || "eleven_v4";
 const force = process.argv.includes("--force");
 const ffprobe = process.env.FFPROBE || (existsSync("/opt/homebrew/bin/ffprobe") ? "/opt/homebrew/bin/ffprobe" : "ffprobe");
 
@@ -24,6 +24,9 @@ const fail = (msg) => {
   process.exit(1);
 };
 
+if (!voiceId) {
+  fail("Set ELEVENLABS_VOICE_ID to the voice you want, for example: ELEVENLABS_VOICE_ID=<id> npm run narrate");
+}
 if (spawnSync("elevenlabs", ["--version"], { stdio: "ignore" }).error) {
   fail("The `elevenlabs` CLI was not found on PATH. Install it and log in, then run `npm run narrate` again.");
 }
@@ -38,8 +41,7 @@ const synth = (id, text) =>
   new Promise((resolve, reject) => {
     const file = join(outDir, `${id}.mp3`);
     const tmp = `${file}.part`;
-    const args = ["text-to-speech", "convert", "--voice-id", voiceId, "--text", text, "--format", "raw"];
-    if (modelId) args.push("--model-id", modelId);
+    const args = ["text-to-speech", "convert", "--voice-id", voiceId, "--text", text, "--format", "raw", "--model-id", modelId];
     const child = spawn("elevenlabs", args, { stdio: ["ignore", "pipe", "pipe"] });
     const sink = createWriteStream(tmp);
     let err = "";

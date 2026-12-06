@@ -4,3 +4,5 @@ dist
 .env
 .env.*
 out/
+public/narration/*.mp3
+public/narration/manifest.json
