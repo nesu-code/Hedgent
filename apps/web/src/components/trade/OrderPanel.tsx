@@ -282,7 +282,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                       aria-invalid={!exposureOk} onChange={(e) => setExposure(e.target.value)} />
                   </div>
                   {!exposureOk && <p className="hint down">Enter at least ${MIN_EXPOSURE}.</p>}
-                  {exposureOk && sized.capped && <p className="hint">Covers up to ${sized.coveredUsd.toLocaleString('en-US')} per purchase.</p>}
+                  {exposureOk && sized.capped && <p className="hint">One purchase covers ${sized.coveredUsd.toLocaleString('en-US')} of your ${exposureUsd.toLocaleString('en-US')}. Buy again for the rest.</p>}
                 </div>
 
                 <div className="protect-card">
@@ -318,7 +318,7 @@ export default function OrderPanel({ market, wallet, initialSide = 'LONG', posit
                   : wallet.wrongChain ? cta('', () => undefined)
                   : protectCost > balance ? <a className="cta" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC to protect</a>
                   : cta(
-                    step === 'quote' ? `Protect ${usd(exposureOk ? exposureUsd : DEFAULT_EXPOSURE)}` : step === 'approve' ? 'Approve USDC' : `Confirm and pay ${usd(protectCost)}`,
+                    step === 'quote' ? `Protect ${usd(sized.capped ? sized.coveredUsd : exposureOk ? exposureUsd : DEFAULT_EXPOSURE)}` : step === 'approve' ? 'Approve USDC' : `Confirm and pay ${usd(protectCost)}`,
                     () => void (step === 'quote' ? getQuote() : step === 'approve' ? approveUsdc() : confirmPurchase()),
                     '',
                     !exposureOk || quoting,
