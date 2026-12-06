@@ -21,7 +21,9 @@ function SideButton({ market, side }: { market: Market; side: ClaimSide }) {
   return (
     <Link className={`mk-side mk-above ${side === 'LONG' ? 'up' : 'down'}`} to={`/app?market=${market.address}&side=${side}`}>
       <b>{side === 'LONG' ? 'Price goes up' : 'Price goes down'}</b>
-      <span className="num">pay {cost === null ? '—' : usd(cost)}, get up to $1.00{times === null ? '' : ` (${times}x)`}</span>
+      <span className="num">
+        {cost === null || times === null ? 'Waiting for a price' : `Put in $10, get up to ${usd(Math.floor((10 / cost) * 10) / 10)} (${times}x)`}
+      </span>
     </Link>
   );
 }
