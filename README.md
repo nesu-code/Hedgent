@@ -22,6 +22,9 @@ published and anchored on Hedera Consensus Service (HCS) so anyone can verify it
 | Easy to understand | The AI-agent use case |
 |---|---|
 | BTC/USD, ETH/USD, HBAR/USD, gold (PAXG/USD, tokenized gold used as a proxy), USDT/USD (a de-peg hedge): the median of Coinbase, Kraken, Binance, CoinGecko and Hyperliquid, 3-of-5 (BTC, ETH, HBAR, gold; USDT is not listed on Hyperliquid and stays on the first four, 3-of-4; markets created before Hyperliquid was added keep their frozen four sources), 5-minute rolling median | H100 GPU rental price (median of Vast.ai, RunPod, Verda and Shadeform, 3-of-4) and an AI cost blend (60% LLM token price, 40% GPU-hour) |
+| **SAUCE/USD** (the token of SaucerSwap, Hedera's main DEX): the median of Kraken, MEXC, CoinGecko and the SaucerSwap API, 3-of-4, after dropping any source more than 10% from the median. A thinner oracle than BTC, see [Known limits](#known-limits) | |
+| **Tail (long-shot) markets**: any price kind with an asymmetric band, `market-create --band-lower-pct 98 --band-upper-pct 140`. The Rises claim opens near $0.05 (best case about 20x) and Falls near $0.95. New, unproven until a market expires | |
+| **Threshold markets** ("Will BTC end above $44,000?"): `market-create --kind btc --threshold 44000`. The strike is the baseline, the band is the strike plus or minus 0.5%, so Yes pays about $1 above it and No about $1 below. Same settlement path as every other market. New, unproven until a market expires | |
 | **Polymarket odds** (hedge a Polymarket bet): the live YES probability of one named market, average of Polymarket Gamma and the CLOB midpoint (2 sources, both from Polymarket, they must agree within 3 points), settles on the odds at expiry, not on the final yes/no outcome | |
 
 Every index is a proxy for your real exposure, so a hedge has basis risk (see [Known limits](#known-limits)).
@@ -141,6 +144,16 @@ do not: Chainlink CRE settlement, Kuru order books for secondary trading, and pa
 - **Index quality.** The feeds are composites of public sources. A real agent's bill follows its own models and
   providers, so a hedge has basis risk. HBAR/USD only roughly proxies gas exposure, and PAXG/USD is a token
   that proxies the gold price.
+- **Tail and threshold markets are new.** They reuse the v2 contract unchanged (only the band and the
+  baseline differ), are covered by unit tests, and have not yet run through expiry and settlement on testnet.
+  A tail claim is a long shot: the cheap side loses its whole price most of the time. A threshold market is
+  narrow on purpose, so it pays about $1 or $0 and the price near the strike decides it; fair values sit near
+  $0 or $1 whenever the price is more than the band away from the strike.
+- **The SAUCE oracle is thinner than BTC.** SAUCE trades roughly $0.2M a day. Four sources (Kraken, MEXC,
+  CoinGecko, SaucerSwap) give a 3-of-4 quorum with a 10% outlier cut, but the SaucerSwap price comes from
+  on-chain DEX pools and CoinGecko aggregates venues that include them, so the sources are not fully
+  independent, and a pool can be pushed around with enough capital. The cut limits a single bad source, not
+  a coordinated move.
 - **Coverage stops at the band.** A claim pays between the lower and upper price of its market and not beyond.
 - **Not yet run on testnet:** human approval, the speculator loop, and settlement of the
   Polymarket, HBAR and H100 markets (they expire days from now; BTC v2 settlement is proven).

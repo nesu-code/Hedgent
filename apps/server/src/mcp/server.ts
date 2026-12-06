@@ -102,7 +102,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     'hedgent_hedge_plan',
     {
       title: 'Hedge plan (paid over x402)',
-      description: `Get a hedge plan for 1 to 5 exposures (id, label, valueUsd in USD, hurtsWhen "up" or "down", hedgeRatioPct 1-100, kind such as gpu, btc-usd, eth-usd, hbar-usd, paxg-usd, usdt-usd, polymarket with slug). The endpoint costs about $0.02 test USDC over x402. This server does not pay: without a payment it returns the 402 payment requirements verbatim, and the caller must pay with an x402-capable wallet (see docs/AGENTS.md). The plan is indicative and not executed. ${UNITS}`,
+      description: `Get a hedge plan for 1 to 5 exposures (id, label, valueUsd in USD, hurtsWhen "up" or "down", hedgeRatioPct 1-100, kind such as gpu, btc-usd, eth-usd, hbar-usd, paxg-usd, usdt-usd, sauce-usd, polymarket with slug). The endpoint costs about $0.02 test USDC over x402. This server does not pay: without a payment it returns the 402 payment requirements verbatim, and the caller must pay with an x402-capable wallet (see docs/AGENTS.md). The plan is indicative and not executed. ${UNITS}`,
       inputSchema: {
         exposures: z
           .array(
@@ -112,7 +112,7 @@ export function buildServer(ctx: ToolContext): McpServer {
               valueUsd: z.number().describe('Value at risk in USD'),
               hurtsWhen: z.enum(['up', 'down']).describe('Which price move hurts you'),
               hedgeRatioPct: z.number().describe('Share to hedge, 1 to 100'),
-              kind: z.string().describe('Market kind: gpu, btc-usd, eth-usd, hbar-usd, paxg-usd, usdt-usd, polymarket'),
+              kind: z.string().describe('Market kind: gpu, btc-usd, eth-usd, hbar-usd, paxg-usd, usdt-usd, sauce-usd, polymarket'),
               slug: z.string().optional().describe('Only for kind polymarket'),
             }),
           )
