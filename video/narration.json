@@ -1,0 +1,10 @@
+[
+  { "id": "hook", "text": "Your AI tools are billed in dollars. Your salary is in rupiah. Forty Claude seats cost fourteen thousand four hundred dollars a year, and every time the rupiah slips, that bill grows.", "onScreen": "Billed in dollars. Paid in rupiah." },
+  { "id": "product", "text": "Hedgent is price protection for people and AI agents. Pay a small fee now. If the price moves against you, you get paid. The most you can lose is the fee, and nobody is ever liquidated.", "onScreen": "Price protection for people and AI agents." },
+  { "id": "try", "text": "Open the live site. No wallet needed. Pick the price you worry about, choose Up or Down, and see exactly what you pay and what you get.", "onScreen": "Pick it. See the price. No wallet." },
+  { "id": "agent", "text": "Now the new part. Press run, and our AI agent works for you. It pays one cent for price data over x402. A model decides Up, Down, or hold, and explains why. And the decision is written to Hedera Consensus Service before the agent acts.", "onScreen": "The agent works. Hedera keeps the receipt." },
+  { "id": "approve", "text": "The agent wants to buy, so it stops and asks you. You are the human in the loop. Approve, and the order fills on Hedera, with a transaction you can open on HashScan.", "onScreen": "Nothing is bought without your approval." },
+  { "id": "hedera", "text": "Under the hood, the claims are native Hedera tokens. Every claim is backed by USDC held in the contract, so one Up plus one Down always equals one dollar. Contracts are verified on Sourcify, and settlement uses a publisher quorum that anyone can relay.", "onScreen": "Backed by USDC. Anchored on Hedera." },
+  { "id": "agents", "text": "Any other agent can use Hedgent too, through an MCP server, an agent skill, or a plain REST API. One button on the site copies the prompt.", "onScreen": "Any agent can use it." },
+  { "id": "close", "text": "It is live on Hedera testnet with test tokens only. The counterparty is ours today, and the contracts are unaudited. Hedgent: price protection for people and AI agents.", "onScreen": "Live on Hedera testnet. Test tokens only." }
+]
