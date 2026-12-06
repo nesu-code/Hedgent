@@ -17,6 +17,7 @@ import { registerProofRoutes } from './agent/proof-routes.js';
 import { registerRunwayRoutes } from './agent/runway.js';
 import { initMarketStore } from './market/store.js';
 import { registerMarketRoutes } from './market/routes.js';
+import { registerSettlementRoutes } from './market/settlement-routes.js';
 import { initQuoteStore, registerQuoteRoutes, resolveQuoteConfig } from './market/quote-routes.js';
 import { chainInventory, chainNonceUsed } from './market/inventory.js';
 import { initBookStore, registerBookRoutes, resolveBookConfig } from './market/book.js';
@@ -56,6 +57,7 @@ registerProofRoutes(app, stateDb);
 registerRunwayRoutes(app, stateDb);
 registerAgentRoutes(app, stateDb);
 registerMarketRoutes(app, stateDb);
+registerSettlementRoutes(app, stateDb);
 registerQuoteRoutes(app, stateDb, quoteConfig, chainInventory, undefined, chainNonceUsed);
 registerBookRoutes(app, stateDb, {
   config: resolveBookConfig(process.env),

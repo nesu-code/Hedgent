@@ -5,7 +5,8 @@
  *   tsx src/cli/market.ts approve <jobId>   (human approval of a large order)
  *   tsx src/cli/market.ts deny <jobId>
  *   tsx src/cli/market.ts reconcile <jobId>
- *   tsx src/cli/market.ts settle <seriesId> <evidenceHash>
+ *   tsx src/cli/market.ts settle <seriesId> <evidenceHash>   (v3: collects the publisher quorum's signatures, relayer pays gas)
+ *   tsx src/cli/market.ts void <seriesId>   (v3: anyone, only after the settlement deadline)
  *   tsx src/cli/market.ts redeem <jobId>
  *   tsx src/cli/market.ts reconcile-action <actionKey>
  *
@@ -20,14 +21,21 @@ import { decodeEventLog, encodeFunctionData, keccak256, type Address, type Hex }
 import { privateKeyToAccount } from 'viem/accounts';
 import { hederaTestnet } from 'viem/chains';
 import { readMarket } from '../market/store.js';
+import { publisherKeysFromEnv } from '../market/observation.js';
+import { settleV3, voidV3, V3ActionError, type V3Chain } from '../market/v3-actions.js';
 import { readPayment } from '../state/db.js';
 import { confirmHederaPayment } from '../payments/hedera-settlement.js';
 import { readManifest, readSnapshot, latestAnchoredSnapshot, listAnchoredSnapshots } from '../benchmark/store.js';
 import { publishHcs } from '../chain/hcs.js';
 import {
   HEDGENT_MARKET_ABI,
+  HEDGENT_MARKET_V3_ABI,
   ERC20_ABI,
   ZERO_ADDRESS,
+  feeMicrosFor,
+  hasOrderBook,
+  parseRelayerKey,
+  type OnchainMarketConfig,
   encodeFill,
   parseMarketAddress,
   parsePrivateKey,
@@ -235,7 +243,8 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
       orderUnits: maxOrderUnits,
       quoteMaxUnits: q.quote.maxUnits,
       availableClaims: q.makerClaims,
-      unitPriceMicros: q.quote.unitPriceMicros,
+      // v3: the taker also pays the fee on top, so size on the fee-inclusive price.
+      unitPriceMicros: config.feeBps ? q.quote.unitPriceMicros + feeMicrosFor(q.quote.unitPriceMicros, config.feeBps) : q.quote.unitPriceMicros,
     });
     // With an exposure profile, never exceed what is left of its target.
     return exposure && units > BigInt(exposure.targetUnits) ? BigInt(exposure.targetUnits) : units;
@@ -261,7 +270,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
     marketAddress: marketAddress.toLowerCase(),
     taker: hedger.toLowerCase(),
     // v2 has no single maker: pinned to the chosen quote's maker below.
-    maker: (version === 2 ? ZERO_ADDRESS : config.maker).toLowerCase(),
+    maker: (hasOrderBook(version) ? ZERO_ADDRESS : config.maker).toLowerCase(),
   });
   if (!claimed) fail('job already claimed, another run or market action active; inspect manually');
   if (exposure) recordExposureRun(db, jobId, exposure);
@@ -328,7 +337,7 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
   const side = decision!.side as 'LONG' | 'SHORT';
   const candidate = verified[side];
   if (!candidate) reject(`no valid ${side} quote available`, decision!);
-  if (version === 2) {
+  if (hasOrderBook(version)) {
     // The fill pays and delivers from the quote's own maker; pin the run to it, and an
     // approved order may only be filled against the maker that was approved.
     const quoteMaker = candidate!.quote.maker!.toLowerCase();
@@ -416,7 +425,8 @@ async function cmdHedge(seriesId: string, jobId: string, quotesFile: string): Pr
 
   // Version-aware calldata: the v2 tuple carries the quote's maker, so the contract
   // verifies the signature and pulls inventory from exactly that account.
-  const data = encodeFill(version, candidate!.quote, units, totalMicros);
+  // v3: maxTotalMicros caps price plus the taker fee.
+  const data = encodeFill(version, candidate!.quote, units, totalMicros + (config.feeBps ? feeMicrosFor(totalMicros, config.feeBps) : 0n));
   try {
     await client.call({ account: hedger, to: marketAddress, data });
   } catch {
@@ -470,7 +480,8 @@ async function cmdReconcile(jobId: string): Promise<void> {
   for (const log of receipt!.logs) {
     if (log.address.toLowerCase() !== marketAddress.toLowerCase()) continue;
     try {
-      const decoded = decodeEventLog({ abi: HEDGENT_MARKET_ABI, data: log.data, topics: log.topics });
+      // v3 TradeFilled carries feeMicros (a different topic), so try its ABI first.
+      const decoded = decodeAnyMarketLog(log);
       if (decoded.eventName !== 'TradeFilled') continue;
       matched = decoded.args as { taker: string; maker: string; nonce: bigint; side: number; units: bigint; totalMicros: bigint };
     } catch {
@@ -502,10 +513,65 @@ async function cmdReconcile(jobId: string): Promise<void> {
   console.log(JSON.stringify({ jobId, outcome: 'filled', txHash: run.txHash }));
 }
 
+type AnyLog = { data: Hex; topics: [Hex, ...Hex[]] | [] };
+
+/** Decode a market log with the v3 ABI (fee-bearing TradeFilled, Voided), falling back to the v1/v2 ABI. */
+function decodeAnyMarketLog(log: AnyLog) {
+  try {
+    return decodeEventLog({ abi: HEDGENT_MARKET_V3_ABI, data: log.data, topics: log.topics });
+  } catch {
+    return decodeEventLog({ abi: HEDGENT_MARKET_ABI, data: log.data, topics: log.topics });
+  }
+}
+
+/** Real-chain adapter for the v3 settle/void flow; `relayerKey` only pays gas. */
+function v3Chain(client: ReturnType<typeof publicClient>, relayerKey: Hex, marketAddress: Address): V3Chain {
+  const relayer = privateKeyToAccount(relayerKey).address;
+  return {
+    config: (): Promise<OnchainMarketConfig> => readMarketConfig(client, marketAddress, 3),
+    now: () => chainNow(client),
+    simulate: async (data) => { await client.call({ account: relayer, to: marketAddress, data }); },
+    send: (data, persist) => signAndSend(client, relayerKey, marketAddress, data, persist),
+  };
+}
+
+async function cmdSettleV3(evidenceHash: string): Promise<void> {
+  const env = process.env;
+  const marketAddress = parseMarketAddress(env);
+  const db = openOperatorDb(env);
+  const market = readMarket(db, marketAddress);
+  if (!market) fail('market is not registered');
+  const client = publicClient();
+  await requireTestnet(client);
+  try {
+    const r = await settleV3(db, market!, evidenceHash, publisherKeysFromEnv(env), v3Chain(client, parseRelayerKey(env), marketAddress));
+    console.log(JSON.stringify({ actionKey: r.actionKey, outcome: 'submitted', txHash: r.txHash, signers: r.signers }));
+  } catch (err) {
+    fail(err instanceof V3ActionError ? err.message : 'unexpected settle error; inspect state manually before any retry');
+  }
+}
+
+async function cmdVoid(seriesId: string): Promise<void> {
+  const env = process.env;
+  const marketAddress = parseMarketAddress(env);
+  const db = openOperatorDb(env);
+  const market = readMarket(db, marketAddress);
+  if (!market || market.version !== 3 || market.seriesId !== seriesId) fail('not a registered v3 market of this series');
+  const client = publicClient();
+  await requireTestnet(client);
+  try {
+    const r = await voidV3(db, market!, v3Chain(client, parseRelayerKey(env), marketAddress));
+    console.log(JSON.stringify({ actionKey: r.actionKey, outcome: 'submitted', txHash: r.txHash }));
+  } catch (err) {
+    fail(err instanceof V3ActionError ? err.message : 'unexpected void error; inspect state manually before any retry');
+  }
+}
+
 async function cmdSettle(seriesId: string, evidenceHash: string): Promise<void> {
   const env = process.env;
-  const publisherKey = parsePrivateKey(env, 'PUBLISHER_PRIVATE_KEY');
   const marketAddress = parseMarketAddress(env);
+  if (readMarket(openOperatorDb(env), marketAddress)?.version === 3) return cmdSettleV3(evidenceHash);
+  const publisherKey = parsePrivateKey(env, 'PUBLISHER_PRIVATE_KEY');
   const db = openOperatorDb(env);
   const client = publicClient();
   await requireTestnet(client);
@@ -668,11 +734,20 @@ async function cmdReconcileAction(actionKey: string): Promise<void> {
     if (log.address.toLowerCase() !== marketAddress.toLowerCase()) continue;
     let decoded;
     try {
-      decoded = decodeEventLog({ abi: HEDGENT_MARKET_ABI, data: log.data, topics: log.topics });
+      decoded = decodeAnyMarketLog(log);
     } catch {
       continue;
     }
-    if (action.kind === 'settle' && decoded.eventName === 'Settled') {
+    if (action.kind === 'settle' && expected.kind === 'void' && decoded.eventName === 'Voided') {
+      const args = decoded.args as { longMicros: bigint; shortMicros: bigint };
+      if (args.longMicros !== 500_000n || args.shortMicros !== 500_000n) {
+        fail('Voided event fields do not match the even split; unresolved — inspect manually');
+      }
+      recordActionConfirmed(db, actionKey, JSON.stringify({ voided: true, longMicros: args.longMicros.toString(), shortMicros: args.shortMicros.toString() }));
+      console.log(JSON.stringify({ actionKey, outcome: 'confirmed' }));
+      return;
+    }
+    if (action.kind === 'settle' && expected.kind !== 'void' && decoded.eventName === 'Settled') {
       const args = decoded.args as { indexE6: bigint; observedAt: bigint; evidenceHash: string; longMicros: bigint; shortMicros: bigint };
       const exact =
         args.evidenceHash.toLowerCase() === String(expected.evidenceHash).toLowerCase() &&
@@ -735,6 +810,9 @@ async function main(): Promise<void> {
     case 'settle':
       if (args.length !== 2) fail('usage: market settle <seriesId> <evidenceHash>');
       return cmdSettle(args[0], args[1]);
+    case 'void':
+      if (args.length !== 1) fail('usage: market void <seriesId>');
+      return cmdVoid(args[0]);
     case 'redeem':
       if (args.length !== 1) fail('usage: market redeem <jobId>');
       return cmdRedeem(args[0]);
@@ -742,7 +820,7 @@ async function main(): Promise<void> {
       if (args.length !== 1) fail('usage: market reconcile-action <actionKey>');
       return cmdReconcileAction(args[0]);
     default:
-      fail('usage: market <hedge|approve|deny|reconcile|settle|redeem|reconcile-action> ...');
+      fail('usage: market <hedge|approve|deny|reconcile|settle|void|redeem|reconcile-action> ...');
   }
 }
 
