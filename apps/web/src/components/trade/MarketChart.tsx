@@ -31,6 +31,8 @@ export default function MarketChart({ market, history, trades, now, loading = fa
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const refs = useRef<{ chart: IChartApi; lines: ISeriesApi<'Line'>[] } | null>(null);
+  // Y range follows the data (at least 10 cents wide) so a slow-moving market still shows its movement.
+  const range = useRef({ min: 0, max: 1 });
 
   useEffect(() => {
     const host = hostRef.current;
@@ -46,7 +48,7 @@ export default function MarketChart({ market, history, trades, now, loading = fa
     const line = (color: string, title: string, dots = false) => chart.addSeries(LineSeries, {
       color, lineWidth: 2, title, priceLineVisible: false, lastValueVisible: !dots,
       ...(dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 4 } : {}),
-      autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } }),
+      autoscaleInfoProvider: () => ({ priceRange: { minValue: range.current.min, maxValue: range.current.max } }),
     });
     refs.current = {
       chart,
@@ -74,6 +76,12 @@ export default function MarketChart({ market, history, trades, now, loading = fa
     if (last && end > last.time) fair.push({ time: end as UTCTimestamp, long: last.long });
     const fills = (side: Trade['side']) =>
       series(trades.filter((t) => t.side === side).map((t) => ({ time: t.timestamp as UTCTimestamp, value: Number(t.unitPriceMicros) / 1e6 })));
+    const all = [...fair.flatMap((p) => [p.long, 1 - p.long]), ...trades.map((t) => Number(t.unitPriceMicros) / 1e6)];
+    if (all.length) {
+      const lo = Math.min(...all), hi = Math.max(...all);
+      const half = Math.max(hi - lo, 0.1) / 2 + 0.02, mid = (hi + lo) / 2;
+      range.current = { min: Math.max(0, mid - half), max: Math.min(1, mid + half) };
+    }
     r.lines[0].setData(series(fair.map((p) => ({ time: p.time, value: p.long }))));
     r.lines[1].setData(series(fair.map((p) => ({ time: p.time, value: 1 - p.long }))));
     r.lines[2].setData(fills('LONG'));
