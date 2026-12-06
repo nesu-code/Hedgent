@@ -9,7 +9,7 @@ import { shortId } from '../../lib/format';
 import { band, claimPrice, SPREAD, usd } from '../../lib/market';
 import { breakEvenLevel, fmtLevel, payoutSentence, priceOf } from '../../lib/price';
 import { bandWidth, DEFAULT_EXPOSURE, MIN_EXPOSURE, protectSize, payoutRows } from '../../lib/protect';
-import { SIDE_CHIP } from '../../lib/sides';
+import { SIDE_CHIP, sideLabels, sideSubject } from '../../lib/sides';
 import { useToast } from '../app/Toasts';
 import { Hint, InfoTip } from '../ui/Hint';
 import BandPayoff from './BandPayoff';
@@ -19,6 +19,7 @@ type Mode = 'trade' | 'mint' | 'redeem';
 type Position = Positions['positions'][number];
 const SIDE_INDEX: Record<ClaimSide, number> = { LONG: 0, SHORT: 1 };
 const PRESETS = [1, 5, 10];
+const EXPOSURE_PRESETS = [10, 50, 100];
 
 function Row({ label, value, tone }: { label: ReactNode; value: string; tone?: string }) {
   return (
@@ -29,9 +30,10 @@ function Row({ label, value, tone }: { label: ReactNode; value: string; tone?: s
   );
 }
 
-export default function OrderPanel({ market, wallet, position, usdcMicros, onDone }: {
+export default function OrderPanel({ market, wallet, initialSide = 'LONG', position, usdcMicros, onDone }: {
   market: Market;
   wallet: Wallet;
+  initialSide?: ClaimSide;
   position: Position | undefined;
   usdcMicros: string | undefined;
   onDone: () => void;
@@ -39,7 +41,7 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
   const settled = market.status === 'settled';
   const open = market.status === 'open';
   const [mode, setMode] = useState<Mode>(settled ? 'redeem' : 'trade');
-  const [side, setSide] = useState<ClaimSide>('LONG');
+  const [side, setSide] = useState<ClaimSide>(initialSide);
   const [units, setUnits] = useState(1);
   const [advanced, setAdvanced] = useState(false);
   const [exposure, setExposure] = useState(String(DEFAULT_EXPOSURE));
@@ -71,7 +73,8 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
   const balance = usdcMicros ? Number(usdcMicros) / 1e6 : 0;
   const { lower, upper } = band(market);
   const price = priceOf(market);
-  const what = price ? 'price' : 'index';
+  const what = price ? 'price' : 'level';
+  const labels = sideLabels(market);
 
   // Protect flow: dollars of exposure -> claims (see lib/protect.ts), priced by one signed quote.
   const exposureUsd = Number(exposure);
@@ -199,13 +202,13 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
     </div>
   );
 
-  const cta = (label: string, onClick: () => void, extraClass = '', disabled = false) => {
-    if (!wallet.account) return <button type="button" className="cta" onClick={() => void wallet.connect()}>{wallet.hasProvider ? 'Connect wallet' : 'Install MetaMask'}</button>;
+  const cta = (label: string, onClick: () => void, extraClass = '', disabled = false, connectLabel = 'Connect wallet') => {
+    if (!wallet.account) return <button type="button" className="cta" onClick={() => void wallet.connect()}>{wallet.hasProvider ? connectLabel : 'Install MetaMask'}</button>;
     if (wallet.wrongChain) return <button type="button" className="cta warn" onClick={() => void wallet.switchChain()}>Switch to Hedera testnet</button>;
-    return <button type="button" className={`cta ${extraClass}`} disabled={!ready || tx.busy || disabled} onClick={onClick}>{tx.busy ? 'Confirm in wallet…' : quoting ? 'Getting quote…' : label}</button>;
+    return <button type="button" className={`cta ${extraClass}`} disabled={!ready || tx.busy || disabled} onClick={onClick}>{tx.busy ? 'Confirm in wallet…' : quoting ? 'Getting your price…' : label}</button>;
   };
 
-  const safety = <p className="note"><Hint term="collateral">Fully collateralized</Hint>: every claim is backed $1 in the market contract. No leverage, no liquidation, the most you can lose is what you pay.</p>;
+  const safety = <p className="note">Test tokens. You can never lose more than you pay. No liquidation.<InfoTip term="collateral" /></p>;
 
   return (
     <aside className="t-frame order" aria-label="Order">
@@ -256,57 +259,70 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
               </>
             ) : (
               <>
-                <div className="protect-q" id="pq-worry">What are you worried about?</div>
-                <div className="protect-pick" role="group" aria-labelledby="pq-worry">
-                  <button type="button" className="l" aria-pressed={side === 'LONG'} onClick={() => setSide('LONG')}>
-                    <b>Price rises</b>
-                    <span>Pick Rises if a higher price hurts you ({sideExample(market, 'LONG')}).</span>
-                  </button>
-                  <button type="button" className="s" aria-pressed={side === 'SHORT'} onClick={() => setSide('SHORT')}>
-                    <b>Price falls</b>
-                    <span>Pick Falls if a lower price hurts you ({sideExample(market, 'SHORT')}).</span>
-                  </button>
+                <div className="protect-q" id="pq-worry">Protect against...</div>
+                <div className="protect-pick two" role="group" aria-labelledby="pq-worry">
+                  {(['LONG', 'SHORT'] as const).map((sd) => (
+                    <button key={sd} type="button" className={sd === 'LONG' ? 'l' : 's'} aria-pressed={side === sd} onClick={() => setSide(sd)}>
+                      <b>{labels[sd]}</b>
+                      <span>{sideExample(market, sd)}</span>
+                    </button>
+                  ))}
                 </div>
-                <p className="hint">Also called <Hint term="long">LONG</Hint> and <Hint term="short">SHORT</Hint>.</p>
 
                 <div className="field">
-                  <div className="field-top"><label htmlFor="px-exposure">How much do you want to protect?</label></div>
+                  <div className="field-top"><label htmlFor="px-exposure">How much do you want to cover?</label></div>
+                  <div className="quick" role="group" aria-label="Amount presets">
+                    {EXPOSURE_PRESETS.map((p) => (
+                      <button key={p} type="button" aria-pressed={exposureOk && exposureUsd === p} onClick={() => setExposure(String(p))}>${p}</button>
+                    ))}
+                  </div>
                   <div className="inp">
                     <span className="num" aria-hidden="true">$</span>
                     <input id="px-exposure" type="number" min={MIN_EXPOSURE} step="1" inputMode="decimal" value={exposure}
                       aria-invalid={!exposureOk} onChange={(e) => setExposure(e.target.value)} />
                   </div>
                   {!exposureOk && <p className="hint down">Enter at least ${MIN_EXPOSURE}.</p>}
-                  {exposureOk && sized.capped && <p className="hint">One quote covers up to about ${sized.coveredUsd.toLocaleString('en-US')}; you can repeat.</p>}
+                  {exposureOk && sized.capped && <p className="hint">Covers up to ${sized.coveredUsd.toLocaleString('en-US')} per purchase.</p>}
                 </div>
 
-                <div className="protect-sum">
-                  <p>You pay about <b className="num">{usd(protectCost)}</b> now (includes the ~{SPREAD * 100}% <Hint term="spread">spread</Hint>).</p>
-                  <p>The <Hint term="maxLoss">most you can lose</Hint> is <b className="num">{usd(protectCost)}</b>.</p>
+                <div className="protect-card">
+                  <p className="protect-line">
+                    You pay {usd(protectCost)}. If {sideSubject(market)} ends {side === 'LONG' ? 'above' : 'below'} {fmtLevel(market, side === 'LONG' ? upper : lower)} you get {usd(claims)}.
+                  </p>
+                  <div className="protect-stats">
+                    <div><span><Hint term="spread">You pay</Hint></span><b className="num">{usd(protectCost)}</b></div>
+                    <div><span>Best case you get</span><b className="num up">{usd(claims)}</b><em className="num">{(claims / protectCost).toFixed(1)}x</em></div>
+                    <div><span>Worst case you lose</span><b className="num down">{usd(protectCost)}</b></div>
+                  </div>
+                  <p className="hint"><Hint term="breakEven">Break-even</Hint>: {sideSubject(market)} at {breakEvenLevel(market, side, protectCost / claims)}</p>
+                </div>
+
+                <details className="protect-more">
+                  <summary>See payout at other prices</summary>
+                  <table className="tbl num protect-tbl">
+                    <thead><tr><th>If the final {what} is…</th><th>you receive</th></tr></thead>
+                    <tbody>
+                      {rows.map((r) => (
+                        <tr key={r.key}><td>{r.level} <span className="dim">{r.note}</span></td><td>{r.receive}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
                   {market.version === 2 && live?.res.quote.maker && (
-                    <p>Quoted by <a className="link num" href={accountUrl(live.res.quote.maker)} target="_blank" rel="noreferrer">{shortId(live.res.quote.maker)}</a> (market maker).</p>
+                    <p className="hint">Quoted by <a className="link num" href={accountUrl(live.res.quote.maker)} target="_blank" rel="noreferrer">{shortId(live.res.quote.maker)}</a> (market maker).</p>
                   )}
-                </div>
-                <table className="tbl num protect-tbl">
-                  <thead><tr><th>If the final {what} is…</th><th>you receive</th></tr></thead>
-                  <tbody>
-                    {rows.map((r) => (
-                      <tr key={r.key}><td>{r.level} <span className="dim">{r.note}</span></td><td>{r.receive}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="hint">This only covers prices between {fmtLevel(market, lower)} and {fmtLevel(market, upper)}. Outside that range the payout stops at $0 or $1 per claim.</p>
-                <p className="hint">Never liquidated: you paid up front.</p>
-                {live && <p className="hint">Quote locked in for {Math.max(0, Number(live.res.quote.validUntil) - now)}s.</p>}
-                {quoteExpired && <p className="hint down">That quote expired. Get a new one.</p>}
+                </details>
+                {live && <p className="hint">Price locked for {Math.max(0, Number(live.res.quote.validUntil) - now)}s.</p>}
+                {quoteExpired && <p className="hint down">That price expired. Tap again to get a new one.</p>}
 
-                {cta(
-                  step === 'quote' ? 'Get a quote' : step === 'approve' ? 'Approve USDC' : 'Confirm purchase',
-                  () => void (step === 'quote' ? getQuote() : step === 'approve' ? approveUsdc() : confirmPurchase()),
-                  '',
-                  !exposureOk || quoting || (protectCost > balance && !!wallet.account),
-                )}
-                {wallet.account && protectCost > balance && <p className="hint down">Not enough USDC. <a className="link" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC ↗</a></p>}
+                {!wallet.account ? cta('', () => undefined, '', false, 'Connect wallet to protect')
+                  : wallet.wrongChain ? cta('', () => undefined)
+                  : protectCost > balance ? <a className="cta" href={FAUCETS.usdc} target="_blank" rel="noreferrer">Get test USDC to protect</a>
+                  : cta(
+                    step === 'quote' ? `Protect ${usd(exposureOk ? exposureUsd : DEFAULT_EXPOSURE)}` : step === 'approve' ? 'Approve USDC' : `Confirm and pay ${usd(protectCost)}`,
+                    () => void (step === 'quote' ? getQuote() : step === 'approve' ? approveUsdc() : confirmPurchase()),
+                    '',
+                    !exposureOk || quoting,
+                  )}
               </>
             )}
             {safety}
@@ -361,9 +377,9 @@ export default function OrderPanel({ market, wallet, position, usdcMicros, onDon
 /** One concrete reason to pick a side, matched to what the market tracks. */
 function sideExample(market: Market, side: 'LONG' | 'SHORT'): string {
   const kind = market.underlying?.kind;
-  if (kind === 'gpu') return side === 'LONG' ? 'for example you rent GPUs' : 'for example you rent GPUs out';
-  if (kind === 'polymarket') return side === 'LONG' ? 'for example you hold NO' : 'for example you hold YES';
-  if (kind === 'usdt-usd') return side === 'LONG' ? 'for example you owe USDT' : 'for example you hold USDT';
-  if (kind === 'ai-cost-blend') return side === 'LONG' ? 'for example you pay for AI compute' : 'for example you sell AI compute';
-  return side === 'LONG' ? 'for example you plan to buy it' : 'for example you hold it';
+  if (kind === 'gpu') return side === 'LONG' ? 'e.g. you rent GPUs' : 'e.g. you rent GPUs out';
+  if (kind === 'polymarket') return side === 'LONG' ? 'e.g. you hold NO' : 'e.g. you hold YES';
+  if (kind === 'usdt-usd') return side === 'LONG' ? 'e.g. you owe USDT' : 'e.g. you hold USDT';
+  if (kind === 'ai-cost-blend') return side === 'LONG' ? 'e.g. you pay for AI compute' : 'e.g. you sell AI compute';
+  return side === 'LONG' ? 'e.g. you plan to buy it' : 'e.g. you hold it';
 }

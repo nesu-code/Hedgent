@@ -64,17 +64,17 @@ export const GLOSSARY = {
   },
   quote: {
     label: 'Quote',
-    short: 'A price offer for claims, signed by the market maker and valid for about 60 seconds.',
+    short: 'A price offered for your cover, good for about a minute.',
     long: 'You buy it by approving USDC and then filling the quote from your own wallet. If it expires first, ask for a new one.',
   },
   spread: {
     label: 'Spread / edge',
-    short: "How much a quote costs above fair value. Here it is about 2%, which is the maker's margin.",
+    short: 'Your price includes about 2% on top of fair value. That is the market maker\'s fee.',
     long: 'If fair value is $0.50, a quote around $0.51 includes about 2% on top.',
   },
   collateral: {
     label: 'Collateral',
-    short: 'USDC locked in the market contract to back every claim at $1. Nothing is lent out and nothing is borrowed.',
+    short: 'Every claim is backed by $1 of USDC held in the market contract.',
     long: 'This is why there is no leverage and no liquidation: the full $1 per pair is already set aside.',
   },
   leverage: {
@@ -83,7 +83,7 @@ export const GLOSSARY = {
   },
   maxLoss: {
     label: 'Max loss',
-    short: 'The most you can lose: the USDC you pay up front. A claim cannot go below $0.',
+    short: 'The most you can lose is what you pay up front.',
     long: 'Buying 5 claims at $0.52 each costs $2.60. That $2.60 is your worst case.',
   },
   maxPayout: {
@@ -96,7 +96,7 @@ export const GLOSSARY = {
   },
   breakEven: {
     label: 'Break-even price',
-    short: 'The final price at which your claim pays back exactly what you paid. Better than that, you profit.',
+    short: 'The final price where you get back exactly what you paid.',
   },
   mintPair: {
     label: 'Mint pair',
