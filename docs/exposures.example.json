@@ -23,5 +23,13 @@
     "hedgeRatioPct": 50,
     "kind": "polymarket",
     "slug": "will-satoshi-move-any-bitcoin-in-2026"
+  },
+  {
+    "id": "claude-seats-idr",
+    "label": "Claude seats: 40 x $30 x 12 = $14,400 USD per year, hurts when the rupiah weakens (usd-idr up)",
+    "valueUsd": 14400,
+    "hurtsWhen": "up",
+    "hedgeRatioPct": 100,
+    "kind": "usd-idr"
   }
 ]

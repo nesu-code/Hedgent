@@ -69,6 +69,7 @@ function coverageText(view: ReturnType<typeof marketView>): string {
   const price = view.underlying?.price;
   if (price) {
     const [lo, hi] = [price.lower, price.upper].map((v) => v.toFixed(price.decimals));
+    if (price.unit === 'IDR per USD') return `covers moves between Rp ${Number(lo).toLocaleString('en-US')} and Rp ${Number(hi).toLocaleString('en-US')} per USD`;
     return price.unit === 'USD' || price.unit === '$/GPU-hour' ? `covers moves between $${lo} and $${hi}` : `covers moves between ${lo} and ${hi} ${price.unit}`;
   }
   return `covers index moves between ${(Number(view.lowerE6) / 1e6).toFixed(2)} and ${(Number(view.upperE6) / 1e6).toFixed(2)} (index points, 100 = baseline)`;
