@@ -1,5 +1,7 @@
 # For judges: verify Hedgent in 3 minutes
 
+**Fastest path: open the live site, no wallet needed: https://usehedgent.pages.dev/try** (guided, 2 minutes). Everything below is for checking the proof on Hedera.
+
 Hedgent lets a person or an AI agent protect itself from a price move. You pay a small amount up front, you
 cannot be liquidated, and every claim is backed by USDC. An agent can do it on its own: it buys data over x402,
 a model chooses a side or HOLD, code sizes the order inside hard caps, and the decision is anchored on Hedera

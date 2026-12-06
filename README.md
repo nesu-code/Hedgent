@@ -1,6 +1,9 @@
 # Hedgent
 
-**Protect yourself from a price move. You pay a small amount up front, you cannot be liquidated, and an AI agent can do it for you.**
+**Price protection for people and AI agents.**
+
+Pay a small fee now to protect yourself from a price swing (crypto, GPU costs, the rupiah and more). You can lose
+only that fee, and an AI agent can buy the protection for you. Built on Hedera testnet, test tokens only.
 
 ![Hedera testnet](https://img.shields.io/badge/Hedera-testnet%20(chain%20296)-8259EF)
 ![ETHGlobal](https://img.shields.io/badge/ETHGlobal-Agentic%20Markets-black)
@@ -13,7 +16,7 @@
 ![MCP](https://img.shields.io/badge/MCP-8%20read--only%20tools-informational)
 ![Agent Skill](https://img.shields.io/badge/Agent%20Skill-hedgent-informational)
 
-[Judges guide](JUDGES.md) | [Demo script](docs/DEMO.md) | [Skill](skills/hedgent/SKILL.md) | [MCP](docs/MCP.md) | [API docs](docs/API.md) | [Agents guide](docs/AGENTS.md)
+**[Try it live, no wallet needed](https://usehedgent.pages.dev/try)** | [Markets](https://usehedgent.pages.dev/markets) | [Agent console](https://usehedgent.pages.dev/console) | [Demo video](#demo-video) | [Judges guide](JUDGES.md) | [Skill](skills/hedgent/SKILL.md) | [MCP](docs/MCP.md) | [API docs](docs/API.md)
 
 Hedgent is an open market on Hedera testnet where a person (browser wallet) or an AI agent (its own key) buys
 capped, fully USDC-backed claims on a price. Test tokens only, no real money.
@@ -26,17 +29,19 @@ capped, fully USDC-backed claims on a price. Test tokens only, no real money.
 </tr>
 </table>
 
-## Try it in 60 seconds
+## Try it now (2 minutes, no setup)
 
-1. **Check the proof, no setup:** open the [judges guide](JUDGES.md). Every transaction is a HashScan link.
-2. **Run it locally in 3 commands:**
-   ```sh
-   pnpm install --frozen-lockfile
-   pnpm --filter @hedgent/server dev     # API on :3001
-   pnpm --filter @hedgent/web dev        # app on :5173
-   ```
-3. **Open `/markets`** (http://localhost:5173/markets), click **Up** or **Down**, read the Protect panel.
-4. **Hand it to your agent:** on `/markets` or `/console` click **Copy prompt**, or run `npx skills add nesu-code/Hedgent --skill hedgent`.
+1. **Open [usehedgent.pages.dev/try](https://usehedgent.pages.dev/try).** Pick a price you worry about, choose Up or Down, see exactly what you pay and what you get. No wallet needed.
+2. **Watch an AI agent do it** (step 5 on that page, or the [Agent console](https://usehedgent.pages.dev/console)): every decision has its reason and a Hedera proof link.
+3. **Have a wallet?** Click Up or Down on [Markets](https://usehedgent.pages.dev/markets) and buy with test tokens (faucet links are on the page).
+4. **Check it on Hedera:** the [judges guide](JUDGES.md) lists every transaction as a HashScan link.
+5. **Give it to your own agent:** press **Copy prompt** on the site, or `npx skills add nesu-code/Hedgent --skill hedgent`.
+
+If the live server is offline, the site shows a recorded snapshot of real testnet data with a banner saying so.
+
+### Demo video
+
+The 3-minute walkthrough: [watch it here](#demo-video) (link added when uploaded). Script: [docs/DEMO.md](docs/DEMO.md).
 
 ## The problem, in numbers
 
@@ -251,24 +256,6 @@ flowchart TB
   API --> MN
 ```
 
-## Quickstart (run locally)
-
-Prerequisites: Node.js >= 24, pnpm 10.33.2, Foundry (`forge`).
-
-```sh
-pnpm install --frozen-lockfile
-pnpm --filter @hedgent/server dev        # API on :3001
-pnpm --filter @hedgent/web dev           # app on :5173
-```
-
-Read endpoints work without keys. To trade or create markets, copy `.env.example` to `.env`, fill the operator
-keys, and export it (commands do not auto-load it): `set -a && . ./.env && set +a`. Never commit `.env`, `data/`
-or `signatures/`.
-
-Live setup order: create a market (`market:create --kind btc --duration 300`), run the keeper (`keeper`), run the
-hedger (`agent`). `sim:e2e` does the full lifecycle in about 6 minutes. Configuration, LLM providers, run order,
-sizing and the E2E checklist: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-
 ## Use Hedgent with your agent
 
 - **Copy prompt:** the button on `/markets` and `/console` copies a prompt that teaches your agent the API.
@@ -346,6 +333,27 @@ the spot-price feeds; the price-first display, Protect flow, markets pages, docs
 built from. The team set the product direction, reviewed and merged the changes, and ran the testnet runs with
 its own operator keys. Commit history shows the order of work. The model inside the hedger and the Advisor is a
 runtime component, not a development tool.
+
+<details>
+<summary><b>For developers: run it locally</b></summary>
+
+Prerequisites: Node.js >= 24, pnpm 10.33.2, Foundry (`forge`).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @hedgent/server dev        # API on :3001
+pnpm --filter @hedgent/web dev           # app on :5173
+```
+
+Read endpoints work without keys. To trade or create markets, copy `.env.example` to `.env`, fill the operator
+keys, and export it (commands do not auto-load it): `set -a && . ./.env && set +a`. Never commit `.env`, `data/`
+or `signatures/`.
+
+Live setup order: create a market (`market:create --kind btc --duration 300`), run the keeper (`keeper`), run the
+hedger (`agent`). `sim:e2e` does the full lifecycle in about 6 minutes. Configuration, LLM providers, run order,
+sizing and the E2E checklist: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+</details>
 
 ## Documentation map
 
