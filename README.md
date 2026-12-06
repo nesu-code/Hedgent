@@ -34,7 +34,7 @@ The market engine is generic: an underlying, a band and an expiry.
 | **You or your agent** (has a price risk) | A small premium up front, e.g. $5.25 | Up to $10 if the price ends at the top of the range. The most you can lose is the $5.25 |
 | **The maker** (takes the other side) | Locks $1 per pair as collateral in the contract | The premium, which includes a ~2% spread over fair value. It loses if the price moves against the side it keeps |
 | **Another agent buying our data or a hedge plan** | $0.01 per index snapshot, $0.02 per hedge plan, over x402 | The data or the plan |
-| **The protocol** | nothing | There is no protocol fee yet |
+| **The protocol** | nothing on v1 and v2 markets. On v3 markets the taker pays a fee of up to 1% on top of the quoted price (0.5% on our test markets) | The fee, sent to a fee recipient we control. It is zero on every earlier market |
 
 So the people who benefit are anyone whose costs or bets move with a price (a GPU renter, a holder, a
 Polymarket bettor) and anyone willing to sell that protection for the spread. Today the maker and the data
@@ -133,8 +133,13 @@ do not: Chainlink CRE settlement, Kuru order books for secondary trading, and pa
 - **Testnet only, and the market is mostly ours.** The house maker, hedger, Advisor and the x402 seller are run
   by us, and the only second maker and buyer were our own test accounts. There are no outside users yet, so
   activity is not evidence of demand.
-- **Settlement is operator-published.** One publisher key calls `settle` with an HCS-anchored price; if it
-  misses the deadline the collateral stays locked. A quorum of publishers is the next step.
+- **Settlement is operator-published on v1 and v2.** One publisher key calls `settle` with an HCS-anchored price; if it
+  misses the deadline the collateral stays locked.
+- **Contract v3 is new and unaudited.** It adds an M-of-N publisher quorum that anyone can relay, `voidMarket()`
+  after a missed deadline (every claim pays $0.50, so nothing stays locked) and a taker fee. The quorum is 2-of-3
+  with three keys **we control**, so it is a mechanism, not yet independent trust: it removes a single point of
+  failure and a single signature, but not our control of the data. Real independence needs outside publishers.
+  The fee goes to an account we control.
 - **Contract v2 is new and unaudited.** It was proven with one live fill and one keeper settlement
   (`btc-v2-s4`); v1 markets are unchanged. Our first v2 market (`btc-v2-1h`) was never settled because the
   keeper read it as a v1 contract; its collateral is locked. The bug is fixed and covered by the second market.

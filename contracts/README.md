@@ -73,6 +73,48 @@ inventory shortfall and missing approval (atomic revert), expiry of quote and ma
 domain separation from v1, and a two-maker lifecycle that redeems to an empty vault. On the mock EVM a v2 `fill`
 costs about 139k gas against 138.7k for v1.
 
+## HedgentMarketV3: publisher quorum, void, taker fee (new, unaudited, testnet only)
+
+`src/HedgentMarketV3.sol` reuses the V2 order book (quotes name their maker, per-maker nonces, wildcard taker)
+and fixes three weaknesses of V2. V1 and V2 are unchanged and keep their tests.
+
+- **M-of-N publisher quorum, permissionless relaying.** The constructor takes `address[] publishers` (1 to 7,
+  distinct, nonzero) and `uint8 threshold`. `settle(indexE6, observedAt, evidenceHash, bytes[] signatures)` can be
+  called by **anyone**. It needs `threshold` signatures, each over the EIP-712 type
+  `Observation(address market,uint256 indexE6,uint64 observedAt,bytes32 evidenceHash)` in the domain
+  `HedgentMarket` / version `"3"` / chain id / this contract. Publishers only sign off-chain and never pay gas.
+  Signatures must be sorted by signer address strictly ascending, so a duplicate signer cannot be counted twice,
+  and every supplied signature must come from a publisher. The old checks stay: market expired, before the
+  settlement deadline, `expiry <= observedAt <= now`, nonzero evidence hash, once only. The signed market and
+  index make a signature for another market or another number useless.
+- **`voidMarket()` instead of locked collateral.** Anyone may call it once `block.timestamp > settlementDeadline`
+  and the market is not settled. It sets `settled` and `voided` and an even split (`longMicros = shortMicros =
+  500000`), emits `Voided`, and `redeem` then pays exactly $0.50 per claim. One LONG plus one SHORT still redeems
+  for exactly $1, so the vault drains to zero.
+- **Taker fee on fills.** The constructor takes `feeBps` (max 100, i.e. 1%) and `feeRecipient`. A taker who fills a
+  quote pays the quoted `units * price` to the maker **plus** `fee = ceil(units * price * feeBps / 10000)` to
+  `feeRecipient`. The fee is paid by the taker on top of the quote: the maker always receives exactly the quoted
+  price, and `maxTotalMicros` caps price plus fee. `TradeFilled` now carries `feeMicros` (a new event topic, so
+  v1/v2 decoders do not read v3 fills). With `feeBps = 0` a fill behaves exactly like V2.
+
+The quote EIP-712 domain version is `"3"` (every v2 quote signature is invalid on v3).
+
+Deploy (constructor `collateral publishers threshold feeBps feeRecipient expiry settlementDeadline lowerE6 upperE6`):
+
+```sh
+forge create --broadcast --rpc-url https://testnet.hashio.io/api --chain 296 \
+  --private-key $DEPLOYER_KEY src/HedgentMarketV3.sol:HedgentMarketV3 \
+  --constructor-args 0x0000000000000000000000000000000000068cda "[$PUB1,$PUB2,$PUB3]" 2 50 $FEE_RECIPIENT \
+  $EXPIRY $DEADLINE $LOWER_E6 $UPPER_E6
+```
+
+The server path is `pnpm --filter @hedgent/server market:create --contract-version 3 --publishers 3 --threshold 2 --fee-bps 50`.
+`test/HedgentMarketV3.t.sol` (24 tests) covers quorum met and not met, a duplicate signer, a non-publisher signer,
+a wrong market or index in the signed message, unsorted signatures, the settle window, relay by a random address,
+void before and after the deadline, void when already settled, a void redeem that pays exactly $0.50 per claim and
+leaves the vault at zero, fee math for several `feeBps` and prices including rounding up, the fee cap check, and
+`feeBps = 0` equal to V2.
+
 ## Test limitations — read before trusting
 
 Tests run against a **mock HTS etched at `0x167`** plus a plain OpenZeppelin ERC20 standing in for test USDC. This proves how the market logic handles response codes, allowances and atomicity — it does **not** prove native HTS behavior on network: key enforcement, real precompile semantics, token association requirements, and mirror indexing are all absent.

@@ -145,6 +145,35 @@ maker: for v2 the tuple is
 (`0x0` for an open book quote). Fill the `units` you asked for (a book quote may allow more), with
 `maxTotalMicros = totalMicros`.
 
+### Contract v3: quorum settlement, void and a taker fee (new, unaudited)
+
+`version: 3` (`HedgentMarketV3`) keeps the v2 order book and quote struct, with the EIP-712 domain version `"3"`,
+and changes three things. The market listing then also carries `feeBps`, `threshold`, `publishers` and `voided`.
+
+- **Fee.** The taker pays the quoted price **plus** a fee of `ceil(price * feeBps / 10000)` to a fee recipient;
+  the maker still receives exactly the quote. `POST /v1/quotes` on a v3 market adds `feeBps`, `feeMicros` and
+  `totalWithFeeMicros` next to `totalMicros` (the price to the maker). Approve and cap the fill with
+  `totalWithFeeMicros` (`maxTotalMicros` covers price plus fee). v1 and v2 responses are unchanged.
+- **Quorum settlement, anyone can relay.** `settle` needs `threshold` distinct publisher signatures over the
+  EIP-712 `Observation(address market,uint256 indexE6,uint64 observedAt,bytes32 evidenceHash)`, sorted by signer
+  address ascending, and any account may submit them.
+- **Void.** After `settlementDeadline` with no settlement, anyone may call `voidMarket()`; every claim then
+  redeems at $0.50.
+
+### `GET /v1/settlement/:address`
+Everything needed to relay a v3 settlement from your own account (409 for other versions). It returns `phase`
+(`open`, `awaiting_observation`, `collecting_signatures`, `ready`, `settled`, `voidable`), `threshold`,
+`publishers`, the `observation` (`indexE6`, `observedAt`, `evidenceHash`) once the anchored settlement snapshot
+exists, the verified `signatures` collected so far (sorted, as `settle` needs them), and `ready`. When ready,
+`settle` holds `{ to, function, args, calldata }`: send `calldata` to `to` from any funded account, it only pays
+gas. `void` holds `voidMarket()` calldata and `available` once the deadline has passed unsettled.
+
+```sh
+pnpm --filter @hedgent/server relay <market> [--api https://<server>] [--dry-run]   # simulates, then sends settle or void
+```
+
+The relay account is `RELAYER_PRIVATE_KEY` (or `PUBLISHER_PRIVATE_KEY`) and carries no authority.
+
 ### `POST /v1/book/:market`
 A maker posts a signed sell quote. Body: `{ "quote": { "side", "maxUnits", "unitPriceMicros", "validUntil",
 "nonce", "taker", "maker", "signature" } }` (integers as decimal strings, `validUntil` unix seconds).
@@ -291,5 +320,7 @@ function in `apps/server/src/agent/speculator.ts`.
 pnpm --filter @hedgent/server market:create --kind h100 --duration 300 --band 25 --pairs 5   # new H100 market
 pnpm --filter @hedgent/server market:create --kind btc --duration 300 --pairs 5   # new spot market: btc, eth, hbar, gold (PAXG) or usdt-peg
 pnpm --filter @hedgent/server market:create --kind polymarket --pm-slug will-satoshi-move-any-bitcoin-in-2026 --duration 604800 --band 20 --pairs 5   # odds of one Polymarket market
-pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets
+pnpm --filter @hedgent/server market:create --kind btc --contract-version 3 --publishers 3 --threshold 2 --fee-bps 50 --duration 300 --settle-window 300 --pairs 1   # v3: quorum + fee (publisher keys: PUBLISHER_PRIVATE_KEY, PUBLISHER2_PRIVATE_KEY, PUBLISHER3_PRIVATE_KEY)
+pnpm --filter @hedgent/server keeper                                              # auto-settle expired markets (v3: collect quorum signatures, relay settle, void after the deadline)
+pnpm --filter @hedgent/server relay <market>                                      # any account: relay a v3 settle (or void)
 ```
