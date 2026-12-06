@@ -11,6 +11,7 @@ import MarketCard from '../components/console/MarketCard';
 import OverviewBand from '../components/console/OverviewBand';
 import PositionPreview from '../components/console/PositionPreview';
 import SettlementCard from '../components/console/SettlementCard';
+import UseWithAgent from '../components/agent/UseWithAgent';
 import UseWithAgents from '../components/console/UseWithAgents';
 import { Hint } from '../components/ui/Hint';
 import { useProofs } from '../hooks/useProofs';
@@ -98,7 +99,13 @@ export default function Dashboard() {
         <OverviewBand totals={totals} loading={loading} failed={failed} />
         <AgentTimeline events={events} loading={loading} failed={failed} />
         <BudgetPanel runway={runway.data} status={runway.status} onRetry={retry} />
-        <UseWithAgents apiBase={window.location.origin} marketAddress={quoteMarket} />
+        <div id="use-with-agents">
+          <UseWithAgent />
+          <details className="cs-audit">
+            <summary>Manual setup (MCP, HTTP, TypeScript)</summary>
+            <UseWithAgents apiBase={window.location.origin} marketAddress={quoteMarket} />
+          </details>
+        </div>
 
         <details className="cs-audit" onToggle={(e) => setAuditOpen(e.currentTarget.open)}>
           <summary>Details for auditors</summary>

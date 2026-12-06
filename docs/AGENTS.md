@@ -6,6 +6,14 @@ test USDC. Reference shapes live in [`API.md`](./API.md). Nothing below promises
 Using an MCP client (Claude Desktop, Claude Code, Cursor)? See [`MCP.md`](./MCP.md): read-only tools for markets,
 prices, the agent's proof, quotes and the hedge plan, with no code to write.
 
+## Quickest start: one prompt or a skill
+
+Open `/markets`, `/console` or the landing page and press **Copy prompt for your agent**, then paste it into Claude,
+Cursor or any agent. It lists the endpoints, how a claim pays, and the rules (ask a person before buying, never hold a
+key). The same text is an Agent Skill in [`skills/hedgent/SKILL.md`](../skills/hedgent/SKILL.md): copy the folder into
+your agent's skills directory. The MCP server ([`docs/MCP.md`](MCP.md)) is the structured option.
+
+
 ## What you need
 
 - A Hedera testnet account with an **ECDSA** key (EVM address derived from it), funded with test HBAR for gas.

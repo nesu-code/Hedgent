@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useResource } from '../../hooks/useResource';
 import type { Market } from '../../lib/api';
-import { AGENTS_DOC, MCP_CONFIG, MCP_DOC, PLACEHOLDER_MARKET, curlMarkets, curlQuote, tsSnippet } from '../../lib/agentSnippets';
+import { AGENTS_DOC, MCP_CONFIG, MCP_DOC, PLACEHOLDER_MARKET, agentPrompt, curlMarkets, curlQuote, skillFile, tsSnippet } from '../../lib/agentSnippets';
 import CodeBlock from './CodeBlock';
 import './agent.css';
 
@@ -37,9 +37,13 @@ function Body({ way, api, market }: { way: Way; api: string; market: string }) {
   );
 }
 
-/** Slim card with three buttons; each opens a modal holding the copyable snippet. Works on any page. */
+/**
+ * One button: copy a prompt that teaches the person's own agent how to use Hedgent. A small link downloads the
+ * same text as an Agent Skill (SKILL.md), and "Manual setup" opens the MCP / HTTP / TypeScript snippets.
+ */
 export default function UseWithAgent({ marketAddress, className = '' }: { marketAddress?: string | null; className?: string }) {
   const [way, setWay] = useState<Way | null>(null);
+  const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
   const ref = useRef<HTMLDialogElement>(null);
   const fetched = useResource<{ markets: Market[] }>(marketAddress === undefined ? '/v1/markets' : null, 0);
   const market = marketAddress ?? fetched.data?.markets.find((m) => m.status === 'open')?.address ?? PLACEHOLDER_MARKET;
@@ -52,15 +56,39 @@ export default function UseWithAgent({ marketAddress, className = '' }: { market
     else if (!way && d.open) d.close();
   }, [way]);
 
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(agentPrompt(api));
+      setCopied('ok');
+    } catch {
+      setCopied('failed');
+    }
+    window.setTimeout(() => setCopied('idle'), 2500);
+  };
+
+  const downloadSkill = () => {
+    const url = URL.createObjectURL(new Blob([skillFile(api)], { type: 'text/markdown' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'SKILL.md';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <section className={`ua ${className}`} aria-labelledby="ua-title">
       <div className="ua-copy-text">
         <h2 id="ua-title" className="ua-title">Use Hedgent with your agent</h2>
-        <p className="ua-line">Read prices, get a quote and see the proof from your own agent.</p>
+        <p className="ua-line">Paste one prompt into Claude, Cursor or any agent. It learns the markets, quotes and proof.</p>
       </div>
-      <div className="ua-btns" role="group" aria-label="Ways to connect an agent">
-        {WAYS.map((w) => <button key={w} type="button" className="ua-btn" onClick={() => setWay(w)}>{w}</button>)}
+      <div className="ua-btns" role="group" aria-label="Connect an agent">
+        <button type="button" className="ua-btn ua-main" onClick={() => void copyPrompt()}>
+          {copied === 'ok' ? 'Copied. Paste it into your agent' : copied === 'failed' ? 'Copy failed' : 'Copy prompt for your agent'}
+        </button>
+        <button type="button" className="ua-link" onClick={downloadSkill}>Skill file</button>
+        <button type="button" className="ua-link" onClick={() => setWay('MCP')}>Manual setup</button>
       </div>
+      <span className="ua-sr" role="status" aria-live="polite">{copied === 'ok' ? 'Prompt copied' : ''}</span>
       <dialog
         ref={ref}
         className="ua-dialog"

@@ -22,7 +22,7 @@ export default function UseWithAgents({ apiBase, marketAddress }: { apiBase: str
   };
 
   return (
-    <section id="use-with-agents" className="cs-section" aria-labelledby="cs-use-h">
+    <section className="cs-section" aria-labelledby="cs-use-h">
       <h2 id="cs-use-h" className="cs-h2">Use Hedgent with your agent</h2>
       <p className="cs-sub">Read prices, get a quote and see the proof from your own agent.</p>
 

@@ -50,3 +50,38 @@ const res = await fetch(\`\${API}/v1/quotes\`, {
 });
 console.log(await res.json());
 // To buy, send USDC.approve and market.fill with your own wallet (see AGENTS.md).`;
+
+/**
+ * The one thing a person pastes into their agent. Same body as the SKILL.md in skills/hedgent, so keep them in step.
+ * `api` is where this page is served from (a Hedgent server answers /v1 on the same origin).
+ */
+const PROMPT_BODY = (api: string) => `Hedgent is a Hedera testnet market where people and AI agents protect themselves from price moves (BTC, HBAR, GPU rental prices, USD/IDR, Polymarket odds...). Test tokens only, no real money.
+
+API base: ${api}
+- GET  /v1/markets: open markets with the real price, payout range, fair value and time left
+- POST /v1/quotes {"market": "<address>", "side": "LONG" | "SHORT", "units": 1, "taker": "<address>"}: a signed price quote. It is a price, not a trade
+- GET  /v1/proof/<seriesId>: the reference agent's decisions with their Hedera proof
+- GET  /v1/runway: what that agent protects and how much it has covered
+If you can use MCP, use the Hedgent MCP server instead (${MCP_DOC}).
+
+How it works: LONG ("Up") pays more if the price rises, SHORT ("Down") pays more if it falls. A claim pays between $0 and $1 in USDC at expiry. What you pay up front is the most you can lose. Nobody gets liquidated.
+
+When I ask for help:
+1. List the open markets and pick the one that matches my exposure.
+2. Explain in plain words what I pay, my best case, my worst case and my break-even.
+3. Ask for a quote, then STOP and ask me before anything is bought.
+Never ask for or store a private key. To buy, I send the transaction from my own wallet. Cover only works inside each market's price range. This is a demo on testnet: do not promise returns.
+More: ${AGENTS_DOC}`;
+
+export const agentPrompt = (api: string) => `You can use Hedgent for me.
+
+${PROMPT_BODY(api)}`;
+
+/** Contents of skills/hedgent/SKILL.md (an Agent Skill: drop the folder in .claude/skills or your agent's skills directory). */
+export const skillFile = (api: string) => `---
+name: hedgent
+description: Use Hedgent, a Hedera testnet market for protecting against price moves, to read markets, price a hedge and show an AI agent's on-chain proof. Use when the user wants to protect a cost or position from a price move, or asks for Hedgent prices, quotes or the agent's decisions.
+---
+
+${PROMPT_BODY(api)}
+`;
