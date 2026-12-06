@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import './agent.css';
 
 /** A code block with a Copy button that shows "Copied" for two seconds. */
 export default function CodeBlock({ code, label }: { code: string; label: string }) {
@@ -18,11 +19,11 @@ export default function CodeBlock({ code, label }: { code: string; label: string
   };
 
   return (
-    <div className="cs-code">
-      <button type="button" className="t-btn sm cs-copy" onClick={copy} aria-label={`Copy ${label}`}>
+    <div className="ua-code">
+      <button type="button" className="ua-copy" onClick={copy} aria-label={`Copy ${label}`}>
         {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy'}
       </button>
-      <span className="cs-sr" role="status">{state === 'copied' ? 'Copied to clipboard' : ''}</span>
+      <span className="ua-sr" role="status">{state === 'copied' ? 'Copied to clipboard' : ''}</span>
       <pre tabIndex={0} aria-label={label}><code>{code}</code></pre>
     </div>
   );
