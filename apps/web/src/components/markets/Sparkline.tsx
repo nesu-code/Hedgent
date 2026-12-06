@@ -11,8 +11,10 @@ export default function Sparkline({ points, loading, price }: { points: IndexPoi
   const values = points.map((p) => (price ? priceFromIndex(price, Number(p.indexE6) / 1e6) : Number(p.indexE6) / 1e6));
   const fmt = (v: number) => (price ? formatPrice(price, v) : v.toFixed(2));
   const [min, max] = [Math.min(...values), Math.max(...values)];
-  const span = max - min || 1;
-  const d = values.map((v, i) => `${i === 0 ? 'M' : 'L'}${((i / (values.length - 1)) * W).toFixed(1)} ${(H - 2 - ((v - min) / span) * (H - 4)).toFixed(1)}`).join(' ');
+  // Never zoom tighter than 1.5% of the price, so tiny feed noise does not look like a crash.
+  const span = Math.max(max - min, ((max + min) / 2) * 0.015) || 1;
+  const base = (max + min) / 2 - span / 2;
+  const d = values.map((v, i) => `${i === 0 ? 'M' : 'L'}${((i / (values.length - 1)) * W).toFixed(1)} ${(H - 2 - ((v - base) / span) * (H - 4)).toFixed(1)}`).join(' ');
   const first = values[0];
   const last = values[values.length - 1];
   return (

@@ -16,8 +16,10 @@ function Spark({ market, info }: { market: Market; info: PriceInfo }) {
   const points = data?.points;
   if (!points || points.length < 2) return <div className="lp-skel lp-spark" aria-hidden="true" />;
   const values = points.map((p) => priceFromIndex(info, Number(p.indexE6) / 1e6));
-  const [min, max] = [Math.min(...values), Math.max(...values)];
-  const span = max - min || 1;
+  // Never zoom tighter than 1.5% of the price, so tiny feed noise does not look like a crash.
+  const [lo, hi] = [Math.min(...values), Math.max(...values)];
+  const span = Math.max(hi - lo, ((hi + lo) / 2) * 0.015) || 1;
+  const min = (hi + lo) / 2 - span / 2;
   const d = values
     .map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * W).toFixed(1)} ${(H - 3 - ((v - min) / span) * (H - 6)).toFixed(1)}`)
     .join(' ');
