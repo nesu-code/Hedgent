@@ -1,7 +1,7 @@
 /** EIP-712 maker quotes, exactly as HedgentMarket / HedgentMarketV2 hashQuote verify them. */
 import type { Address, Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { HEDERA_TESTNET_CHAIN_ID, type MarketVersion } from '../chain/market.js';
+import { HEDERA_TESTNET_CHAIN_ID, hasOrderBook, type MarketVersion } from '../chain/market.js';
 import type { ClaimSide } from './pricing.js';
 
 const V1_FIELDS = [
@@ -14,13 +14,14 @@ const V1_FIELDS = [
 ] as const;
 
 const QUOTE_TYPES = { Quote: V1_FIELDS } as const;
-/** v2 appends `maker`: the signer is named inside the signed struct. */
+/** v2/v3 append `maker`: the signer is named inside the signed struct. */
 export const QUOTE_TYPES_V2 = { Quote: [...V1_FIELDS, { name: 'maker', type: 'address' }] } as const;
 
 export function quoteDomain(market: Address, version: MarketVersion) {
   return {
     name: 'HedgentMarket',
-    version: version === 2 ? '2' : '1',
+    // The EIP-712 domain version equals the contract version (v3 also signs Observations in it).
+    version: String(version) as '1' | '2' | '3',
     chainId: HEDERA_TESTNET_CHAIN_ID,
     verifyingContract: market,
   } as const;
@@ -67,12 +68,12 @@ export async function signQuote(
     taker: q.taker,
   };
   let signature: Hex;
-  if (version === 2) {
+  if (hasOrderBook(version)) {
     if (q.maker && q.maker.toLowerCase() !== account.address.toLowerCase()) {
       throw new Error('v2 quote maker must be the signing account');
     }
     signature = await account.signTypedData({
-      domain: quoteDomain(market, 2),
+      domain: quoteDomain(market, version),
       types: QUOTE_TYPES_V2,
       primaryType: 'Quote',
       message: { ...fields, maker: account.address },
@@ -92,7 +93,7 @@ export async function signQuote(
     validUntil: q.validUntil,
     nonce: q.nonce.toString(),
     taker: q.taker,
-    ...(version === 2 ? { maker: account.address } : {}),
+    ...(hasOrderBook(version) ? { maker: account.address } : {}),
     signature,
   };
 }

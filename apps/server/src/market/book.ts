@@ -19,7 +19,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { recoverTypedDataAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { latestAnchoredSnapshot } from '../benchmark/store.js';
-import { ZERO_ADDRESS } from '../chain/market.js';
+import { ZERO_ADDRESS, hasOrderBook } from '../chain/market.js';
 import { EVM_ADDRESS_RE, INT64_MAX, isRecord } from '../lib/guards.js';
 import { inWriteTransaction } from '../state/db.js';
 import { askMicros, fairMicros, type ClaimSide } from './pricing.js';
@@ -142,10 +142,10 @@ export function parseBookQuote(body: unknown, market: string): Omit<BookQuote, '
 }
 
 /** Local EIP-712 recovery, identical to the contract's hashQuote + ECDSA.recover for v2. */
-export async function recoverBookSigner(q: Omit<BookQuote, 'createdAt'>): Promise<string | null> {
+export async function recoverBookSigner(q: Omit<BookQuote, 'createdAt'>, version: 2 | 3 = 2): Promise<string | null> {
   try {
     const signer = await recoverTypedDataAddress({
-      domain: quoteDomain(q.market as Address, 2),
+      domain: quoteDomain(q.market as Address, version),
       types: QUOTE_TYPES_V2,
       primaryType: 'Quote',
       message: {
@@ -276,7 +276,7 @@ export function registerBookRoutes(app: Hono, db: DatabaseSync, deps: BookDeps):
     if (!EVM_ADDRESS_RE.test(address)) return c.json({ error: 'invalid_market_address' }, 400);
     const market = readMarket(db, address);
     if (!market) return c.json({ error: 'market_not_found' }, 404);
-    if (market.version !== 2) return c.json({ error: 'book_requires_v2_market' }, 409);
+    if (!hasOrderBook(market.version)) return c.json({ error: 'book_requires_v2_market' }, 409);
 
     const now = clock();
     if (now >= market.expiry) return c.json({ error: 'market_closed' }, 409);
@@ -290,7 +290,7 @@ export function registerBookRoutes(app: Hono, db: DatabaseSync, deps: BookDeps):
     if (parsed.validUntil >= market.expiry) return c.json({ error: 'quote_outlives_market' }, 400);
 
     // Signature before rate limiting: only a real maker can spend a maker's budget.
-    const signer = await recoverBookSigner(parsed);
+    const signer = await recoverBookSigner(parsed, market.version === 3 ? 3 : 2);
     if (signer !== parsed.maker) return c.json({ error: 'signature_does_not_recover_to_maker' }, 400);
     if (!allow(parsed.maker, now)) return c.json({ error: 'rate_limited' }, 429);
 
@@ -332,7 +332,7 @@ export function registerBookRoutes(app: Hono, db: DatabaseSync, deps: BookDeps):
     if (!EVM_ADDRESS_RE.test(address)) return c.json({ error: 'invalid_market_address' }, 400);
     const market = readMarket(db, address);
     if (!market) return c.json({ error: 'market_not_found' }, 404);
-    if (market.version !== 2) return c.json({ error: 'book_requires_v2_market' }, 409);
+    if (!hasOrderBook(market.version)) return c.json({ error: 'book_requires_v2_market' }, 409);
     const now = clock();
     const hit = cache.get(market.address);
     if (hit && now - hit.at < 5) return c.json(hit.body);
@@ -376,7 +376,7 @@ export function registerBookRoutes(app: Hono, db: DatabaseSync, deps: BookDeps):
       house = { maker: houseAddress, indicative: true, LONG: ask('LONG'), SHORT: ask('SHORT') };
     }
 
-    const body: Json = { market: market.address, version: 2, open, long: sides.LONG, short: sides.SHORT, house, asOf: now };
+    const body: Json = { market: market.address, version: market.version, ...(market.version === 3 ? { feeBps: market.feeBps ?? 0 } : {}), open, long: sides.LONG, short: sides.SHORT, house, asOf: now };
     cache.set(market.address, { at: now, body });
     return c.json(body);
   });

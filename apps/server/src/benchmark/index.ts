@@ -55,6 +55,18 @@ export interface BenchmarkManifest {
   underlying?: ManifestUnderlying;
   /** Present exactly when `underlying` is 'polymarket': the one market this series is frozen to. */
   polymarket?: PolymarketBlock;
+  /** HedgentMarketV3 only: the settlement quorum and taker fee, frozen with the series so they cannot be swapped later. */
+  quorum?: QuorumBlock;
+}
+
+export interface QuorumBlock {
+  /** Lowercase EVM addresses of the 1..7 publishers allowed to sign the settlement Observation. */
+  publishers: string[];
+  /** Distinct publisher signatures needed to settle. */
+  threshold: number;
+  /** Taker fee on fills, in basis points (max 100). */
+  feeBps: number;
+  feeRecipient: string;
 }
 
 /** Spot underlyings supported by v3 manifests (registry in underlyings.ts), each priced in micro USD per unit. */
@@ -175,8 +187,9 @@ export function parseManifest(value: unknown): BenchmarkManifest {
   if (!isRecord(value)) throw new TypeError('manifest must be an object');
   if (value.v !== 1 && value.v !== 2 && value.v !== 3) throw new TypeError('manifest v must be 1, 2 or 3');
   const polymarket = value.v === 3 && value.underlying === POLYMARKET_KIND;
-  expectKeys(value, value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent']
-    : value.v === 3 ? [...MANIFEST_KEYS, 'underlying', ...(polymarket ? ['polymarket'] : [])] : MANIFEST_KEYS);
+  const quorumKeys = 'quorum' in value ? ['quorum'] : [];
+  expectKeys(value, [...(value.v === 2 ? [...MANIFEST_KEYS, 'llmPercent']
+    : value.v === 3 ? [...MANIFEST_KEYS, 'underlying', ...(polymarket ? ['polymarket'] : [])] : MANIFEST_KEYS), ...quorumKeys]);
   if (value.v === 3 && !polymarket && !isUnderlyingKind(value.underlying)) {
     throw new TypeError(`underlying must be one of ${[...UNDERLYING_KINDS, POLYMARKET_KIND].join(', ')}`);
   }
@@ -216,7 +229,26 @@ export function parseManifest(value: unknown): BenchmarkManifest {
     ...(value.v === 2 ? { llmPercent: value.llmPercent as number } : {}),
     ...(value.v === 3 ? { underlying: value.underlying as ManifestUnderlying } : {}),
     ...(polymarket ? { polymarket: parsePolymarketBlock(value.polymarket) } : {}),
+    ...(quorumKeys.length ? { quorum: parseQuorumBlock(value.quorum) } : {}),
   };
+}
+
+const ADDRESS_LOWER_RE = /^0x[0-9a-f]{40}$/;
+
+function parseQuorumBlock(value: unknown): QuorumBlock {
+  if (!isRecord(value)) throw new TypeError('quorum must be an object');
+  expectKeys(value, ['publishers', 'threshold', 'feeBps', 'feeRecipient']);
+  const { publishers, threshold, feeBps, feeRecipient } = value;
+  if (!Array.isArray(publishers) || publishers.length < 1 || publishers.length > 7
+    || !publishers.every((a) => typeof a === 'string' && ADDRESS_LOWER_RE.test(a)) || new Set(publishers).size !== publishers.length) {
+    throw new TypeError('quorum.publishers must be 1..7 distinct lowercase EVM addresses');
+  }
+  if (!Number.isInteger(threshold) || (threshold as number) < 1 || (threshold as number) > publishers.length) {
+    throw new TypeError('quorum.threshold must be an integer 1..publishers');
+  }
+  if (!Number.isInteger(feeBps) || (feeBps as number) < 0 || (feeBps as number) > 100) throw new TypeError('quorum.feeBps must be an integer 0..100');
+  if (typeof feeRecipient !== 'string' || !ADDRESS_LOWER_RE.test(feeRecipient)) throw new TypeError('quorum.feeRecipient must be a lowercase EVM address');
+  return { publishers: publishers as string[], threshold: threshold as number, feeBps: feeBps as number, feeRecipient };
 }
 
 const POLYMARKET_KEYS = ['slug', 'tokenId', 'outcome', 'title', 'endDate', 'sources', 'tolerancePoints', 'bandPoints', 'formula'] as const;
