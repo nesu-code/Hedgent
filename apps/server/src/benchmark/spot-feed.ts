@@ -1,14 +1,21 @@
 /**
- * Spot price of one asset (see underlyings.ts) from four public exchange or
+ * Spot price of one asset (see underlyings.ts) from public exchange or
  * aggregator APIs, no keys. Each source is reduced to one USD-per-unit number;
  * the composite is the median of the sources that answered, and fewer than
  * MIN_SOURCES valid answers is an error. Same quorum, stale-reuse and
  * rolling-median discipline as the H100 feed.
  *
- * Probed without keys for BTC, ETH, HBAR and PAXG: all four sources list all
- * four assets, so the quorum stays 3-of-4 for every kind. Were a source to
+ * Probed without keys for BTC, ETH, HBAR and PAXG: Coinbase, Kraken, Binance
+ * and CoinGecko list all four assets. Hyperliquid (perps exchange, allMids mid
+ * prices) is a fifth source for those four only; USDT is not listed there, so
+ * usdt-usd stays on four. The quorum is 3 either way: 3-of-5 for a market
+ * created with Hyperliquid, 3-of-4 for one created before it. Were a source to
  * drop an asset, it must be removed from that asset's spec and the quorum
  * lowered in the docs, never faked.
+ *
+ * Which sources a market uses is frozen in its manifest: the hashed `gpuSku`
+ * label names them (see spotSourcesFor). A manifest whose label does not name
+ * Hyperliquid keeps exactly its original four sources.
  *
  * Cadence: Coinbase, Kraken and Binance are last-trade tickers that move every
  * few seconds; CoinGecko's aggregate refreshes roughly every 1-2 minutes.
@@ -24,8 +31,24 @@ import { isRecord } from '../lib/guards.js';
 export const MIN_SOURCES = 3;
 const TIMEOUT_MS = 12_000;
 
-export const SPOT_SOURCES = ['coinbase', 'kraken', 'binance', 'coingecko'] as const;
+/** The four sources every market created before Hyperliquid was added is frozen to. */
+export const LEGACY_SPOT_SOURCES = ['coinbase', 'kraken', 'binance', 'coingecko'] as const;
+export const SPOT_SOURCES = [...LEGACY_SPOT_SOURCES, 'hyperliquid'] as const;
 export type SpotSource = (typeof SPOT_SOURCES)[number];
+
+/** Sources for a market created now: the four legacy ones plus Hyperliquid where it lists the asset. */
+export function currentSpotSources(kind: UnderlyingKind): readonly SpotSource[] {
+  return underlyingSpec(kind).hyperliquid ? SPOT_SOURCES : LEGACY_SPOT_SOURCES;
+}
+
+/**
+ * Sources frozen for an existing market. The manifest hash covers `gpuSku`, whose label lists the
+ * sources; only a label naming Hyperliquid (written at creation for new markets) adds it. Every
+ * older manifest therefore keeps its original four sources, with no manifest schema change.
+ */
+export function spotSourcesFor(kind: UnderlyingKind, frozenSku: string): readonly SpotSource[] {
+  return /hyperliquid/i.test(frozenSku) && underlyingSpec(kind).hyperliquid ? SPOT_SOURCES : LEGACY_SPOT_SOURCES;
+}
 
 const toMicros = (usd: number) => BigInt(Math.round(usd * 1_000_000));
 
@@ -61,6 +84,14 @@ export function parseCoingecko(body: unknown, id: string, b: Bounds): number {
   return inBounds(Number(row.usd), b);
 }
 
+/** Mid price from POST /info {"type":"allMids"}: one object of strings keyed by coin. */
+export function parseHyperliquid(body: unknown, coin: string, b: Bounds): number {
+  if (!isRecord(body)) throw new Error('hyperliquid: not an object');
+  const mid = body[coin];
+  if (typeof mid !== 'string') throw new Error(`hyperliquid: no ${coin}`);
+  return inBounds(Number(mid), b);
+}
+
 export function sourceUrls(kind: UnderlyingKind): Record<SpotSource, string> {
   const s = UNDERLYINGS[kind];
   return {
@@ -68,13 +99,20 @@ export function sourceUrls(kind: UnderlyingKind): Record<SpotSource, string> {
     kraken: `https://api.kraken.com/0/public/Ticker?pair=${s.kraken}`,
     binance: `https://api.binance.com/api/v3/ticker/price?symbol=${s.binance}`,
     coingecko: `https://api.coingecko.com/api/v3/simple/price?ids=${s.coingecko}&vs_currencies=usd`,
+    hyperliquid: 'https://api.hyperliquid.xyz/info',
   };
 }
 
 async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typeof fetch): Promise<number> {
   const spec = underlyingSpec(kind);
   const b = { min: spec.minUsd, max: spec.maxUsd };
-  const res = await fetcher(sourceUrls(kind)[source], { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error' });
+  const init: RequestInit = { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error' };
+  if (source === 'hyperliquid') {
+    init.method = 'POST';
+    init.headers = { 'content-type': 'application/json' };
+    init.body = JSON.stringify({ type: 'allMids' });
+  }
+  const res = await fetcher(sourceUrls(kind)[source], init);
   if (!res.ok) throw new Error(`${source}: HTTP ${res.status}`);
   const body: unknown = await res.json();
   switch (source) {
@@ -82,6 +120,7 @@ async function readSource(kind: UnderlyingKind, source: SpotSource, fetcher: typ
     case 'kraken': return parseKraken(body, b);
     case 'binance': return parseBinance(body, b);
     case 'coingecko': return parseCoingecko(body, spec.coingecko, b);
+    case 'hyperliquid': return parseHyperliquid(body, spec.hyperliquid ?? '', b);
   }
 }
 
@@ -98,6 +137,8 @@ export interface SpotFeedOptions {
   sourceTtlSeconds?: number;
   /** Rolling window of composite readings whose median is published. */
   windowSeconds?: number;
+  /** Sources to read; defaults to the four legacy ones. New markets pass currentSpotSources, existing ones spotSourcesFor. */
+  sources?: readonly SpotSource[];
   fetcher?: typeof fetch;
   clock?: () => number;
 }
@@ -112,17 +153,18 @@ export function createSpotFeed(kind: UnderlyingKind, opts: SpotFeedOptions = {})
   const window = opts.windowSeconds ?? 300;
   const clock = opts.clock ?? (() => Math.floor(Date.now() / 1000));
   const fetcher = opts.fetcher ?? fetch;
+  const sources = opts.sources ?? LEGACY_SPOT_SOURCES;
   const label = underlyingSpec(kind).label;
   const lastGood = new Map<string, { micros: string; at: number }>();
   const history: { at: number; micros: number }[] = [];
 
   return async function read(): Promise<SpotReading> {
     const now = clock();
-    const results = await Promise.allSettled(SPOT_SOURCES.map((s) => readSource(kind, s, fetcher)));
+    const results = await Promise.allSettled(sources.map((s) => readSource(kind, s, fetcher)));
     const quotes: GpuQuote[] = [];
     const failures: string[] = [];
     results.forEach((r, i) => {
-      const source = SPOT_SOURCES[i];
+      const source = sources[i];
       if (r.status === 'fulfilled') {
         const micros = toMicros(r.value).toString();
         lastGood.set(source, { micros, at: now });
@@ -134,7 +176,7 @@ export function createSpotFeed(kind: UnderlyingKind, opts: SpotFeedOptions = {})
       if (cached && now - cached.at <= ttl) quotes.push({ source: `${source}:cached`, micros: cached.micros });
     });
     if (quotes.length < MIN_SOURCES) {
-      throw new Error(`only ${quotes.length} of ${SPOT_SOURCES.length} ${label} sources usable: ${failures.join('; ')}`);
+      throw new Error(`only ${quotes.length} of ${sources.length} ${label} sources usable: ${failures.join('; ')}`);
     }
 
     history.push({ at: now, micros: median(quotes.map((q) => Number(q.micros))) });
@@ -145,6 +187,6 @@ export function createSpotFeed(kind: UnderlyingKind, opts: SpotFeedOptions = {})
 }
 
 /** One-shot composite (no smoothing, no stale reuse): used to open a market at its baseline. */
-export function readSpot(kind: UnderlyingKind, fetcher: typeof fetch = fetch): Promise<SpotReading> {
-  return createSpotFeed(kind, { fetcher, windowSeconds: 0, sourceTtlSeconds: 0 })();
+export function readSpot(kind: UnderlyingKind, fetcher: typeof fetch = fetch, sources?: readonly SpotSource[]): Promise<SpotReading> {
+  return createSpotFeed(kind, { fetcher, sources, windowSeconds: 0, sourceTtlSeconds: 0 })();
 }

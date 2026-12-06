@@ -31,37 +31,41 @@ export interface SpotSpec {
   kraken: string;
   binance: string;
   coingecko: string;
+  /** Hyperliquid coin name in allMids; absent when Hyperliquid does not list the asset (USDT). */
+  hyperliquid?: string;
 }
 
 const SPOT_BASIS = 'Exchange last-trade prices; Binance quotes USDT, treated as USD, so USDT depeg risk is part of the basis.';
-const sku = (pair: string, unit: string) => `${pair} spot per ${unit}: 5-min rolling median of Coinbase, Kraken, Binance, CoinGecko`;
+const SOURCES_LABEL = 'Coinbase, Kraken, Binance, CoinGecko';
+/** Label frozen into a new manifest; naming Hyperliquid is what opts a market into the fifth source (see spotSourcesFor). */
+const sku = (pair: string, unit: string, hl = true) => `${pair} spot per ${unit}: 5-min rolling median of ${SOURCES_LABEL}${hl ? ', Hyperliquid' : ''}`;
 
 export const UNDERLYINGS = {
   'hbar-usd': {
     label: 'HBAR/USD', units: 'micro-usd-per-hbar', paysMoreIf: 'HBAR/USD rises',
     sku: sku('HBAR/USD', 'HBAR'),
     sourceUrl: 'https://api.coinbase.com/v2/prices/HBAR-USD/spot', defaultBandPct: 25, minUsd: 0.005, maxUsd: 2,
-    coinbase: 'HBAR-USD', kraken: 'HBARUSD', binance: 'HBARUSDT', coingecko: 'hedera-hashgraph',
+    coinbase: 'HBAR-USD', kraken: 'HBARUSD', binance: 'HBARUSDT', coingecko: 'hedera-hashgraph', hyperliquid: 'HBAR',
     basisRisk: `${SPOT_BASIS} HBAR/USD only roughly proxies an agent's gas exposure: fees are fixed in USD and paid in HBAR.`,
   },
   'btc-usd': {
     label: 'BTC/USD', units: 'micro-usd-per-btc', paysMoreIf: 'BTC/USD rises',
     sku: sku('BTC/USD', 'BTC'),
     sourceUrl: 'https://api.coinbase.com/v2/prices/BTC-USD/spot', defaultBandPct: 15, minUsd: 1_000, maxUsd: 10_000_000,
-    coinbase: 'BTC-USD', kraken: 'XBTUSD', binance: 'BTCUSDT', coingecko: 'bitcoin',
+    coinbase: 'BTC-USD', kraken: 'XBTUSD', binance: 'BTCUSDT', coingecko: 'bitcoin', hyperliquid: 'BTC',
     basisRisk: SPOT_BASIS,
   },
   'eth-usd': {
     label: 'ETH/USD', units: 'micro-usd-per-eth', paysMoreIf: 'ETH/USD rises',
     sku: sku('ETH/USD', 'ETH'),
     sourceUrl: 'https://api.coinbase.com/v2/prices/ETH-USD/spot', defaultBandPct: 20, minUsd: 50, maxUsd: 1_000_000,
-    coinbase: 'ETH-USD', kraken: 'ETHUSD', binance: 'ETHUSDT', coingecko: 'ethereum',
+    coinbase: 'ETH-USD', kraken: 'ETHUSD', binance: 'ETHUSDT', coingecko: 'ethereum', hyperliquid: 'ETH',
     basisRisk: SPOT_BASIS,
   },
   'usdt-usd': {
     label: 'USDT/USD, the Tether stablecoin price in dollars', units: 'micro-usd-per-usdt',
     paysMoreIf: 'USDT trades higher against the dollar than when the market opened',
-    sku: sku('USDT/USD', 'USDT'),
+    sku: sku('USDT/USD', 'USDT', false),
     sourceUrl: 'https://api.coinbase.com/v2/prices/USDT-USD/spot', defaultBandPct: 3, minUsd: 0.5, maxUsd: 1.5,
     coinbase: 'USDT-USD', kraken: 'USDTUSD', binance: 'USDTUSD', coingecko: 'tether',
     basisRisk: 'Exchange last-trade prices of USDT against USD (Binance via its USDTUSD pair). The index is relative to the price at market open, not to exactly $1: a stablecoin that opens at $0.9987 starts at index 100. It tracks de-pegging, but trades on thin dollar books can print wide spikes; the 5-minute median damps single prints.',
@@ -69,9 +73,9 @@ export const UNDERLYINGS = {
   'paxg-usd': {
     label: 'PAXG/USD, tokenized gold, a proxy for the gold price', units: 'micro-usd-per-paxg',
     paysMoreIf: 'gold (via PAXG/USD) rises',
-    sku: `PAXG/USD, tokenized gold, a proxy for the gold price: 5-min rolling median of Coinbase, Kraken, Binance, CoinGecko`,
+    sku: `PAXG/USD, tokenized gold, a proxy for the gold price: 5-min rolling median of ${SOURCES_LABEL}, Hyperliquid`,
     sourceUrl: 'https://api.coinbase.com/v2/prices/PAXG-USD/spot', defaultBandPct: 5, minUsd: 200, maxUsd: 100_000,
-    coinbase: 'PAXG-USD', kraken: 'PAXGUSD', binance: 'PAXGUSDT', coingecko: 'pax-gold',
+    coinbase: 'PAXG-USD', kraken: 'PAXGUSD', binance: 'PAXGUSDT', coingecko: 'pax-gold', hyperliquid: 'PAXG',
     basisRisk: `${SPOT_BASIS} PAXG is a token backed by one fine troy ounce of gold, not the gold spot or futures price: it can trade at a premium or discount to it, and it keeps trading when gold markets are shut.`,
   },
 } as const satisfies Record<string, SpotSpec>;
