@@ -30,7 +30,7 @@ export default function SettledTable({ markets }: { markets: Market[] }) {
                 </td>
                 <td data-label="Ended" className="num">{formatUtc(m.expiry)}</td>
                 <td data-label="Final price" className="num">{fmtCurrent(m)}</td>
-                <td data-label="Paid out" className="num">
+                <td data-label="Paid out (Rises / Falls)" className="num">
                   <span>{m.payouts ? <><span className="up">{usd(Number(m.payouts.longMicros) / 1e6, 3)}</span> / <span className="down">{usd(Number(m.payouts.shortMicros) / 1e6, 3)}</span></> : '—'}</span>
                 </td>
                 <td data-label="Contract"><a className="link" href={m.hashscanUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>HashScan ↗</a></td>
