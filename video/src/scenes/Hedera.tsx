@@ -7,23 +7,21 @@ const Box: React.FC<{ children: React.ReactNode; color?: string }> = ({ children
 );
 
 const facts = [
-  { at: 0.14, span: 2, t: "Claims are native Hedera tokens" },
-  { at: 0.5, span: 2, t: "Contracts verified on Sourcify" },
-  { at: 0.64, span: 2, t: "3-of-N publisher quorum, anyone can relay" },
-  { at: 0.76, span: 3, t: "Decisions anchored on HCS topic 0.0.11748945" },
-  { at: 0.86, span: 3, t: "Data bought over x402 payments" },
+  { at: 0.12, t: "Claims are native Hedera tokens" },
+  { at: 0.5, t: "Every claim is backed by USDC in the contract" },
+  { at: 0.7, t: "Settlement by a publisher quorum, anyone can relay" },
 ];
 
 export const Hedera: React.FC<{ headline: string }> = ({ headline }) => (
   <Frame headline={headline}>
-    <Reveal at={0.28} style={{ display: "flex", alignItems: "center", gap: 28, justifyContent: "center", padding: "10px 0" }}>
+    <Reveal at={0.3} style={{ display: "flex", alignItems: "center", gap: 28, justifyContent: "center", padding: "10px 0" }}>
       <Box color={C.up}>1 Up</Box><span style={{ fontSize: 56 }}>+</span><Box color={C.down}>1 Down</Box>
       <span style={{ fontSize: 56 }}>=</span><Box>$1 USDC locked</Box>
     </Reveal>
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 24, flex: 1 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 24 }}>
       {facts.map((f) => (
-        <Reveal key={f.t} at={f.at} style={{ gridColumn: `span ${f.span}`, display: "flex" }}>
-          <Card style={{ flex: 1, display: "flex", alignItems: "center", fontSize: 38, fontWeight: 600, lineHeight: 1.25 }}>{f.t}</Card>
+        <Reveal key={f.t} at={f.at} style={{ display: "flex" }}>
+          <Card style={{ flex: 1, display: "flex", alignItems: "center", fontSize: 44, fontWeight: 600, lineHeight: 1.25, minHeight: 300 }}>{f.t}</Card>
         </Reveal>
       ))}
     </div>

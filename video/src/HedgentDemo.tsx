@@ -7,13 +7,14 @@ import { Hook } from "./scenes/Hook";
 import { Product } from "./scenes/Product";
 import { Try } from "./scenes/Try";
 import { Agent } from "./scenes/Agent";
-import { Approve } from "./scenes/Approve";
+import { Acts } from "./scenes/Acts";
+import { ProofHcs, ProofTx } from "./scenes/Proof";
 import { Hedera } from "./scenes/Hedera";
 import { Agents } from "./scenes/Agents";
 import { Close } from "./scenes/Close";
 
 const scenes: Record<string, React.FC<{ headline: string }>> = {
-  hook: Hook, product: Product, try: Try, agent: Agent, approve: Approve, hedera: Hedera, agents: Agents, close: Close,
+  hook: Hook, product: Product, try: Try, agent: Agent, acts: Acts, proof_tx: ProofTx, proof_hcs: ProofHcs, hedera: Hedera, agents: Agents, close: Close,
 };
 
 export const HedgentDemo: React.FC<DemoProps> = ({ scenes: timing }) => {

@@ -2,7 +2,7 @@ import React from "react";
 import { C } from "../theme";
 import { Btn, Card, Check, Frame, Reveal, Tag, useScene } from "../ui";
 
-const Row: React.FC<{ at: number; done: number; title: string; tag?: string; extra?: React.ReactNode }> = ({ at, done, title, tag, extra }) => {
+export const Row: React.FC<{ at: number; done: number; title: string; tag?: string; extra?: React.ReactNode }> = ({ at, done, title, tag, extra }) => {
   const { r } = useScene();
   const v = r(at, at + 0.05);
   return (
@@ -39,8 +39,7 @@ export const Agent: React.FC<{ headline: string }> = ({ headline }) => {
               LONG edge 2.0% of fair, within normal insurance cost; ~6.9d to expiry; hedging declared exposure with room toward upper band.
             </div>} />
           <Row at={0.5} done={tick(0.5)} title="Decision written to Hedera (message #1149)" tag="HCS" />
-          <Row at={0.65} done={tick(0.65)} title="Safety rules checked" />
-          <Row at={0.8} done={tick(0.8)} title="Order waiting for you" />
+          <Row at={0.68} done={tick(0.68)} title="Safety rules checked" />
         </div>
       </div>
     </Frame>
