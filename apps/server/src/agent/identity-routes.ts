@@ -7,9 +7,8 @@ import { listAgents } from './identity-store.js';
 export function registerAgentRoutes(app: Hono, db: DatabaseSync): void {
   app.get('/v1/agents', (c) =>
     c.json({
-      idFormat: 'hcs-14-style-unverified',
       agents: listAgents(db).map((a) => ({
-        identity: { uaid: a.registration.uaid, role: a.registration.role, name: a.registration.name, nativeId: a.registration.nativeId },
+        identity: { uaid: a.registration.uaid, idFormat: a.registration.idFormat, role: a.registration.role, name: a.registration.name, nativeId: a.registration.nativeId },
         capabilities: {
           description: a.registration.description,
           market: a.registration.market,

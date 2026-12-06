@@ -27,7 +27,7 @@ const makerAddress = privateKeyToAccount(makerKey as `0x${string}`).address.toLo
 
 const base = { topicId, marketAddress, seriesId };
 const inputs: AgentIdentityInput[] = [
-  { ...base, role: 'hedger', nativeId: `hedera:testnet:${payer}`, accountId: payer },
+  { ...base, role: 'hedger', nativeId: `hedera:testnet:${payer}` },
   { ...base, role: 'maker', nativeId: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${makerAddress}` },
 ];
 
