@@ -25,6 +25,7 @@
     "mcp": "tsx src/mcp/server.ts"
   },
   "dependencies": {
+    "@hashgraphonline/standards-sdk": "^0.1.192",
     "@hedgent/shared": "workspace:*",
     "@hiero-ledger/sdk": "2.90.1",
     "@hono/node-server": "^1.19.0",
