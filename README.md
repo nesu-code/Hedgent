@@ -317,6 +317,8 @@ each quote sets its own premium in micro-USDC per claim.
 
 ## Documentation map
 
+- [`JUDGES.md`](JUDGES.md) — verify the evidence in 3 minutes: Hedera links, a mirror-node check, open markets, what is real
+- [`docs/DEMO.md`](docs/DEMO.md) — the demo video script and Q&A prep
 - `contracts/README.md` — deployment, provisioning, manual prep, spike checklist
 - `apps/server/src/payments/README.md` — x402 flow, CLI retry semantics
 - `apps/server/src/benchmark/README.md` — operator recording, modes, API

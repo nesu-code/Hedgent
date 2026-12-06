@@ -1,0 +1,62 @@
+# For judges: verify Hedgent in 3 minutes
+
+Hedgent lets a person or an AI agent protect itself from a price move. You pay a small amount up front, you
+cannot be liquidated, and every claim is backed by USDC. An agent can do it on its own: it buys data over x402,
+a model chooses a side or HOLD, code sizes the order inside hard caps, and the decision is anchored on Hedera
+before anything is sent. Everything below ran on **Hedera testnet with test tokens**.
+
+## 1. Check the evidence on Hedera (no setup, public links)
+
+| What | Where |
+|---|---|
+| The agent's decisions (HOLD, HOLD, then SHORT) are anchored before it acts | HCS topic [`0.0.11748945`](https://hashscan.io/testnet/topic/0.0.11748945) |
+| The order the agent then filled | [`0x7b1f…6691`](https://hashscan.io/testnet/transaction/0x7b1f0f65c49cf4bee6d98327bdd00f0de9359043dcd503b75abbabc0dbd26691) |
+| The agent paid $0.01 over x402 for the price data | [`0.0.7162784-1796512792-945889797`](https://hashscan.io/testnet/transaction/0.0.7162784-1796512792-945889797) |
+| A different wallet bought from a second, independent maker (contract v2) | [`0x24ca…0e05`](https://hashscan.io/testnet/transaction/0x24caee476cdbfbe35ed0eab32e884e62aa821b71c7a1c4e0f99d9a0040280e05) |
+| The keeper settled a v2 market after expiry | [`0x07c8…8d38`](https://hashscan.io/testnet/transaction/0x07c84eea88cdf4d9f1155c28dfde36716d182e0cc5172fca9e9470099ea38d78) |
+| A full lifecycle (deploy, quote, mint, fill, settle, redeem, vault ends at 0) | [README, Evidence](README.md#evidence-on-hedera-testnet) |
+
+Read the last three anchored decisions yourself (public mirror node, no key):
+
+```
+curl -s "https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11748945/messages?limit=3&order=desc"
+```
+
+The message body is base64; decode it to see the decision record.
+
+## 2. Open markets right now (created for this submission)
+
+| Market | Contract |
+|---|---|
+| BTC/USD, 5 hours | [`0x888e…7406`](https://hashscan.io/testnet/contract/0x888e2b68b22c9f6fab8102bc73fa7fbd0ab27406) |
+| H100 GPU rental price, 7 days | [`0x7fa9…9914`](https://hashscan.io/testnet/contract/0x7fa92e64b8951dec7fa127f4c44fe9aacd1d9914) |
+| Polymarket odds (H100 price above $2.90 in Jan 2027), 7 days | [`0xB1E7…a6e0`](https://hashscan.io/testnet/contract/0xb1e7b8f1946276effb70dbcd47f5cc0ecd91a6e0) |
+| HBAR/USD, 7 days | [`0xA63A…70A8`](https://hashscan.io/testnet/contract/0xa63a95ec05cbdf2efad07bb1ad55ca99ebe570a8) |
+
+## 3. Run it yourself (about 3 minutes)
+
+See [Run locally](README.md#run-locally). Then:
+
+| Open | You see |
+|---|---|
+| `/markets` | Four open markets as questions with the real price and an estimate for each side |
+| Click **Up** or **Down** | The trade screen with the real price chart and a short Protect panel (best case, worst case, break-even) |
+| `/console` | The agent's Runway, every decision with its reason, the guardrail result and links to Hedera |
+| `curl localhost:3001/v1/markets` | The same data as JSON |
+| `curl localhost:3001/v1/runway` | The agent's exposure and coverage |
+
+Tests: `pnpm --filter @hedgent/server test` (249 pass) and `forge test` in `contracts/` (74 pass).
+
+## 4. What is real and what is not
+
+- **Real on testnet:** the autonomous hedger loop, HCS anchoring, x402 data purchases, the Advisor, two maker
+  models (house and a permissionless order book on v2), keeper settlement of a v2 market, four live markets.
+- **Not proven:** demand. The market and the maker are our own accounts and outside revenue is **$0**
+  (`GET /v1/books` separates our own purchases from outside ones).
+- **Weak points we know:** one publisher settles markets (a quorum is the next step); contract v2 is unaudited;
+  our first v2 market was never settled because of a keeper bug (fixed), so its collateral is locked.
+- **Not run on testnet yet:** human approval above the cap, the speculator loop, agent registration.
+- **Related work:** PIRY and Agate (Monad Metropolis) use the same capped-claim design on the H100 price; see
+  [Related work](README.md#related-work).
+
+Full list: [Known limits](README.md#known-limits).
