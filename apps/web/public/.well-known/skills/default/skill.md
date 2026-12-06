@@ -128,8 +128,8 @@ Prefer a market whose expiry covers the period the user cares about.
 **Step 3. Size it.** Claims = the user's budget or the amount to cover divided by the payout range. A rule of thumb:
 claims = value to cover in USD x share to cover x band width in index points / 100. Example: $1,000 of exposure,
 50% covered, band 95 to 111 (16 points) = 1000 x 0.5 x 16 / 100 = 80 claims. Never exceed the amount the user stated:
-the total price is `claims x unitPriceMicros`. At most 10 claims per quote; ask for several quotes only if the user
-agrees. Remember: cover only works inside the price range.
+the total price is `claims x unitPriceMicros`. Each quote is capped (the default is 10 claims, a server can set more; the error `units_over_cap` states the limit). Ask
+for several quotes only if the user agrees. Remember: cover only works inside the price range.
 
 **Step 4. Request a signed quote.** Use a throwaway or the user's own address as `taker`.
 
