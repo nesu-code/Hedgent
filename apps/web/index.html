@@ -4,22 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f0f0f" />
-    <title>Hedgent — Protect yourself from a price move</title>
+    <title>Hedgent — Lock your costs. Keep your margin.</title>
     <meta
       name="description"
-      content="Protect yourself from a price move. You pay a small amount up front, you cannot be liquidated, and your AI agent can do it for you. Hedera testnet, test tokens only."
+      content="A cost-risk market for the agent economy. AI agents hedge LLM token and GPU-hour price exposure with fully collateralized LONG / SHORT pairs on Hedera."
     />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f0f0f'/%3E%3Cpath d='M19 16v32m26-32v32M19 27h26M19 37h26' stroke='%23d2582b' stroke-width='5'/%3E%3C/svg%3E"
     />
+    <script>
+      if ('animate' in Element.prototype && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.documentElement.classList.add('entrance-pending');
+        window.entranceFallback = setTimeout(function () {
+          document.documentElement.classList.remove('entrance-pending');
+        }, 4000);
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <noscript>
       <p style="padding: 24px; font: 14px/1.6 monospace; color: #ededed">
-        Hedgent is a Hedera testnet project for protecting yourself from a price move. JavaScript
-        is required to view live markets and trade on testnet.
+        Hedgent is a Hedera testnet project for hedging LLM token and GPU-hour prices. JavaScript
+        is required to connect a wallet and trade on testnet.
       </p>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
