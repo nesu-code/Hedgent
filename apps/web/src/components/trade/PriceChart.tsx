@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Liveline, type CandlePoint, type LivelinePoint } from 'liveline';
 import type { IndexPoint, Market, PriceInfo, Trade } from '../../lib/api';
 import { formatLeft } from '../../lib/format';
-import { formatPrice, fmtCurrent, priceFromIndex } from '../../lib/price';
+import { formatPrice, fmtCurrent, priceFromIndex, referenceLabel } from '../../lib/price';
 
 const ACCENT = '#d2582b';
 /** Nice candle widths in seconds; the chart picks the one that gives about 30 candles in view. */
@@ -120,7 +120,7 @@ export default function PriceChart({ market, info, history, trades, now, loading
               scrub
               exaggerate
               badge
-              referenceLine={{ value: info.baseline, label: `Open ${formatPrice(info, info.baseline)}` }}
+              referenceLine={{ value: info.baseline, label: referenceLabel(market, info) }}
               formatValue={(v) => formatPrice(info, v)}
               formatTime={fmtClock}
             />

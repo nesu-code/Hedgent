@@ -10,6 +10,7 @@ const SPOT_NAMES: Record<SpotKind, { name: string; ticker: string }> = {
   'eth-usd': { name: 'ETH / USD', ticker: 'ETH' },
   'paxg-usd': { name: 'Gold (PAXG / USD)', ticker: 'GOLD' },
   'usdt-usd': { name: 'USDT / USD', ticker: 'USDT' },
+  'sauce-usd': { name: 'SAUCE / USD', ticker: 'SAUCE' },
   polymarket: { name: 'Polymarket odds', ticker: 'ODDS' },
 };
 
@@ -27,6 +28,28 @@ export function marketTicker(m: Market): string {
   if (k) return SPOT_NAMES[k].ticker;
   return m.underlying?.kind === 'gpu' ? 'H100' : 'AICOST';
 }
+
+/** A binary-style market ("above $X at expiry?"): the API sends the frozen strike. */
+export function isThreshold(m: Market): boolean {
+  const u = m.underlying;
+  return !!u && 'threshold' in u && !!u.threshold;
+}
+
+/** One claim bought at `cost` pays $1 at best: the best-case multiple, floored to one decimal so it is never overstated. */
+export const bestMultiple = (cost: number): number => Math.floor((1 / cost) * 10) / 10;
+
+/** Best case of a claim at or above this multiple is called a long shot. */
+export const LONG_SHOT_MULTIPLE = 5;
+export const isLongShot = (cost: number | null): boolean => cost !== null && cost > 0 && bestMultiple(cost) >= LONG_SHOT_MULTIPLE;
+
+/** "2x", "4.2x", "21x", "1,000x+": one decimal below 10x, whole numbers above, capped so a $0.0001 claim does not print 10000.0x. */
+export function fmtMultiple(times: number): string {
+  if (times >= 1000) return '1,000x+';
+  return `${times >= 10 ? Math.floor(times).toLocaleString('en-US') : times.toFixed(1).replace(/\.0$/, '')}x`;
+}
+
+/** Dollars for a payout estimate: cents below $100, whole dollars with separators above. */
+export const fmtPayout = (v: number): string => (v >= 100 ? `$${Math.floor(v).toLocaleString('en-US')}` : `$${v.toFixed(2)}`);
 
 export const indexValue = (m: Market) => (m.index ? Number(m.index.indexE6) / 1e6 : null);
 

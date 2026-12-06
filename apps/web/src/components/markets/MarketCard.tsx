@@ -2,8 +2,9 @@ import { Link } from 'react-router-dom';
 import type { ClaimSide, IndexHistory, Market } from '../../lib/api';
 import { useResource } from '../../hooks/useResource';
 import { formatLeft } from '../../lib/format';
-import { askPrice, usd } from '../../lib/market';
-import { fmtCurrent, fmtRange, marketQuestion, priceMove, priceOf } from '../../lib/price';
+import { askPrice, bestMultiple, fmtMultiple, fmtPayout, isLongShot } from '../../lib/market';
+import { buttonFor } from '../../lib/sides';
+import { fmtCurrent, marketQuestion, priceMove, priceOf, rangeLine } from '../../lib/price';
 import BandGauge from './BandGauge';
 import Sparkline from './Sparkline';
 
@@ -17,12 +18,12 @@ export function MoveChip({ market }: { market: Market }) {
 /** One side of the question: what it costs, what it can pay. Dashes until the first price reading. */
 function SideButton({ market, side }: { market: Market; side: ClaimSide }) {
   const cost = askPrice(market, side);
-  const times = cost !== null && cost > 0 ? Math.floor((1 / cost) * 10) / 10 : null;
+  const times = cost !== null && cost > 0 ? bestMultiple(cost) : null;
   return (
     <Link className={`mk-side mk-above ${side === 'LONG' ? 'up' : 'down'}`} to={`/app?market=${market.address}&side=${side}`}>
-      <b>{side === 'LONG' ? '▲ Up' : '▼ Down'}</b>
+      <b>{buttonFor(market, side)}{isLongShot(cost) && <span className="chip mk-longshot">Long shot</span>}</b>
       <span className="num mk-est">
-        {cost === null || times === null ? 'Waiting for a price' : `Est. $10 → up to ${usd(Math.floor((10 / cost) * 10) / 10)} (${times}x)`}
+        {cost === null || times === null ? 'Waiting for a price' : `Est. $10 → up to ${fmtPayout(Math.floor((10 / cost) * 10) / 10)} (${fmtMultiple(times)})`}
       </span>
     </Link>
   );
@@ -44,7 +45,7 @@ export default function MarketCard({ market: m, now, revision }: { market: Marke
       </div>
       <div>
         <BandGauge market={m} />
-        <p className="mk-range muted num">Pays out between {fmtRange(m)}</p>
+        <p className="mk-range muted num">{rangeLine(m)}</p>
       </div>
       <div className="mk-sides">
         <SideButton market={m} side="LONG" />
