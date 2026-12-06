@@ -60,6 +60,8 @@ export interface HedgeRun {
   jobId: string;
   state: string;
   guardReason: string | null;
+  /** Present when a person had to approve (or denied) an order above the limit. */
+  approval?: { status: 'pending' | 'approved' | 'denied'; units: string | null; totalMicros: string | null } | null;
   payment: {
     transactionId: string;
     hashscanUrl: string | null;
@@ -73,6 +75,7 @@ export interface HedgeRun {
     transactionId: string;
     hashscanUrl: string | null;
     debitedMicros: string;
+    consensusTimestamp?: string | null;
     evidenceHash: string;
   } | null;
   decision: {
